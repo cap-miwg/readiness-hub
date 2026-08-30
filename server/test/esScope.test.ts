@@ -69,7 +69,7 @@ function fixtureEs(): Jsonified<UnitEsAnalysis> {
           position: 'GTL',
           positionName: 'Ground Team Leader',
           member: 'Tyler Bielak',
-          capid: 657395,
+          capid: 900395,
           impact: 'Cannot field any ground teams without GTL',
           severity: 'high',
         },

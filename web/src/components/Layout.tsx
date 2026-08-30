@@ -92,7 +92,7 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
         {initialsOf(me.name, me.email)}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-64 rounded-lg border border-hairline bg-paper p-2 shadow-lg">
+        <div className="absolute right-0 z-50 mt-2 w-64 rounded-lg border border-edge bg-paper p-2 shadow-raised">
           <div className="border-b border-hairline px-2 pb-2 pt-1.5">
             <div className="truncate text-sm font-semibold text-ink">{me.name || me.email}</div>
             <div className="truncate text-xs text-ink2">{me.email}</div>
@@ -199,9 +199,9 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
   }
 
   return (
-    <div className="min-h-screen bg-paper pb-16 font-sans text-ink">
-      <header className="sticky top-0 z-50 border-b border-hairline bg-paper">
-        <div className="mx-auto flex h-14 max-w-[1280px] items-center gap-2 px-3 sm:px-4 lg:gap-4">
+    <div className="min-h-screen bg-canvas pb-16 font-sans text-ink">
+      <header className="sticky top-0 z-50 border-t-[3px] border-t-symbol border-b border-b-hairline bg-paper shadow-panel">
+        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-4 sm:px-6 lg:gap-4">
           <button
             type="button"
             onClick={() => setNavOpen(v => !v)}
@@ -356,7 +356,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
       </header>
 
       {me.authMode === 'dev' && (
-        <div className="mx-auto max-w-[1024px] px-4 pt-3 sm:px-6">
+        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6">
           <Banner kind="warn">
             Development auth mode is active: no Google sign-in, sessions are local test users. Not
             for production use.
@@ -365,7 +365,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
       )}
 
       {versionMismatch && meta && (
-        <div className="mx-auto max-w-[1024px] px-4 pt-3 sm:px-6">
+        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6">
           <Banner
             kind="info"
             action={
@@ -393,7 +393,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-[1024px] px-4 pb-6 pt-8 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-[1400px] px-4 pb-6 pt-6 sm:px-6">{children}</main>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>

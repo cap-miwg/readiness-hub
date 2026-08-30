@@ -273,7 +273,7 @@ export function FindingRow({ category, index, children, action }: FindingRowProp
         <span className="sr-only">{VERDICT_SR[category]} </span>
         {chip.word}
       </span>
-      <span className="min-w-0 flex-1 text-[15px] text-ink">{children}</span>
+      <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
       {action !== undefined && (
         <span className="shrink-0 whitespace-nowrap text-sm sm:ml-auto">{action}</span>
       )}
@@ -290,7 +290,7 @@ export interface FindingsListProps {
 
 export function FindingsList({ children, empty = 'Unit is healthy.', className }: FindingsListProps) {
   if (Children.toArray(children).length === 0) {
-    return <p className={clsx('border-t border-hairline py-4 text-[15px] text-ink2', className)}>{empty}</p>
+    return <p className={clsx('border-t border-hairline py-4 text-base text-ink2', className)}>{empty}</p>
   }
   return <ol className={clsx('list-none border-t border-hairline', className)}>{children}</ol>
 }
@@ -299,23 +299,52 @@ export function FindingsList({ children, empty = 'Unit is healthy.', className }
 // Surfaces
 // ---------------------------------------------------------------------------
 
+export interface PanelProps extends HTMLAttributes<HTMLDivElement> {
+  /** Render as <section> when the block is a labelled landmark. */
+  as?: 'div' | 'section'
+  padded?: boolean
+}
+
+/**
+ * The base surface of the redesign: a white panel raised off the canvas with
+ * a soft shadow and a rounded edge. Every page block that used to float as a
+ * bare hairline-divided section now lives inside one of these, which is what
+ * gives the page structure and depth instead of an undifferentiated white
+ * field. Card composes on top of it for titled surfaces.
+ */
+export function Panel({ as = 'div', padded = true, className, children, ...rest }: PanelProps) {
+  const Tag = as
+  return (
+    <Tag
+      className={clsx(
+        'rounded-xl border border-edge bg-paper shadow-panel',
+        padded && 'p-5 sm:p-6',
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </Tag>
+  )
+}
+
 export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: ReactNode
   actions?: ReactNode
   padded?: boolean
 }
 
-/** Flat hairline-bordered surface; nothing on the canvas casts a shadow. */
+/** Titled panel surface: same elevation as Panel, with a header strip. */
 export function Card({ title, actions, padded = true, className, children, ...rest }: CardProps) {
   return (
-    <div className={clsx('rounded-md border border-hairline bg-paper', className)} {...rest}>
+    <div className={clsx('rounded-xl border border-edge bg-paper shadow-panel', className)} {...rest}>
       {(title !== undefined || actions !== undefined) && (
-        <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
-          <h3 className="font-display text-[15px] font-semibold text-ink">{title}</h3>
+        <div className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3.5">
+          <h3 className="font-display text-base font-semibold text-ink">{title}</h3>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={clsx(padded && 'p-4')}>{children}</div>
+      <div className={clsx(padded && 'p-5')}>{children}</div>
     </div>
   )
 }
@@ -345,10 +374,14 @@ export function StatTile({ label, value, icon: Icon, sublabel, onClick }: StatTi
       </div>
     </>
   )
-  const base = 'flex w-full items-center gap-3 rounded-md border border-hairline bg-paper p-4'
+  const base = 'flex w-full items-center gap-3 rounded-xl border border-edge bg-paper p-5 shadow-panel'
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={clsx(base, 'text-left transition-colors hover:border-muted')}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={clsx(base, 'text-left transition-shadow hover:shadow-raised')}
+      >
         {body}
       </button>
     )
@@ -384,11 +417,11 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon = Inbox, title, message, diagnostic, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-hairline bg-paper px-6 py-12 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gray20">
+    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-edge bg-paper px-6 py-12 text-center shadow-panel">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sunken">
         <Icon className="h-6 w-6 text-ink2" aria-hidden />
       </div>
-      <div className="font-display text-[15px] font-semibold text-ink">{title}</div>
+      <div className="font-display text-base font-semibold text-ink">{title}</div>
       {message && <div className="max-w-md text-sm text-ink2">{message}</div>}
       {diagnostic && (
         <div className="mt-2 max-w-lg rounded-md bg-gray20 px-3 py-2 font-mono text-xs text-ink2">
@@ -463,7 +496,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
         aria-modal="true"
         tabIndex={-1}
         className={clsx(
-          'relative flex max-h-[90vh] w-full flex-col rounded-md border border-hairline bg-paper shadow-xl outline-none',
+          'relative flex max-h-[90vh] w-full flex-col rounded-xl border border-edge bg-paper shadow-raised outline-none',
           modalSize[size],
         )}
       >
@@ -563,7 +596,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
       {/* Below md the popover becomes a bottom sheet (the thumb-reach
           contract): fixed to the viewport bottom with a Done control. */}
       {open && (
-        <div className="absolute left-0 z-50 mt-1 w-64 rounded-md border border-hairline bg-paper p-2 shadow-lg max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mt-0 max-md:flex max-md:max-h-[80vh] max-md:w-auto max-md:flex-col max-md:overflow-auto max-md:rounded-b-none max-md:rounded-t-lg max-md:border-x-0 max-md:border-b-0 max-md:border-t max-md:p-3 max-md:shadow-xl">
+        <div className="absolute left-0 z-50 mt-1 w-64 rounded-lg border border-edge bg-paper p-2 shadow-raised max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mt-0 max-md:flex max-md:max-h-[80vh] max-md:w-auto max-md:flex-col max-md:overflow-auto max-md:rounded-b-none max-md:rounded-t-lg max-md:border-x-0 max-md:border-b-0 max-md:border-t max-md:p-3 max-md:shadow-xl">
           {showSearch && (
             <div className="relative mb-2">
               <Search className="absolute left-2 top-2 h-4 w-4 text-muted" aria-hidden />
@@ -718,11 +751,14 @@ export function DataTable<T>({
 
   const table = (
     <div
-      className={clsx('overflow-auto rounded-md border border-hairline', mobileCard && 'hidden md:block')}
+      className={clsx(
+        'overflow-auto rounded-xl border border-edge bg-paper shadow-panel',
+        mobileCard && 'hidden md:block',
+      )}
       style={maxHeight ? { maxHeight } : undefined}
     >
       <table className="w-full border-collapse bg-paper text-sm">
-        <thead className="sticky top-0 z-10 bg-paper">
+        <thead className="sticky top-0 z-10 bg-sunken">
           <tr>
             {columns.map(col => (
               <th
@@ -732,7 +768,7 @@ export function DataTable<T>({
                   sort?.key === col.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
                 }
                 className={clsx(
-                  'kicker border-b border-hairline px-3 py-2 text-ink2',
+                  'kicker border-b border-hairline px-3 py-2.5 text-ink2',
                   colAlign(col),
                   col.headerClassName,
                 )}
@@ -768,7 +804,7 @@ export function DataTable<T>({
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               className={clsx(
                 'border-b border-hairline last:border-b-0',
-                onRowClick && 'cursor-pointer hover:bg-gray20',
+                onRowClick && 'cursor-pointer hover:bg-sunken',
               )}
             >
               {columns.map(col => (
@@ -803,12 +839,12 @@ export function DataTable<T>({
               key={rowKey(row)}
               type="button"
               onClick={() => onRowClick(row)}
-              className="block w-full rounded-md border border-hairline bg-paper p-3 text-left hover:border-muted"
+              className="block w-full rounded-xl border border-edge bg-paper p-4 text-left shadow-panel transition-shadow hover:shadow-raised"
             >
               {mobileCard(row)}
             </button>
           ) : (
-            <div key={rowKey(row)} className="rounded-md border border-hairline bg-paper p-3">
+            <div key={rowKey(row)} className="rounded-xl border border-edge bg-paper p-4 shadow-panel">
               {mobileCard(row)}
             </div>
           ),

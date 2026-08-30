@@ -9,9 +9,12 @@ export default {
     extend: {
       colors: {
         paper: 'var(--paper)',
+        canvas: 'var(--canvas)',
+        sunken: 'var(--sunken)',
         ink: 'var(--ink)',
         ink2: 'var(--ink-2)',
         hairline: 'var(--hairline)',
+        edge: 'var(--edge)',
         muted: 'var(--muted)',
         symbol: {
           DEFAULT: 'var(--cap-symbol-blue)',
@@ -27,9 +30,23 @@ export default {
         },
         gray20: 'var(--cap-silver-gray-20)',
       },
+      boxShadow: {
+        panel: 'var(--shadow-panel)',
+        raised: 'var(--shadow-raised)',
+      },
       fontFamily: {
         sans: ['Ubuntu', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
         display: ['Rajdhani', 'Ubuntu', '-apple-system', 'sans-serif'],
+      },
+      // Type floor lifted ~1px across the board (design revision 2026-08-30):
+      // the old 12/14/16 scale read small and made the page glaze over. Only
+      // the semantic keys are overridden; bracket-px sizes and larger steps
+      // keep the Tailwind defaults.
+      fontSize: {
+        xs: ['0.8125rem', { lineHeight: '1.15rem' }], // 13px
+        sm: ['0.9375rem', { lineHeight: '1.4rem' }], // 15px
+        base: ['1.0625rem', { lineHeight: '1.65rem' }], // 17px
+        lg: ['1.1875rem', { lineHeight: '1.75rem' }], // 19px
       },
     },
   },

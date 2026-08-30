@@ -58,7 +58,9 @@
 /* CAP brand tokens (docs/design/V2-DESIGN-PLAN.md section 3).
    Two layers: primitives are CAPR 110-3 brand colors; components consume
    the semantic names below through the Tailwind theme, never raw hues.
-   Color is a verdict: a healthy page is nearly colorless. */
+   Color is still a verdict, but the surface is no longer a flat white void:
+   content sits on soft canvas in elevated white panels so the page reads as
+   built, not bland (design revision 2026-08-30, "Structured & Substantial").*/
 :root {
   /* primitives */
   --cap-symbol-blue: #001871;
@@ -70,19 +72,30 @@
   --cap-silver-gray-20: #ECEDED;
   --cap-scarlet-20: #F1CED5;
   --cap-af-yellow-20: #FFF5CC;
-  /* semantic */
-  --paper: #FFFFFF;
-  --ink: #111417;
-  --ink-2: #3F454D;      /* AA-passing secondary text */
-  --hairline: #D9DBDB;   /* dividers, borders */
+  /* semantic surfaces */
+  --paper: #FFFFFF;      /* panel / card surface, lifts off the canvas */
+  --canvas: #EAEEF4;     /* app background: soft cool gray, faintly Symbol-Blue */
+  --sunken: #F3F5F9;     /* inset strips: table headers, quiet fills */
+  /* semantic ink */
+  --ink: #0E141B;        /* deepened for stronger contrast on white and canvas */
+  --ink-2: #454B54;      /* AA-passing secondary text */
+  --hairline: #DCDFE5;   /* dividers inside a panel */
+  --edge: #C6CBD3;       /* a panel's outer border on the canvas (stronger) */
   --muted: var(--cap-silver-gray); /* decorative micro-caps ONLY, never load-bearing text (D4) */
+  /* elevation: a single soft shadow language, tuned so panels feel placed
+     on the canvas rather than cut into it. */
+  --shadow-panel: 0 1px 2px rgba(14, 20, 27, 0.05), 0 1px 3px rgba(14, 20, 27, 0.05);
+  --shadow-raised: 0 4px 10px rgba(14, 20, 27, 0.08), 0 12px 28px rgba(14, 20, 27, 0.10);
 }
 
 @layer base {
   html {
     font-family: 'Ubuntu', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     color: var(--ink);
-    background: var(--paper);
+    background: var(--canvas);
+  }
+  body {
+    background: var(--canvas);
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Rajdhani', 'Ubuntu', -apple-system, sans-serif;
@@ -107,8 +120,8 @@
   .kicker {
     font-family: 'Rajdhani', 'Ubuntu', sans-serif;
     font-weight: 600;
-    font-size: 11px;
-    letter-spacing: 0.08em;
+    font-size: 12px;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
   }
 }

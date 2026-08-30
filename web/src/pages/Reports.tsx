@@ -5,7 +5,7 @@ import clsx from 'clsx'
 import type { ReportMeta, ReportsListResponse } from '@shared/reportContracts'
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useListParam, useOrgScope, useStringParam } from '../lib/urlState'
-import { Banner, EmptyState, PageHeader, Spinner } from '../components/ui'
+import { Banner, EmptyState, PageHeader, Panel, Spinner } from '../components/ui'
 import ReportViewer from '../features/reports/ReportViewer'
 import { formatTagLabel, reportIcon } from '../features/reports/format'
 
@@ -56,7 +56,7 @@ function ReportRow({
         onClick={onOpen}
         aria-current={selected || undefined}
         className={clsx(
-          'flex w-full items-start gap-3 px-1 py-3.5 text-left transition-colors hover:bg-gray20',
+          'flex w-full items-start gap-3 rounded-md px-2 py-3.5 text-left transition-colors hover:bg-sunken',
           selected && 'shadow-[inset_2px_0_0_var(--cap-symbol-blue)]',
         )}
       >
@@ -64,7 +64,7 @@ function ReportRow({
         <span className="min-w-0 flex-1">
           <span
             className={clsx(
-              'block text-[15px] font-medium',
+              'block text-base font-medium',
               selected ? 'text-symbol' : 'text-ink',
             )}
           >
@@ -137,7 +137,7 @@ export default function Reports() {
         </Banner>
       )}
 
-      <section aria-label="Report catalog">
+      <Panel as="section" aria-label="Report catalog">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-[220px] flex-1">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
@@ -268,7 +268,7 @@ export default function Reports() {
             )}
           </>
         )}
-      </section>
+      </Panel>
 
       {selected && (
         <div ref={viewerRef} className="scroll-mt-16">

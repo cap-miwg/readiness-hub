@@ -27,9 +27,12 @@ plain-language entries members can understand.
 - The whole app moved to the official CAP brand: Symbol Blue and Silver Gray,
   with scarlet and yellow reserved for things that actually need attention.
   A healthy unit reads as a calm page.
-- CAP brand typography (Rajdhani for headings and figures, Ubuntu for text).
-- The gradient banner is gone; your deployment's official logo shows in the
-  top bar.
+- CAP brand typography (Rajdhani for headings and figures, Ubuntu for text),
+  now a step larger so pages read comfortably on a laptop.
+- Content sits in raised white panels on a soft canvas, uses more of the
+  screen width, and every section is a real collapsible box again.
+- The gradient banner is gone; a thin Symbol Blue bar and your deployment's
+  official logo sit in the top bar.
 
 ### Navigation
 - One-row top bar: the unit selector (with charter numbers back, grouped by

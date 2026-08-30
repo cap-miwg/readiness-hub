@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import type { MyProgressMember, MyProgressResponse } from '@shared/contracts'
 import { ApiError, APP_NAME_FALLBACK, useMe, useMeta } from '../api/client'
 import { BUILD_VERSION } from '../components/Layout'
-import { Banner, Figure, Spinner, VerdictMark } from '../components/ui'
+import { Banner, Figure, Panel, Spinner, VerdictMark } from '../components/ui'
 import { CHANGELOG_URL, WHATS_NEW } from '../features/home/changelog'
 import {
   bandWordOf,
@@ -50,19 +50,15 @@ function HomeSection({
 }) {
   const labelId = `home-${id}-label`
   return (
-    <section
-      className="mt-12 border-t border-hairline pt-5"
-      aria-labelledby={labelId}
-      data-testid={testid}
-    >
+    <Panel as="section" aria-labelledby={labelId} data-testid={testid}>
       <div className="mb-4 flex items-baseline gap-3">
         <p id={labelId} className="kicker text-ink">
           {label}
         </p>
-        {link !== undefined && <span className="ml-auto shrink-0 text-[13px]">{link}</span>}
+        {link !== undefined && <span className="ml-auto shrink-0 text-sm">{link}</span>}
       </div>
       {children}
-    </section>
+    </Panel>
   )
 }
 
@@ -235,16 +231,16 @@ export default function Home() {
         : 'Manual ingest only'
 
   return (
-    <div>
-      <section aria-label="Greeting" data-testid="home-greeting" className="pt-4">
+    <div className="space-y-4">
+      <Panel as="section" aria-label="Greeting" data-testid="home-greeting">
         <p className="kicker tnum text-ink2">{kickerLine}</p>
         <h1 className="mt-2 font-display text-[32px] font-semibold leading-tight text-ink max-sm:text-[26px]">
           {greeting}
         </h1>
-      </section>
+      </Panel>
 
       {loadError !== null && (
-        <Banner kind={noDataset ? 'warn' : 'error'} className="mt-6">
+        <Banner kind={noDataset ? 'warn' : 'error'}>
           {noDataset
             ? `No dashboard data yet: ${loadError.message}. An admin can run the first CAPWATCH ingest from the Admin page.`
             : `Could not load unit stats${unitOrgid !== null ? ` from ${overviewPath(unitOrgid, false)}` : ' (unit list unavailable)'}: ${loadError.message}`}
@@ -358,7 +354,7 @@ export default function Home() {
         ) : null}
       </HomeSection>
 
-      <section className="mt-12 border-t border-hairline pt-5" aria-label="Platform">
+      <Panel as="section" aria-label="Platform">
         <div className="grid gap-10 md:grid-cols-2 md:gap-14">
           <div data-testid="home-announcements">
             <p className="kicker text-ink">Announcements</p>
@@ -414,7 +410,7 @@ export default function Home() {
             </div>
           </div>
         </div>
-      </section>
+      </Panel>
 
       <HomeSection id="data" label="About the data" testid="home-about-data">
         <div className="max-w-[640px]">
@@ -442,7 +438,7 @@ export default function Home() {
         </p>
       </HomeSection>
 
-      <footer className="mt-16 flex flex-wrap items-baseline justify-between gap-4 border-t border-hairline pt-5 text-xs text-ink2">
+      <footer className="mt-2 flex flex-wrap items-baseline justify-between gap-4 px-1 pt-2 text-xs text-ink2">
         <span className="tnum" data-testid="home-version">
           {appName} v{meta?.appVersion ?? BUILD_VERSION}
         </span>

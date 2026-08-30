@@ -17,6 +17,7 @@ import {
   Figure,
   FilterMenu,
   PageHeader,
+  Panel,
   Spinner,
   VerdictMark,
   type Column,
@@ -408,8 +409,9 @@ export default function Seniors() {
         </Banner>
       )}
 
+      <Panel className="space-y-5">
       <div
-        className="flex flex-wrap items-center gap-2 border-b border-hairline pb-3"
+        className="flex flex-wrap items-center gap-2"
         data-testid="senior-filter-bar"
       >
         <span className="kicker mr-1 text-ink">Filters</span>
@@ -550,6 +552,7 @@ export default function Seniors() {
           <div className="kicker mt-1.5 text-ink">E&T levels</div>
         </FigureCell>
       </FigureStrip>
+      </Panel>
 
       {filteredQ.isPending && orgid !== null ? (
         <div className="flex justify-center py-16">

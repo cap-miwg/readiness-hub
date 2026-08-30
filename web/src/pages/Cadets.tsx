@@ -12,6 +12,7 @@ import {
   Figure,
   FilterMenu,
   PageHeader,
+  Panel,
   Spinner,
   VerdictMark,
   type Column,
@@ -417,8 +418,9 @@ export default function Cadets() {
         </Banner>
       )}
 
+      <Panel className="space-y-5 print:hidden">
       <div
-        className="flex flex-wrap items-center gap-2 border-b border-hairline pb-3 print:hidden"
+        className="flex flex-wrap items-center gap-2"
         data-testid="cadet-filter-bar"
       >
         <span className="kicker mr-1 text-ink">Filters</span>
@@ -542,6 +544,7 @@ export default function Cadets() {
           <div className="kicker mt-1.5 text-ink">Phases</div>
         </FigureCell>
       </FigureStrip>
+      </Panel>
 
       {filteredQ.isPending && orgid !== null ? (
         <div className="flex justify-center py-16">

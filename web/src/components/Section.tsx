@@ -112,26 +112,35 @@ export function Section({
   }
 
   return (
-    <section id={sectionDomId(page, id)} className={clsx('scroll-mt-20 border-t border-hairline', className)}>
+    <section
+      id={sectionDomId(page, id)}
+      className={clsx(
+        'scroll-mt-24 overflow-hidden rounded-xl border border-edge bg-paper shadow-panel',
+        className,
+      )}
+    >
       <button
         type="button"
         onClick={toggle}
         aria-expanded={open}
         aria-controls={bodyId}
-        className="flex w-full items-center gap-3 py-4 text-left"
+        className={clsx(
+          'flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-sunken',
+          open && 'border-b border-hairline',
+        )}
       >
         <ChevronRight
           aria-hidden
-          className={clsx('h-3.5 w-3.5 shrink-0 text-muted transition-transform', open && 'rotate-90')}
+          className={clsx('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-90')}
         />
-        <span className="font-display text-[15px] font-semibold text-ink">{title}</span>
+        <span className="font-display text-base font-semibold text-ink">{title}</span>
         {status !== undefined && (
-          <span className="tnum ml-auto flex shrink-0 items-center gap-2 text-[13px] text-ink">
+          <span className="tnum ml-auto flex shrink-0 items-center gap-2 text-sm text-ink">
             {status}
           </span>
         )}
       </button>
-      <div id={bodyId} hidden={!open} className="pb-9 pl-6 max-sm:pl-0">
+      <div id={bodyId} hidden={!open} className="px-5 pb-6 pt-5">
         {everOpened ? children : null}
       </div>
     </section>

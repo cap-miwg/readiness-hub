@@ -15,6 +15,7 @@ import {
   EmptyState,
   FindingRow,
   FindingsList,
+  Panel,
   Spinner,
   VerdictMark,
 } from '../components/ui'
@@ -175,7 +176,7 @@ function NeedsAttention({
   descendants: boolean
 }) {
   return (
-    <section className="mt-11 scroll-mt-20" id="queue" aria-labelledby="lbl-queue" data-testid="findings-queue">
+    <section className="scroll-mt-24" id="queue" aria-labelledby="lbl-queue" data-testid="findings-queue">
       <div className="flex items-baseline gap-3 pb-1">
         <p className="kicker text-ink" id="lbl-queue">
           Needs attention
@@ -294,13 +295,14 @@ function OverviewBody({
   }, [deepLinkSection])
 
   return (
-    <div>
-      <Masthead overview={overview} findings={findingsQ.data} />
+    <div className="space-y-4">
+      <Panel>
+        <Masthead overview={overview} findings={findingsQ.data} />
+      </Panel>
 
       {overview.viewMode === 'command-only' && (
         <Banner
           kind="info"
-          className="mt-8"
           action={
             <button
               type="button"
@@ -317,23 +319,25 @@ function OverviewBody({
         </Banner>
       )}
 
-      <NeedsAttention
-        findingsQ={findingsQ}
-        orgid={overview.orgid}
-        descendants={overview.descendants}
-      />
+      <Panel>
+        <NeedsAttention
+          findingsQ={findingsQ}
+          orgid={overview.orgid}
+          descendants={overview.descendants}
+        />
+      </Panel>
 
       {overview.viewMode === 'aggregate' && overview.comparison !== null && (
-        <section className="mt-11 space-y-5">
+        <Panel as="section" className="space-y-5">
           <AggregateStatsHeader
             comparison={overview.comparison}
             totalMembers={overview.totals.members}
           />
           <ComparisonTable comparison={overview.comparison} />
-        </section>
+        </Panel>
       )}
 
-      <div className="mt-10 flex justify-end pb-1">
+      <div className="flex justify-end pt-2">
         <ExpandCollapseAll page={SECTION_PAGE} ids={sectionIds} />
       </div>
 
