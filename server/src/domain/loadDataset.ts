@@ -51,6 +51,7 @@ import type {
   SpecTrackRow,
   TrainingRow,
 } from './dataset.js'
+import { emptyDatasetInput } from './dataset.js'
 
 export const DEFAULT_MEMBER_TYPES = ['CADET', 'SENIOR', 'LIFE', 'FIFTY YEAR'] as const
 export const DEFAULT_EXCLUDED_UNITS = ['000', '999'] as const
@@ -623,4 +624,43 @@ export async function loadDatasetInput(
   }
 
   return { input, settings, excludedOrgids, allMemberHomeOrgids }
+}
+
+/** Live-table rows filtered to one member (the PL credit tables are capid-indexed). */
+async function readCapidRows(client: pg.PoolClient, table: string, capid: number): Promise<Row[]> {
+  if (!(await tableExists(client, table))) return []
+  return (await client.query(`SELECT * FROM ${quoteIdent(table)} WHERE capid = $1`, [capid]))
+    .rows as Row[]
+}
+
+/**
+ * Focused dataset input for the lazy level-detail endpoint: only the shared PL
+ * reference tables (paths/groups/tasks/assignments, all small) plus the one
+ * member's PL credits and legacy senior levels, read from the live mirror
+ * tables. It never loads the whole corpus, so the endpoint stays cheap; the
+ * level math then runs through buildDataset + calculateLevelsProgress
+ * unchanged.
+ */
+export async function loadMemberLevelDataset(
+  client: pg.PoolClient,
+  capid: number,
+): Promise<DatasetInput> {
+  const input = emptyDatasetInput()
+  input.plPaths = mapRows(await readTable(client, 'pl_paths', ''), mapPlPath)
+  input.plGroups = mapRows(await readTable(client, 'pl_groups', ''), mapPlGroup)
+  input.plTasks = mapRows(await readTable(client, 'pl_tasks', ''), mapPlTask)
+  input.plTaskGroupAssignments = mapRows(
+    await readTable(client, 'pl_task_group_assignments', ''),
+    mapPlTga,
+  )
+  input.plMemberPathCredit = mapRows(
+    await readCapidRows(client, 'pl_member_path_credit', capid),
+    mapPlPathCredit,
+  )
+  input.plMemberTaskCredit = mapRows(
+    await readCapidRows(client, 'pl_member_task_credit', capid),
+    mapPlTaskCredit,
+  )
+  input.seniorLevel = mapRows(await readCapidRows(client, 'senior_level', capid), mapSeniorLevel)
+  return input
 }

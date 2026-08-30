@@ -509,6 +509,8 @@ export interface ModalProps {
   children: ReactNode
   footer?: ReactNode
   size?: 'md' | 'lg' | 'xl'
+  /** Raise above another open modal (e.g. a detail modal over the profile). */
+  elevated?: boolean
 }
 
 const modalSize: Record<NonNullable<ModalProps['size']>, string> = {
@@ -520,7 +522,7 @@ const modalSize: Record<NonNullable<ModalProps['size']>, string> = {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-export function Modal({ open, onClose, title, children, footer, size = 'md' }: ModalProps) {
+export function Modal({ open, onClose, title, children, footer, size = 'md', elevated = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -557,7 +559,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
 
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className={clsx('fixed inset-0 flex items-center justify-center p-4', elevated ? 'z-[110]' : 'z-[100]')}>
       <div className="absolute inset-0 bg-ink/40" aria-hidden onMouseDown={onClose} />
       <div
         ref={panelRef}

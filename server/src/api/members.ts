@@ -16,12 +16,20 @@ import type {
   ComputedPromotion,
   Jsonified,
 } from '../domain/computedTypes.js'
-import type { LevelsProgress } from '../domain/senior.js'
+import {
+  calculateLevelsProgress,
+  deriveLevelPathMap,
+  type LevelsProgress,
+} from '../domain/senior.js'
+import { buildDataset } from '../domain/dataset.js'
+import { loadMemberLevelDataset } from '../domain/loadDataset.js'
+import { LEVEL_DISPLAY_MAP, type LevelId } from '../domain/constants/index.js'
 import type { PromotionState } from '../domain/cadet.js'
 import type {
   CadetDutyItem,
   CadetRow,
   CadetsResponse,
+  MemberLevelDetailResponse,
   MemberProfileResponse,
   SeniorDutyItem,
   SeniorRow,
@@ -437,8 +445,84 @@ async function handleMemberProfile(req: FastifyRequest, reply: FastifyReply): Pr
   reply.send(body)
 }
 
+// --- Member level detail (lazy per-level breakdown) ---
+
+/**
+ * GET /api/members/:capid/level/:levelId. The per-group/per-task breakdown for
+ * one E&T level, recomputed on demand from the raw PL tables so it never
+ * bloats computed_member. Only the shared PL reference tables plus this one
+ * member's PL credits are loaded (loadMemberLevelDataset), keeping the endpoint
+ * cheap; the level math reuses calculateLevelsProgress with detail on.
+ */
+async function handleMemberLevelDetail(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const session = req.rhSession
+  if (session === undefined) {
+    reply.code(401).send({ error: 'unauthorized' })
+    return
+  }
+  const params = req.params as Record<string, unknown>
+  const capid = parseIntParam(params['capid'])
+  if (capid === null) {
+    reply.code(400).send({ error: 'capid must be an integer' })
+    return
+  }
+  const levelParam = typeof params['levelId'] === 'string' ? params['levelId'] : ''
+  if (!LEVEL_DISPLAY_MAP.has(levelParam as LevelId)) {
+    reply.code(400).send({ error: `unknown level ${levelParam}` })
+    return
+  }
+  const levelId = levelParam as LevelId
+
+  const exists = await pool.query('SELECT 1 FROM computed_member WHERE capid = $1 LIMIT 1', [capid])
+  if (exists.rows[0] === undefined) {
+    reply.code(404).send({ error: `no member ${capid}` })
+    return
+  }
+
+  const client = await pool.connect()
+  let input
+  try {
+    input = await loadMemberLevelDataset(client, capid)
+  } finally {
+    client.release()
+  }
+
+  const dataset = buildDataset(input)
+  const pathMap = deriveLevelPathMap(dataset.plPaths)
+  const { progress, detail } = calculateLevelsProgress(dataset, capid, pathMap, { detail: true })
+  const p = progress[levelId]
+  const groups = detail?.[levelId] ?? []
+  const meta = LEVEL_DISPLAY_MAP.get(levelId)
+
+  const body: MemberLevelDetailResponse = {
+    capid,
+    levelId,
+    name: meta?.name ?? levelId,
+    status: p.status,
+    approvalStatus: p.approvalStatus,
+    percent: p.percent,
+    totalComp: p.totalComp,
+    totalReq: p.totalReq,
+    date: isoDate(p.date),
+    legacy: p.legacy,
+    groups: groups.map(g => ({
+      groupName: g.groupName,
+      required: g.required,
+      completedCount: g.completedCount,
+      tasks: g.tasks.map(t => ({
+        taskId: t.taskId,
+        taskName: t.taskName,
+        description: t.description,
+        completed: t.completed,
+      })),
+    })),
+  }
+  reply.send(body)
+}
+
 export function registerMemberRoutes(app: FastifyInstance): void {
   app.get('/api/orgs/:orgid/seniors', { preHandler: requireAuth }, handleSeniors)
   app.get('/api/orgs/:orgid/cadets', { preHandler: requireAuth }, handleCadets)
   app.get('/api/members/:capid', { preHandler: requireAuth }, handleMemberProfile)
+  app.get('/api/members/:capid/level/:levelId', { preHandler: requireAuth }, handleMemberLevelDetail)
 }

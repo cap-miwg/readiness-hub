@@ -408,6 +408,51 @@ export interface DatasetInput {
   cdtAchvEnum: CdtAchvEnumRow[]
 }
 
+/**
+ * A DatasetInput with every table empty. Callers that need only a slice of the
+ * corpus (e.g. the lazy per-member level-detail endpoint) fill in the few
+ * tables they read and pass the result to buildDataset, avoiding a full-corpus
+ * load at request time.
+ */
+export function emptyDatasetInput(): DatasetInput {
+  return {
+    members: [],
+    organizations: [],
+    mbrContact: [],
+    dutyPositions: [],
+    cadetDutyPositions: [],
+    mbrAchievements: [],
+    mbrTasks: [],
+    cadetAchv: [],
+    cadetAchvAprs: [],
+    cadetAchvFullReport: [],
+    cadetActivities: [],
+    cadetHfz: [],
+    cadetRank: [],
+    cadetPhase: [],
+    cadetAwards: [],
+    seniorLevel: [],
+    seniorAwards: [],
+    specTrack: [],
+    training: [],
+    oFlight: [],
+    mbrCommittee: [],
+    orgStatistics: [],
+    plPaths: [],
+    plGroups: [],
+    plTasks: [],
+    plTaskGroupAssignments: [],
+    plMemberPathCredit: [],
+    plMemberTaskCredit: [],
+    plVolUInstructors: [],
+    achievements: [],
+    tasks: [],
+    achvStepTasks: [],
+    achvStepAchv: [],
+    cdtAchvEnum: [],
+  }
+}
+
 function groupBy<T>(rows: T[], key: (r: T) => number): Map<number, T[]> {
   const m = new Map<number, T[]>()
   for (const r of rows) {

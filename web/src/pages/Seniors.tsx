@@ -24,16 +24,20 @@ import {
 } from '../components/ui'
 import { flattenOrgTree } from '../components/charter'
 import MemberProfileModal from '../features/members/MemberProfileModal'
+import LevelStrip from '../features/members/LevelStrip'
+import LevelDetailModal from '../features/members/LevelDetailModal'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
 import {
   LEVEL_META,
   etLevelLine,
   fmtDate,
+  levelProgressOf,
   optionCounts,
   primaryDutyOf,
   primaryTrackOf,
   seniorMissingTrackOf,
   trackTitleCase,
+  type LevelProgressJson,
 } from '../features/members/shared'
 
 // Rank category sets shown in the filter (v1 Index.html:1204-1207); the server
@@ -111,6 +115,21 @@ export default function Seniors() {
   const [promotable, setPromotable] = useFlagParam('promotable')
 
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
+  const [levelModal, setLevelModal] = useState<{
+    capid: number
+    memberName: string
+    levelId: SeniorLevelId
+    aggregate: LevelProgressJson | null
+  } | null>(null)
+
+  const openLevel = useCallback((r: SeniorRow, levelId: SeniorLevelId) => {
+    setLevelModal({
+      capid: r.capid,
+      memberName: `${r.nameLast}, ${r.nameFirst}`,
+      levelId,
+      aggregate: levelProgressOf(r.levelProgress, levelId),
+    })
+  }, [])
 
   const baseSearch = scope.descendants ? 'descendants=1' : ''
   const filterSearch = useMemo(() => {
@@ -265,9 +284,15 @@ export default function Seniors() {
         key: 'level',
         header: 'E&T Level',
         render: r => (
-          <span className={clsx('text-sm', r.currentLevel !== null ? 'text-ink' : 'text-ink2')}>
-            {etLevelLine(r.currentLevel, r.levelProgress)}
-          </span>
+          <div>
+            {/* The sentence still reaches screen readers; the strip is the glance. */}
+            <span className="sr-only">{etLevelLine(r.currentLevel, r.levelProgress)}</span>
+            <LevelStrip
+              levelProgress={r.levelProgress}
+              capid={r.capid}
+              onLevelClick={id => openLevel(r, id)}
+            />
+          </div>
         ),
         sortValue: r => r.currentLevel,
       },
@@ -380,7 +405,7 @@ export default function Seniors() {
         sortValue: r => r.esCounts.active,
       },
     ]
-  }, [unitNameOf, charterOfOrg])
+  }, [unitNameOf, charterOfOrg, openLevel])
 
   if (orgsQ.isPending) {
     return (
@@ -627,6 +652,14 @@ export default function Seniors() {
       )}
 
       <MemberProfileModal capid={profileCapid} onClose={() => setProfileCapid(null)} />
+
+      <LevelDetailModal
+        capid={levelModal?.capid ?? null}
+        levelId={levelModal?.levelId ?? null}
+        memberName={levelModal?.memberName ?? ''}
+        aggregate={levelModal?.aggregate ?? null}
+        onClose={() => setLevelModal(null)}
+      />
     </div>
   )
 }

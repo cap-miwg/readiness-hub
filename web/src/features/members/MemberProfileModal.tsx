@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Award,
@@ -14,9 +14,10 @@ import {
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react'
-import type { MemberProfileResponse } from '@shared/contracts'
+import type { MemberProfileResponse, SeniorLevelId } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
 import { Badge, Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
+import LevelDetailModal from './LevelDetailModal'
 import {
   CADET_STATE_META,
   ES_STATUS_KIND,
@@ -149,7 +150,13 @@ function HeaderBlock({ m }: { m: MemberProfileResponse }) {
   )
 }
 
-function SeniorEtSection({ senior }: { senior: SeniorDetailJson }) {
+function SeniorEtSection({
+  senior,
+  onLevelClick,
+}: {
+  senior: SeniorDetailJson
+  onLevelClick: (levelId: SeniorLevelId) => void
+}) {
   return (
     <Section icon={BookOpen} title="Education and Training">
       <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
@@ -167,7 +174,13 @@ function SeniorEtSection({ senior }: { senior: SeniorDetailJson }) {
         {LEVEL_META.map(meta => {
           const p = senior.levelsProgress[meta.id]
           return (
-            <div key={meta.id} className="rounded-md border border-hairline p-3">
+            <button
+              key={meta.id}
+              type="button"
+              data-testid={`profile-level-card-${meta.id}`}
+              onClick={() => onLevelClick(meta.id)}
+              className="rounded-md border border-hairline p-3 text-left transition-shadow hover:shadow-panel focus-visible:outline-none"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="kicker text-ink2">Level {meta.label}</div>
@@ -186,7 +199,7 @@ function SeniorEtSection({ senior }: { senior: SeniorDetailJson }) {
                 </span>
                 {p.date !== null && <span>Completed {fmtDate(p.date)}</span>}
               </div>
-            </div>
+            </button>
           )
         })}
       </div>
@@ -685,6 +698,8 @@ export default function MemberProfileModal({
   capid: number | null
   onClose: () => void
 }) {
+  const [levelSel, setLevelSel] = useState<SeniorLevelId | null>(null)
+
   const q = useQuery<MemberProfileResponse, ApiError>({
     queryKey: ['member', capid],
     queryFn: () => apiFetch<MemberProfileResponse>(`/api/members/${capid}`),
@@ -696,39 +711,61 @@ export default function MemberProfileModal({
   const title =
     m !== undefined && capid === m.capid ? `${m.rank} ${m.nameLast}, ${m.nameFirst}` : 'Member Profile'
 
+  // Closing the profile also drops any open level modal so it cannot linger or
+  // reopen when the next member loads.
+  const handleClose = () => {
+    setLevelSel(null)
+    onClose()
+  }
+
+  const senior = m?.detail.senior ?? null
+
   return (
-    <Modal open={capid !== null} onClose={onClose} title={title} size="xl">
-      <div data-testid="member-profile-modal">
-        {q.isPending && capid !== null && (
-          <div className="flex justify-center py-10">
-            <Spinner label="Loading member profile..." />
-          </div>
-        )}
-        {q.error && (
-          <Banner kind="error">
-            Could not load member {capid}: {q.error.message}
-          </Banner>
-        )}
-        {m !== undefined && (
-          <div className="space-y-4">
-            <HeaderBlock m={m} />
-            {m.detail.senior !== null && (
-              <>
-                <SeniorEtSection senior={m.detail.senior} />
-                <SeniorPromotionSection
-                  promotion={m.detail.senior.promotion}
-                  promotableNow={m.promotable}
-                />
-                <SeniorAssignmentsSection senior={m.detail.senior} />
-              </>
-            )}
-            {m.detail.cadet !== null && (
-              <CadetSection cadet={m.detail.cadet} stateNow={m.cadetState} />
-            )}
-            <EsSection quals={m.detail.esAll} />
-          </div>
-        )}
-      </div>
-    </Modal>
+    <>
+      <Modal open={capid !== null} onClose={handleClose} title={title} size="xl">
+        <div data-testid="member-profile-modal">
+          {q.isPending && capid !== null && (
+            <div className="flex justify-center py-10">
+              <Spinner label="Loading member profile..." />
+            </div>
+          )}
+          {q.error && (
+            <Banner kind="error">
+              Could not load member {capid}: {q.error.message}
+            </Banner>
+          )}
+          {m !== undefined && (
+            <div className="space-y-4">
+              <HeaderBlock m={m} />
+              {m.detail.senior !== null && (
+                <>
+                  <SeniorEtSection senior={m.detail.senior} onLevelClick={setLevelSel} />
+                  <SeniorPromotionSection
+                    promotion={m.detail.senior.promotion}
+                    promotableNow={m.promotable}
+                  />
+                  <SeniorAssignmentsSection senior={m.detail.senior} />
+                </>
+              )}
+              {m.detail.cadet !== null && (
+                <CadetSection cadet={m.detail.cadet} stateNow={m.cadetState} />
+              )}
+              <EsSection quals={m.detail.esAll} />
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {m !== undefined && senior !== null && (
+        <LevelDetailModal
+          capid={capid !== null && levelSel !== null ? m.capid : null}
+          levelId={levelSel}
+          memberName={`${m.rank} ${m.nameLast}, ${m.nameFirst}`.trim()}
+          aggregate={levelSel !== null ? senior.levelsProgress[levelSel] ?? null : null}
+          onClose={() => setLevelSel(null)}
+          elevated
+        />
+      )}
+    </>
   )
 }

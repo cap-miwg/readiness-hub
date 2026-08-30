@@ -12,7 +12,7 @@ import type {
   OrgChartNode,
 } from '../domain/computedTypes.js'
 import type { PromotionState } from '../domain/cadet.js'
-import type { LevelsProgress, PromotionDetails } from '../domain/senior.js'
+import type { LevelApproval, LevelStatus, LevelsProgress, PromotionDetails } from '../domain/senior.js'
 import type { SinglePointOfFailure, UnitEsAnalysis } from '../domain/esUnit.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 
@@ -586,6 +586,48 @@ export interface MemberProfileResponse {
     dob: string | null
     parentEmail: string | null
   }
+}
+
+// --- Member level detail (lazy per-level task breakdown) ---
+
+/** One PL task in a level requirement group, with the member's credit. */
+export interface LevelTaskDetailItem {
+  taskId: number
+  taskName: string
+  description: string | null
+  completed: boolean
+}
+
+/** One requirement group of a level: required, the member's completed count
+ *  (capped at required), and the tasks that make it up. */
+export interface LevelGroupDetailItem {
+  groupName: string
+  required: number
+  completedCount: number
+  tasks: LevelTaskDetailItem[]
+}
+
+/**
+ * GET /api/members/:capid/level/:levelId. The per-group/per-task breakdown for
+ * one member and one E&T level, recomputed on demand from the raw PL tables
+ * (never persisted in computed_member). status/approvalStatus/percent and the
+ * totals mirror the summary already on the roster row; groups add the detail.
+ */
+export interface MemberLevelDetailResponse {
+  capid: number
+  levelId: SeniorLevelId
+  /** Level display name, e.g. "Level 3". */
+  name: string
+  status: LevelStatus
+  approvalStatus: LevelApproval
+  percent: number
+  totalComp: number
+  totalReq: number
+  /** ISO yyyy-mm-dd completion date; null when not completed. */
+  date: string | null
+  /** True when the level was granted by a legacy SeniorLevel award. */
+  legacy: boolean
+  groups: LevelGroupDetailItem[]
 }
 
 // --- Google adoption sideload ---

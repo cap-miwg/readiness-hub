@@ -91,27 +91,67 @@ export interface LevelProgress {
 
 export type LevelsProgress = Record<LevelId, LevelProgress>
 
+/** One PL task inside a level's requirement group, with the member's credit. */
+export interface LevelTaskDetail {
+  taskId: number
+  taskName: string
+  description: string | null
+  completed: boolean
+}
+
+/**
+ * One PL requirement group of a level: its required-task count, the member's
+ * completed count (capped at required, so per-group counts sum to the level's
+ * totalComp/totalReq), and the tasks that make it up.
+ */
+export interface LevelGroupDetail {
+  groupId: number
+  groupName: string
+  required: number
+  completedCount: number
+  tasks: LevelTaskDetail[]
+}
+
+/**
+ * Per-level requirement-group breakdown. Emitted only when requested; it is
+ * never persisted in computed_member (the lazy level endpoint recomputes it
+ * from the raw PL tables, so the stored blob stays small).
+ */
+export type LevelsDetail = Record<LevelId, LevelGroupDetail[]>
+
 /**
  * Per-level completion: required-task counting per PL group (StatusID 8 task
  * credits against PL_TaskGroupAssignments, capped at each group's
  * NumberOfRequiredTasks), path credit status (8 approved / 26 pending /
  * 27 disapproved), and legacy SeniorLevel awards
  * (v1 ServicesDataService.html:35-122).
+ *
+ * With options.detail, also returns the per-group/per-task breakdown for every
+ * level. The summary return shape is unchanged for existing callers; detail is
+ * an additive optional field.
  */
 export function calculateLevelsProgress(
   dataset: Dataset,
   capid: number,
   levelPathMap: ReadonlyMap<LevelId, number>,
-): { progress: LevelsProgress; currentLevel: number } {
+  options?: { detail?: boolean },
+): { progress: LevelsProgress; currentLevel: number; detail?: LevelsDetail } {
   const taskCredits = dataset.taskCreditsByCapid.get(capid) ?? []
   const pathCredits = dataset.pathCreditsByCapid.get(capid) ?? []
   const legacyLevels = dataset.seniorLevelsByCapid.get(capid) ?? []
+
+  const wantDetail = options?.detail === true
+  const detail = wantDetail ? ({} as LevelsDetail) : undefined
+  const completedTaskIds = wantDetail
+    ? new Set(taskCredits.filter(c => c.statusId === 8).map(c => c.taskId))
+    : null
 
   const progress = {} as LevelsProgress
   for (const def of LEVELS) {
     const pathId = levelPathMap.get(def.id) ?? null
     let totalReq = 0
     let totalComp = 0
+    const groupDetails: LevelGroupDetail[] = []
     if (pathId !== null) {
       for (const group of dataset.plGroupsByPathId.get(pathId) ?? []) {
         const req = group.numberOfRequiredTasks
@@ -124,8 +164,30 @@ export function calculateLevelsProgress(
             ? 0
             : taskCredits.filter(c => c.statusId === 8 && groupTaskIds.has(c.taskId)).length
         totalComp += Math.min(comp, req)
+        if (wantDetail && completedTaskIds !== null) {
+          const tasks: LevelTaskDetail[] = []
+          if (groupTaskIds !== undefined) {
+            for (const taskId of groupTaskIds) {
+              const t = dataset.plTasksById.get(taskId)
+              tasks.push({
+                taskId,
+                taskName: t?.taskName ?? `Task ${taskId}`,
+                description: t?.description ?? null,
+                completed: completedTaskIds.has(taskId),
+              })
+            }
+          }
+          groupDetails.push({
+            groupId: group.groupId,
+            groupName: group.groupName,
+            required: req,
+            completedCount: Math.min(comp, req),
+            tasks,
+          })
+        }
       }
     }
+    if (detail !== undefined) detail[def.id] = groupDetails
 
     let percent = totalReq > 0 ? Math.round((totalComp / totalReq) * 100) : 0
     const legacyEntry =
@@ -204,7 +266,7 @@ export function calculateLevelsProgress(
     }
   }
 
-  return { progress, currentLevel }
+  return wantDetail ? { progress, currentLevel, detail } : { progress, currentLevel }
 }
 
 export interface SeniorDutyBase {
