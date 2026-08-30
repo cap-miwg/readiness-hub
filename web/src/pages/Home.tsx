@@ -9,7 +9,6 @@ import { CHANGELOG_URL, WHATS_NEW } from '../features/home/changelog'
 import {
   bandWordOf,
   dateTimeShort,
-  dayMonthLong,
   dayMonthShort,
   firstNameOf,
   fullDateLong,
@@ -203,12 +202,9 @@ export default function Home() {
   const now = new Date()
   const first = me !== undefined ? firstNameOf(me.name, me.email) : ''
   const greeting = `${greetingFor(now.getHours())}${first !== '' ? `, ${first}` : ''}.`
-  const kickerLine = [
-    longDate(now),
-    meta?.downloadDate ? `Figures as of the ${dayMonthLong(meta.downloadDate)} extract` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  // The extract date already lives in the About the data panel and the
+  // top-bar chip; the greeting kicker is just the day.
+  const kickerLine = longDate(now)
 
   const loadError = (memberOrgid === null ? orgsError : null) ?? overviewQ.error ?? null
   const noDataset = loadError instanceof ApiError && loadError.status === 404
@@ -287,7 +283,7 @@ export default function Home() {
           unitOrgid !== null ? (
             <Link
               to={{ pathname: '/unit', search: unitSearch }}
-              className={linkClass}
+              className="inline-flex items-center gap-1.5 rounded-md border border-symbol bg-symbol-20 px-3 py-1.5 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
               data-testid="home-hero-unit"
             >
               Open Unit Overview
@@ -340,14 +336,18 @@ export default function Home() {
               <Figure
                 className={figureCell}
                 value={sustainability !== null ? String(sustainability.overallScore) : '--'}
+                outOf={sustainability !== null ? 100 : undefined}
                 band={bandWordOf(sustainability?.rating)}
                 label="Sustainability"
+                info="A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair."
               />
               <Figure
                 className={figureCell}
                 value={String(overview.es.readinessScore)}
+                outOf={100}
                 band={bandWordOf(overview.es.readinessRating)}
                 label="ES readiness"
+                info="A 0 to 100 measure of emergency-services qualification depth and currency across the roles this unit needs."
               />
             </FigureStrip>
           </div>

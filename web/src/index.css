@@ -113,15 +113,30 @@
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+  /* Attention pulse: a section deep-linked from a finding flashes AF-Yellow
+     once and settles back to paper, so the eye lands on the right box. */
+  @keyframes rhFlash {
+    0% { background-color: var(--cap-af-yellow-20); }
+    100% { background-color: var(--paper); }
+  }
+  .rh-flash {
+    animation: rhFlash 1.6s ease-out 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rh-flash { animation: none; }
+  }
   /* Rajdhani display voice for kickers/labels outside heading elements. */
   .font-display {
     font-family: 'Rajdhani', 'Ubuntu', sans-serif;
   }
+  /* Accessibility rule (older eyes, 2026-08-30): eyebrow/label micro-caps
+     never render below 13px. Load-bearing body text is >=15px, headings
+     >=17px. Sub-13px type is reserved for decorative, non-essential marks. */
   .kicker {
     font-family: 'Rajdhani', 'Ubuntu', sans-serif;
     font-weight: 600;
-    font-size: 12px;
-    letter-spacing: 0.07em;
+    font-size: 13px;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 }

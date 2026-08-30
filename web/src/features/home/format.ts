@@ -4,9 +4,12 @@
  * mockups (docs/design/mockups/quiet-authority/home.html).
  */
 
+// Common time-of-day greeting on the user's own clock (Home passes the
+// browser-local hour): midnight to noon morning, noon to 5pm afternoon,
+// 5pm to midnight evening.
 export function greetingFor(hour: number): string {
-  if (hour >= 5 && hour < 12) return 'Good morning'
-  if (hour >= 12 && hour < 18) return 'Good afternoon'
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
   return 'Good evening'
 }
 

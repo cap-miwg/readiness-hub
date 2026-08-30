@@ -83,12 +83,18 @@ export function Section({
 }: SectionProps) {
   const [open, setOpen] = useState(() => forceOpen || (readStored(page, id) ?? defaultOpen))
   const [everOpened, setEverOpened] = useState(open)
+  const [flash, setFlash] = useState(false)
   const bodyId = `section-${page}-${id}`
 
+  // Arriving here from a finding (?section=<id>) opens the section and pulses
+  // its background once so the eye lands on what the link was pointing at.
   useEffect(() => {
     if (!forceOpen) return
     setOpen(true)
     setEverOpened(true)
+    setFlash(true)
+    const t = window.setTimeout(() => setFlash(false), 1600)
+    return () => window.clearTimeout(t)
   }, [forceOpen])
 
   useEffect(() => {
@@ -116,6 +122,7 @@ export function Section({
       id={sectionDomId(page, id)}
       className={clsx(
         'scroll-mt-24 overflow-hidden rounded-xl border border-edge bg-paper shadow-panel',
+        flash && 'rh-flash',
         className,
       )}
     >

@@ -117,15 +117,11 @@ function HeaderBlock({ m }: { m: MemberProfileResponse }) {
             {m.rankDate !== null && <span>Date of rank: {m.rankDate}</span>}
           </div>
         </div>
-        {m.age !== null && (
-          <div className="text-right">
-            <div className="kicker text-ink">Age</div>
-            <div className="tnum font-display text-[28px] font-medium leading-tight text-ink">{m.age}</div>
-            {/* Exact DOB is admin-gated server side; render only when served. */}
-            {m.restricted?.dob != null && (
-              <div className="tnum text-xs text-ink2">DOB: {m.restricted.dob}</div>
-            )}
-          </div>
+        {/* Minor PII (CLAUDE.md 5): the profile shows neither exact age nor
+            DOB. The only birthdate-derived signal is an Under 18 flag on
+            cadets, for Cadet Protection awareness. */}
+        {m.detail.cadet != null && m.age !== null && m.age < 18 && (
+          <Badge tone="slate">Under 18</Badge>
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-hairline pt-3 text-sm">

@@ -28,6 +28,8 @@ export const bandWord: Record<BandRating, string> = {
 export interface StripFigure {
   label: ReactNode
   value: ReactNode
+  outOf?: ReactNode
+  info?: ReactNode
   band?: ReactNode
   delta?: ReactNode
   testid?: string
@@ -70,6 +72,8 @@ export function FiguresStrip({
             value={f.value}
             label={f.label}
             size={size}
+            {...(f.outOf !== undefined ? { outOf: f.outOf } : {})}
+            {...(f.info !== undefined ? { info: f.info } : {})}
             {...(f.band !== undefined ? { band: f.band } : {})}
             {...(f.delta !== undefined ? { delta: f.delta } : {})}
           />

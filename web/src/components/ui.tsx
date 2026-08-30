@@ -117,7 +117,7 @@ export function Badge({ tone = 'slate', className, title, children }: BadgeProps
     <span
       title={title}
       className={clsx(
-        'inline-flex items-center gap-1.5 rounded px-2 py-0.5 font-display text-[11px] font-semibold uppercase tracking-[0.08em]',
+        'inline-flex items-center gap-1.5 rounded px-2 py-0.5 font-display text-[12px] font-semibold uppercase tracking-[0.07em]',
         t.wrap,
         className,
       )}
@@ -133,11 +133,62 @@ export function Badge({ tone = 'slate', className, title, children }: BadgeProps
 // Figures and sparklines
 // ---------------------------------------------------------------------------
 
+/**
+ * A small info affordance beside a label. Click (or focus + Enter) opens a
+ * plain-language tooltip explaining what a number means or how a term is
+ * defined. Click-toggle (not hover-only) so it also works on touch, and the
+ * content resets the uppercase/tracked kicker styling to readable prose.
+ */
+export function InfoDot({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <span ref={ref} className="relative inline-flex align-middle">
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        aria-expanded={open}
+        aria-label={`About ${label}`}
+        className="inline-flex items-center text-muted transition-colors hover:text-symbol focus-visible:text-symbol"
+      >
+        <Info className="h-4 w-4" aria-hidden />
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-6 z-50 w-60 rounded-lg border border-edge bg-paper p-3 text-sm font-normal normal-case leading-normal tracking-normal text-ink2 shadow-raised"
+        >
+          {children}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export interface FigureProps {
   /** The numeral, pre-formatted by the caller. */
   value: ReactNode
   /** Kicker label naming the number; renders in ink, never silver (D4). */
   label: ReactNode
+  /** Optional denominator rendered small beside the value ("/100"). */
+  outOf?: ReactNode
+  /** Optional info tooltip content shown from an (i) beside the label. */
+  info?: ReactNode
   labelPosition?: 'above' | 'below'
   /** Optional band word beside the numeral ("Good"). */
   band?: ReactNode
@@ -153,30 +204,48 @@ const figureSize: Record<NonNullable<FigureProps['size']>, string> = {
   lg: 'text-[54px]',
 }
 
+const outOfSize: Record<NonNullable<FigureProps['size']>, string> = {
+  sm: 'text-[16px]',
+  md: 'text-[19px]',
+  lg: 'text-[24px]',
+}
+
 /** The big quiet numeral: Rajdhani, tabular, hierarchy from size not color. */
 export function Figure({
   value,
   label,
+  outOf,
+  info,
   labelPosition = 'below',
   band,
   delta,
   size = 'md',
   className,
 }: FigureProps) {
-  const kicker = <div className="kicker text-ink">{label}</div>
+  const kicker = (
+    <div className="flex items-center gap-1.5">
+      <span className="kicker text-ink">{label}</span>
+      {info !== undefined && <InfoDot label={typeof label === 'string' ? label : 'this figure'}>{info}</InfoDot>}
+    </div>
+  )
   return (
     <div className={className}>
       {labelPosition === 'above' && <div className="mb-1.5">{kicker}</div>}
-      <div className="flex flex-wrap items-baseline gap-x-3">
+      <div className="flex flex-wrap items-baseline gap-x-2">
         <div className={clsx('tnum font-display font-medium leading-none tracking-tight text-ink', figureSize[size])}>
           {value}
         </div>
+        {outOf !== undefined && (
+          <div className={clsx('tnum font-display font-medium leading-none text-ink2', outOfSize[size])}>
+            /{outOf}
+          </div>
+        )}
         {band !== undefined && (
-          <div className="font-display text-[15px] font-semibold text-ink">{band}</div>
+          <div className="ml-1 font-display text-[16px] font-semibold text-ink">{band}</div>
         )}
       </div>
-      {delta !== undefined && <div className="tnum mt-1 text-xs text-ink2">{delta}</div>}
-      {labelPosition === 'below' && <div className="mt-1.5">{kicker}</div>}
+      {delta !== undefined && <div className="tnum mt-1 text-[13px] text-ink2">{delta}</div>}
+      {labelPosition === 'below' && <div className="mt-2">{kicker}</div>}
     </div>
   )
 }
@@ -265,7 +334,7 @@ export function FindingRow({ category, index, children, action }: FindingRowProp
       )}
       <span
         className={clsx(
-          'inline-flex w-[4.75rem] shrink-0 items-baseline gap-1.5 font-display text-[11px] font-semibold uppercase tracking-[0.08em]',
+          'inline-flex w-[5.25rem] shrink-0 items-baseline gap-1.5 font-display text-[13px] font-semibold uppercase tracking-[0.06em]',
           chip.className,
         )}
       >

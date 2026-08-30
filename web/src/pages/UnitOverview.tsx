@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Building2 } from 'lucide-react'
+import { Building2, ChevronRight } from 'lucide-react'
 import type {
   CadetsResponse,
   FindingsResponse,
@@ -113,14 +113,12 @@ function Masthead({
       <h1 className="mt-1.5 font-display text-[32px] font-semibold leading-tight tracking-tight text-ink">
         {overview.org.name}
       </h1>
-      {verdict !== null && (
+      {/* Findings live in the Needs Attention box below; the masthead only
+          affirms a clean unit and never restates the count (avoids saying
+          "findings" three times on one screen). */}
+      {verdict !== null && verdict.linkText === null && (
         <p className="mt-2 max-w-[58ch] text-[19px] leading-normal text-ink" data-testid="overview-verdict">
-          {verdict.lead}{' '}
-          {verdict.linkText !== null && (
-            <a href="#queue" className="text-symbol hover:underline">
-              {verdict.linkText}
-            </a>
-          )}
+          {verdict.lead}
           {verdict.tail}
         </p>
       )}
@@ -133,6 +131,7 @@ function Masthead({
             label: 'Members',
             value: overview.totals.members.toLocaleString(),
             testid: 'overview-stat-total-members',
+            info: 'Current assigned strength of this unit. The caption shows the change over the last 12 months.',
             ...(typeof overview.strengthDelta12mo === 'number' && overview.strengthDelta12mo !== 0
               ? {
                   delta: `${overview.strengthDelta12mo > 0 ? '+' : ''}${overview.strengthDelta12mo} / 12 mo`,
@@ -142,7 +141,9 @@ function Masthead({
           {
             label: 'Sustainability',
             value: sustainability?.overallScore ?? '--',
+            outOf: 100,
             testid: 'overview-stat-sustainability',
+            info: 'A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair.',
             ...(sustainability !== null
               ? { delta: bandWord[sustainability.rating as BandRating] }
               : {}),
@@ -150,13 +151,16 @@ function Masthead({
           {
             label: 'ES readiness',
             value: overview.es.readinessScore,
+            outOf: 100,
             testid: 'overview-stat-es-readiness',
+            info: 'A 0 to 100 measure of emergency-services qualification depth and currency across the roles this unit needs.',
             delta: ratingLabel[overview.es.readinessRating],
           },
           {
             label: 'Open findings',
             value: findings !== undefined ? findings.findings.length : '--',
             testid: 'overview-stat-open-findings',
+            info: 'How many items are in the Needs Attention list below. Zero means nothing needs action right now.',
           },
         ]}
       />
@@ -202,8 +206,12 @@ function NeedsAttention({
               category={f.category}
               index={f.rank}
               action={
-                <Link to={f.href} className="text-symbol hover:underline">
+                <Link
+                  to={f.href}
+                  className="inline-flex items-center gap-1 rounded-md border border-symbol bg-symbol-20 px-2.5 py-1 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
+                >
                   {f.actionLabel}
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden />
                 </Link>
               }
             >
