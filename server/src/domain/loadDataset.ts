@@ -664,3 +664,39 @@ export async function loadMemberLevelDataset(
   input.seniorLevel = mapRows(await readCapidRows(client, 'senior_level', capid), mapSeniorLevel)
   return input
 }
+
+/**
+ * Focused dataset input for the lazy ES skill-tree endpoint. Loads the shared
+ * ES reference dictionaries in full (the achievement dictionary, the ES/PL task
+ * dictionary, and the AchvStepAchv / AchvStepTasks link tables, all small) plus
+ * this one member's rows: their MbrAchievements and MbrTasks (ES completion),
+ * and their SeniorLevel rows and PL path credits (with pl_paths) so E&T Level 1
+ * can be resolved for the prerequisite tree. It never loads the whole corpus,
+ * keeping the endpoint cheap; the tree and per-step task math then run through
+ * buildDataset + assessEsPrerequisites / getEsAchievementTasks unchanged.
+ *
+ * Deliberately omits the members table (no date of birth is read) and the
+ * age-based special-prerequisite path; see assessEsPrerequisites.
+ */
+export async function loadMemberEsDataset(
+  client: pg.PoolClient,
+  capid: number,
+): Promise<DatasetInput> {
+  const input = emptyDatasetInput()
+  input.achievements = mapRows(await readTable(client, 'achievements', ''), mapEsAchievement)
+  input.tasks = mapRows(await readTable(client, 'tasks', ''), mapEsTask)
+  input.achvStepAchv = mapRows(await readTable(client, 'achv_step_achv', ''), mapAchvStepAchv)
+  input.achvStepTasks = mapRows(await readTable(client, 'achv_step_tasks', ''), mapAchvStepTask)
+  input.mbrAchievements = mapRows(
+    await readCapidRows(client, 'mbr_achievements', capid),
+    mapMbrAchievement,
+  )
+  input.mbrTasks = mapRows(await readCapidRows(client, 'mbr_tasks', capid), mapMbrTask)
+  input.seniorLevel = mapRows(await readCapidRows(client, 'senior_level', capid), mapSeniorLevel)
+  input.plPaths = mapRows(await readTable(client, 'pl_paths', ''), mapPlPath)
+  input.plMemberPathCredit = mapRows(
+    await readCapidRows(client, 'pl_member_path_credit', capid),
+    mapPlPathCredit,
+  )
+  return input
+}

@@ -630,6 +630,67 @@ export interface MemberLevelDetailResponse {
   groups: LevelGroupDetailItem[]
 }
 
+// --- Member ES skill tree (lazy per-qualification prerequisites + tasks) ---
+
+/**
+ * One node of the ES prerequisite tree, held-annotated for the member. `held`
+ * is achievement-based (the member holds this qualification), with E&T Level 1
+ * and cadet Achievement 1 resolved through the E&T / Cadet programs. `note` is
+ * set on a cycle-guard placeholder ("Already shown above"). Recursive.
+ */
+export interface EsPrereqNodeDto {
+  achvId: number
+  name: string
+  functionalArea: string | null
+  held: boolean
+  note?: string
+  prerequisites: EsPrereqNodeDto[]
+}
+
+/** One training task within an ES achievement step, with the member's state. */
+export interface EsTreeTaskDto {
+  taskId: number
+  taskName: string
+  functionalArea: string | null
+  completed: boolean
+  /** ISO yyyy-mm-dd; null when the member has no completion on record. */
+  completedDate: string | null
+  expiration: string | null
+  /** Raw MbrTasks status (e.g. ACTIVE); null when the member has no row. */
+  status: string | null
+}
+
+/** One step of an ES achievement (Prerequisites, Advanced Training, ...). */
+export interface EsTreeStepDto {
+  stepId: number
+  stepName: string
+  tasks: EsTreeTaskDto[]
+}
+
+/**
+ * GET /api/members/:capid/es/:achvId/tree. The prerequisite tree and per-step
+ * training tasks for one ES qualification, recomputed on demand from the ES
+ * reference tables plus this member's rows (loadMemberEsDataset), never
+ * persisted. eligible/reasons are achievement-based only: the age-based special
+ * prerequisites (es.ts, marked [unverified] against CAPR 60-3) are NOT
+ * evaluated, so the client presents eligibility as "verify in eServices".
+ */
+export interface MemberEsTreeResponse {
+  capid: number
+  achvId: number
+  /** Qualification display name, e.g. "GTL - Ground Team Leader". */
+  name: string
+  functionalArea: string | null
+  /** Direct prerequisites (each recursive), held-annotated for the member. */
+  prerequisites: EsPrereqNodeDto[]
+  /** Required tasks grouped by step, with the member's completion state. */
+  steps: EsTreeStepDto[]
+  /** Every direct prerequisite is held (achievement-based; no age gate). */
+  eligible: boolean
+  /** Names of direct prerequisites not yet held. */
+  reasons: string[]
+}
+
 // --- Google adoption sideload ---
 
 export interface AdoptionUnitRow {

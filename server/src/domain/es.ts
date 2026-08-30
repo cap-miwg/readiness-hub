@@ -587,3 +587,79 @@ export function getEsAchievementTasks(
   for (const step of out) step.stepName = esStepName(step.stepId, step.tasks)
   return out.sort((a, b) => a.stepId - b.stepId)
 }
+
+/** A prerequisite tree node annotated with whether the member holds it. */
+export interface EsPrereqNodeStatus {
+  achvId: number
+  name: string
+  functionalArea: string | null
+  /**
+   * The member holds this qualification (Active), with E&T Level 1 / cadet
+   * Achievement 1 resolved through the E&T / Cadet programs rather than ES
+   * MbrAchievements (see assessEsPrerequisites).
+   */
+  held: boolean
+  prerequisites: EsPrereqNodeStatus[]
+  /** Set when the node repeats an ancestor (cycle guard). */
+  note?: string
+}
+
+export interface EsPrereqAssessment {
+  /** The target achievement's prerequisites, held-annotated and recursive. */
+  prerequisites: EsPrereqNodeStatus[]
+  /** True when every DIRECT prerequisite is held (achievement-based only). */
+  eligible: boolean
+  /** Names of the direct prerequisites the member does not yet hold. */
+  reasons: string[]
+}
+
+/**
+ * Achievement-based prerequisite assessment for the member profile skill tree.
+ * Annotates buildEsPrerequisiteTree with whether the member holds each node,
+ * and derives a hedged eligibility from the DIRECT prerequisites only.
+ *
+ * It deliberately does NOT evaluate the age-based special-prerequisite table
+ * (checkSpecialPrerequisites / ES_AGE_REQUIREMENTS), which carries v1's values
+ * marked [unverified] against CAPR 60-3 (see MIGRATION-V1.md): no age pass or
+ * fail is asserted here and no date of birth is read. E&T Level 1 (96) and
+ * cadet Achievement 1 / Curry (95) are honored through the E&T / Cadet
+ * programs (SeniorLevel or an approved PL "Level 1" path credit, or an Active
+ * Curry for cadets), matching how checkEsQualificationEligibility treats those
+ * two ids, rather than being reported missing from ES records.
+ */
+export function assessEsPrerequisites(
+  dataset: Dataset,
+  achvId: number,
+  capid: number,
+  isCadet: boolean,
+): EsPrereqAssessment {
+  const level1Held = isCadet
+    ? hasActiveAchievement(dataset, capid, 95)
+    : hasSeniorLevel1(dataset, capid)
+  const isHeld = (nodeAchvId: number): boolean => {
+    if (nodeAchvId === 95 || nodeAchvId === 96) return level1Held
+    return hasActiveAchievement(dataset, capid, nodeAchvId)
+  }
+  const annotate = (node: EsPrereqNode): EsPrereqNodeStatus => {
+    const status: EsPrereqNodeStatus = {
+      achvId: node.achvId,
+      name: node.name,
+      functionalArea: node.functionalArea,
+      held: isHeld(node.achvId),
+      prerequisites: node.prerequisites.map(annotate),
+    }
+    if (node.note !== undefined) status.note = node.note
+    return status
+  }
+
+  const tree = buildEsPrerequisiteTree(dataset, achvId)
+  if (tree === null) return { prerequisites: [], eligible: true, reasons: [] }
+
+  const prerequisites = tree.prerequisites.map(annotate)
+  const missing = prerequisites.filter(p => p.note === undefined && !p.held)
+  return {
+    prerequisites,
+    eligible: missing.length === 0,
+    reasons: missing.map(p => p.name),
+  }
+}

@@ -18,6 +18,7 @@ import type { MemberProfileResponse, SeniorLevelId } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
 import { Badge, Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
 import LevelDetailModal from './LevelDetailModal'
+import EsSkillTreeModal from './EsSkillTreeModal'
 import {
   CADET_STATE_META,
   ES_STATUS_KIND,
@@ -650,7 +651,13 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
   )
 }
 
-function EsSection({ quals }: { quals: readonly EsQualJson[] }) {
+function EsSection({
+  quals,
+  onOpenTree,
+}: {
+  quals: readonly EsQualJson[]
+  onOpenTree: (achvId: number, name: string) => void
+}) {
   return (
     <Section icon={ShieldCheck} title="Emergency Services Qualifications">
       {quals.length === 0 ? (
@@ -676,6 +683,14 @@ function EsSection({ quals }: { quals: readonly EsQualJson[] }) {
                   {q.functionalArea ?? 'General'}
                   {q.expiration !== null && <span> · Expires {fmtDate(q.expiration)}</span>}
                 </div>
+                <button
+                  type="button"
+                  data-testid={`es-skill-tree-open-${q.achvId}`}
+                  onClick={() => onOpenTree(q.achvId, q.name)}
+                  className="mt-0.5 font-display text-[11px] font-semibold text-symbol hover:underline focus-visible:outline-none"
+                >
+                  View skill tree
+                </button>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">
                 <EsStatusMark status={q.status} />
@@ -699,6 +714,7 @@ export default function MemberProfileModal({
   onClose: () => void
 }) {
   const [levelSel, setLevelSel] = useState<SeniorLevelId | null>(null)
+  const [esSel, setEsSel] = useState<{ achvId: number; name: string } | null>(null)
 
   const q = useQuery<MemberProfileResponse, ApiError>({
     queryKey: ['member', capid],
@@ -711,10 +727,11 @@ export default function MemberProfileModal({
   const title =
     m !== undefined && capid === m.capid ? `${m.rank} ${m.nameLast}, ${m.nameFirst}` : 'Member Profile'
 
-  // Closing the profile also drops any open level modal so it cannot linger or
-  // reopen when the next member loads.
+  // Closing the profile also drops any open detail modal (level or ES skill
+  // tree) so it cannot linger or reopen when the next member loads.
   const handleClose = () => {
     setLevelSel(null)
+    setEsSel(null)
     onClose()
   }
 
@@ -750,7 +767,10 @@ export default function MemberProfileModal({
               {m.detail.cadet !== null && (
                 <CadetSection cadet={m.detail.cadet} stateNow={m.cadetState} />
               )}
-              <EsSection quals={m.detail.esAll} />
+              <EsSection
+                quals={m.detail.esAll}
+                onOpenTree={(achvId, name) => setEsSel({ achvId, name })}
+              />
             </div>
           )}
         </div>
@@ -763,6 +783,17 @@ export default function MemberProfileModal({
           memberName={`${m.rank} ${m.nameLast}, ${m.nameFirst}`.trim()}
           aggregate={levelSel !== null ? senior.levelsProgress[levelSel] ?? null : null}
           onClose={() => setLevelSel(null)}
+          elevated
+        />
+      )}
+
+      {m !== undefined && (
+        <EsSkillTreeModal
+          capid={capid !== null && esSel !== null ? m.capid : null}
+          achvId={esSel?.achvId ?? null}
+          qualName={esSel?.name ?? ''}
+          memberName={`${m.rank} ${m.nameLast}, ${m.nameFirst}`.trim()}
+          onClose={() => setEsSel(null)}
           elevated
         />
       )}

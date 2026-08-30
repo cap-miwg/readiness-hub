@@ -522,14 +522,26 @@ const modalSize: Record<NonNullable<ModalProps['size']>, string> = {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/**
+ * Open modals form a LIFO stack so keyboard handling routes to the TOP-MOST
+ * modal only. Both a modal and an elevated modal over it attach a document
+ * keydown listener; without this gate, one Escape closes both. Tab is gated the
+ * same way so the focus trap never fights across two open layers.
+ */
+const modalStack: symbol[] = []
+
 export function Modal({ open, onClose, title, children, footer, size = 'md', elevated = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
+    const token = Symbol('modal')
+    modalStack.push(token)
     const panel = panelRef.current
     panel?.focus()
     const onKey = (e: KeyboardEvent) => {
+      // Only the top-most open modal responds to keys.
+      if (modalStack[modalStack.length - 1] !== token) return
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
@@ -554,7 +566,11 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
       }
     }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      const idx = modalStack.indexOf(token)
+      if (idx !== -1) modalStack.splice(idx, 1)
+    }
   }, [open, onClose])
 
   if (!open) return null

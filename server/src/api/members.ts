@@ -22,13 +22,20 @@ import {
   type LevelsProgress,
 } from '../domain/senior.js'
 import { buildDataset } from '../domain/dataset.js'
-import { loadMemberLevelDataset } from '../domain/loadDataset.js'
+import { loadMemberEsDataset, loadMemberLevelDataset } from '../domain/loadDataset.js'
+import {
+  assessEsPrerequisites,
+  getEsAchievementTasks,
+  type EsPrereqNodeStatus,
+} from '../domain/es.js'
 import { LEVEL_DISPLAY_MAP, type LevelId } from '../domain/constants/index.js'
 import type { PromotionState } from '../domain/cadet.js'
 import type {
   CadetDutyItem,
   CadetRow,
   CadetsResponse,
+  EsPrereqNodeDto,
+  MemberEsTreeResponse,
   MemberLevelDetailResponse,
   MemberProfileResponse,
   SeniorDutyItem,
@@ -520,9 +527,100 @@ async function handleMemberLevelDetail(req: FastifyRequest, reply: FastifyReply)
   reply.send(body)
 }
 
+// --- Member ES skill tree (lazy per-qualification prerequisites + tasks) ---
+
+/** Recursive domain node -> serializable DTO (identity shape, no dates). */
+function esPrereqDto(node: EsPrereqNodeStatus): EsPrereqNodeDto {
+  const dto: EsPrereqNodeDto = {
+    achvId: node.achvId,
+    name: node.name,
+    functionalArea: node.functionalArea,
+    held: node.held,
+    prerequisites: node.prerequisites.map(esPrereqDto),
+  }
+  if (node.note !== undefined) dto.note = node.note
+  return dto
+}
+
+/**
+ * GET /api/members/:capid/es/:achvId/tree. The prerequisite tree and per-step
+ * training tasks for one ES qualification, recomputed on demand from the ES
+ * reference tables plus this one member's rows (loadMemberEsDataset), never
+ * persisted. Eligibility is achievement-based only: the age-based special
+ * prerequisites (es.ts, marked [unverified] against CAPR 60-3) are not
+ * evaluated here and no date of birth is read (assessEsPrerequisites).
+ */
+async function handleMemberEsTree(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const session = req.rhSession
+  if (session === undefined) {
+    reply.code(401).send({ error: 'unauthorized' })
+    return
+  }
+  const params = req.params as Record<string, unknown>
+  const capid = parseIntParam(params['capid'])
+  if (capid === null) {
+    reply.code(400).send({ error: 'capid must be an integer' })
+    return
+  }
+  const achvId = parseIntParam(params['achvId'])
+  if (achvId === null) {
+    reply.code(400).send({ error: 'achvId must be an integer' })
+    return
+  }
+
+  const memberRes = await pool.query<{ member_type: string }>(
+    'SELECT member_type FROM computed_member WHERE capid = $1 LIMIT 1',
+    [capid],
+  )
+  const memberRow = memberRes.rows[0]
+  if (memberRow === undefined) {
+    reply.code(404).send({ error: `no member ${capid}` })
+    return
+  }
+  const isCadet = memberRow.member_type.toUpperCase() === 'CADET'
+
+  const client = await pool.connect()
+  let input
+  try {
+    input = await loadMemberEsDataset(client, capid)
+  } finally {
+    client.release()
+  }
+  const dataset = buildDataset(input)
+
+  const achvDef = dataset.esAchievementById.get(achvId)
+  const assessment = assessEsPrerequisites(dataset, achvId, capid, isCadet)
+  const steps = getEsAchievementTasks(dataset, achvId, capid)
+
+  const body: MemberEsTreeResponse = {
+    capid,
+    achvId,
+    name: achvDef?.achv ?? `ES ${achvId}`,
+    functionalArea: achvDef?.functionalArea ?? null,
+    prerequisites: assessment.prerequisites.map(esPrereqDto),
+    steps: steps.map(s => ({
+      stepId: s.stepId,
+      stepName: s.stepName,
+      tasks: s.tasks.map(t => ({
+        taskId: t.taskId,
+        taskName: t.taskName,
+        functionalArea: t.functionalArea,
+        completed: t.completed,
+        completedDate: isoDate(t.completedDate),
+        expiration: isoDate(t.expiration),
+        status: t.status,
+      })),
+    })),
+    eligible: assessment.eligible,
+    reasons: assessment.reasons,
+  }
+  reply.send(body)
+}
+
 export function registerMemberRoutes(app: FastifyInstance): void {
   app.get('/api/orgs/:orgid/seniors', { preHandler: requireAuth }, handleSeniors)
   app.get('/api/orgs/:orgid/cadets', { preHandler: requireAuth }, handleCadets)
   app.get('/api/members/:capid', { preHandler: requireAuth }, handleMemberProfile)
   app.get('/api/members/:capid/level/:levelId', { preHandler: requireAuth }, handleMemberLevelDetail)
+  app.get('/api/members/:capid/es/:achvId/tree', { preHandler: requireAuth }, handleMemberEsTree)
 }
