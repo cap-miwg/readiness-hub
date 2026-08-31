@@ -527,14 +527,21 @@ export function meetingLineOf(rows: readonly OrgMeetingSourceRow[]): string | nu
   return descr !== '' ? `${line}, ${descr}` : line
 }
 
-/** Last 12 monthly combined totals for the sparkline, oldest first. */
+/**
+ * Every served monthly point for the strength chart, oldest first, carrying
+ * the senior/cadet split alongside the combined total. The served length is
+ * bounded upstream by getMetricsForUnit's chartMonths (compute passes 24); the
+ * client picks the timeframe window.
+ */
 export function strengthSeriesOf(
   orgStats: Jsonified<UnitOrgStatsMetrics> | null,
 ): StrengthPoint[] {
   if (orgStats === null) return []
-  return orgStats.monthlyData.slice(-12).map(m => ({
+  return orgStats.monthlyData.map(m => ({
     month: m.date.slice(0, 7),
     total: m.combined.total,
+    senior: m.senior.total,
+    cadet: m.cadet.total,
   }))
 }
 

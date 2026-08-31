@@ -653,14 +653,22 @@ export interface UnitOrgStatsMetrics {
 
 export interface OrgStatsOptions {
   timeRangeMonths?: number
+  /**
+   * Months of monthly series to serve on `monthlyData` (the strength chart),
+   * DECOUPLED from timeRangeMonths (the metric window). Defaults to
+   * timeRangeMonths so callers that do not opt in keep the old behavior; the
+   * metric windows (recruiting/retention/growth/stability) always use
+   * timeRangeMonths regardless, so widening the chart never widens the averages.
+   */
+  chartMonths?: number
   mbrType?: BucketKey
 }
 
 /**
  * Comprehensive recruiting/retention metrics for a set of orgs (the caller
  * passes self or subtree org ids). Analysis pulls at least 24 months (or 2x
- * the requested range) for trend comparison; the display slice is the
- * requested range (v1 :588-653).
+ * the requested range, or chartMonths) for trend comparison; the display slice
+ * is chartMonths (fallback timeRangeMonths) (v1 :588-653).
  */
 export function getMetricsForUnit(
   dataset: Dataset,
@@ -669,18 +677,22 @@ export function getMetricsForUnit(
   asOf: Date,
 ): UnitOrgStatsMetrics | null {
   const timeRangeMonths = options.timeRangeMonths ?? 12
+  const chartMonths = options.chartMonths ?? timeRangeMonths
   const mbrType = options.mbrType ?? 'combined'
 
   const unitData = getDataForOrg(dataset, orgids)
   if (unitData.length === 0) return null
 
   const isAllTime = timeRangeMonths === 0
-  const analysisMonths = isAllTime ? 999 : Math.max(timeRangeMonths * 2, 24)
+  // Widen the raw aggregate to cover the metric trend comparison (2x the metric
+  // window, min 24) AND the chart series (chartMonths), so the chart can show
+  // more months than the metric averages consider.
+  const analysisMonths = isAllTime ? 999 : Math.max(timeRangeMonths * 2, chartMonths, 24)
   const startDate = isAllTime ? new Date(2000, 0, 1) : monthsAgo(asOf, analysisMonths)
   const filteredData = getDataInTimeRange(unitData, startDate, asOf)
   const monthlyData = aggregateByMonth(filteredData)
 
-  const displayData = isAllTime ? monthlyData : monthlyData.slice(-timeRangeMonths)
+  const displayData = isAllTime ? monthlyData : monthlyData.slice(-chartMonths)
 
   const latestMonth = displayData.length > 0 ? displayData[displayData.length - 1] : undefined
   const currentTotal = latestMonth !== undefined ? latestMonth[mbrType].total : 0

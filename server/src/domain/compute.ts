@@ -826,7 +826,9 @@ function orgRow(
     else if (category === 'cadet') cadetCount++
   }
   const capids = new Set(active.map(m => m.capid))
-  const metrics = getMetricsForUnit(dataset, scopeOrgids, {}, asOf)
+  // chartMonths widens the served strength series to 24 months without
+  // touching the metric windows (they stay on the default 12-month range).
+  const metrics = getMetricsForUnit(dataset, scopeOrgids, { chartMonths: 24 }, asOf)
   return {
     orgid: org.orgid,
     scope,

@@ -407,13 +407,14 @@ describe('meetingLineOf: the masthead meeting line', () => {
   })
 })
 
-function monthEntry(dateIso: string, combinedTotal: number): Jsonified<MonthlyEntry> {
+function monthEntry(dateIso: string, seniorTotal: number, cadetTotal: number): Jsonified<MonthlyEntry> {
   const bucket = { total: 0, new: 0, renew: 0, rejoin: 0 }
+  const combinedTotal = seniorTotal + cadetTotal
   return {
     date: dateIso,
     label: dateIso.slice(0, 7),
-    senior: { ...bucket },
-    cadet: { ...bucket },
+    senior: { ...bucket, total: seniorTotal },
+    cadet: { ...bucket, total: cadetTotal },
     cadetSponsor: { ...bucket },
     patron: { ...bucket },
     combined: { ...bucket, total: combinedTotal },
@@ -441,14 +442,20 @@ function orgStatsWith(
 }
 
 describe('strength series and delta for the figure strip', () => {
-  it('maps the last 12 months to sparkline points, oldest first', () => {
+  it('maps every served month to points with the senior/cadet split, oldest first', () => {
     const months = Array.from({ length: 14 }, (_, i) =>
-      monthEntry(`2025-${String(((i + 6) % 12) + 1).padStart(2, '0')}-01T00:00:00.000Z`, 50 + i),
+      monthEntry(`2025-${String(((i + 6) % 12) + 1).padStart(2, '0')}-01T00:00:00.000Z`, 30 + i, 20),
     )
     const series = strengthSeriesOf(orgStatsWith(months, 63, 50))
-    expect(series).toHaveLength(12)
-    expect(series[0]?.total).toBe(52)
-    expect(series[11]?.total).toBe(63)
+    // No longer clamped to 12: the mapper serves every month present on
+    // monthlyData (the chartMonths window is applied upstream in compute).
+    expect(series).toHaveLength(14)
+    expect(series[0]?.total).toBe(50)
+    expect(series[0]?.senior).toBe(30)
+    expect(series[0]?.cadet).toBe(20)
+    expect(series[13]?.total).toBe(63)
+    expect(series[13]?.senior).toBe(43)
+    expect(series[13]?.cadet).toBe(20)
     expect(series[0]?.month).toMatch(/^\d{4}-\d{2}$/)
   })
 

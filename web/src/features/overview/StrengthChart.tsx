@@ -13,17 +13,25 @@ import { formatMonthKey } from '../../components/dates'
  * bans raw Tailwind hues, and these are semantic vars, not hues.
  */
 
-// viewBox space; the SVG scales to its container width via width:100%.
+// viewBox space; the SVG scales to its container width via width:100%. The
+// aspect ratio is deliberately short (640x120) so the chart reads as a compact
+// band in its two-column slot rather than a tall panel.
 const VIEW_W = 640
-const VIEW_H = 180
+const VIEW_H = 120
 const GUT_L = 44 // left gutter for the y-range labels
 const GUT_R = 14
-const GUT_T = 16
-const GUT_B = 26 // bottom band for month labels
+const GUT_T = 12
+const GUT_B = 22 // bottom band for month labels
 const PLOT_W = VIEW_W - GUT_L - GUT_R
 const PLOT_H = VIEW_H - GUT_T - GUT_B
 
-type Period = 6 | 12
+// A period is a month window (last N), or 0 for the full served series.
+type Period = number
+
+// Fixed month windows offered, smallest first; "All" (0) is appended only when
+// the served series runs longer than the widest fixed window shown.
+const FIXED_WINDOWS = [6, 12, 24] as const
+const DEFAULT_PERIOD = 12
 
 export function StrengthChart({
   series,
@@ -33,13 +41,35 @@ export function StrengthChart({
   /** 12-month membership delta, rendered as a caption when known. */
   delta?: number | null
 }) {
-  const [period, setPeriod] = useState<Period>(12)
+  const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD)
   const [hover, setHover] = useState<number | null>(null)
   const overlayRef = useRef<SVGRectElement>(null)
 
+  // Only offer windows the served data supports: a fixed window shows once the
+  // series is at least that long, and "All" appears only when the series runs
+  // past the widest fixed window shown (so it never duplicates it).
+  const options = useMemo<{ value: Period; label: string; testid: string }[]>(() => {
+    const opts = FIXED_WINDOWS.filter(m => series.length >= m).map(m => ({
+      value: m as Period,
+      label: `${m} mo`,
+      testid: `recruiting-period-${m}`,
+    }))
+    const widest = opts.length > 0 ? (opts[opts.length - 1] as { value: Period }).value : 0
+    if (series.length > widest) {
+      opts.push({ value: 0, label: 'All', testid: 'recruiting-period-all' })
+    }
+    return opts
+  }, [series.length])
+
+  // Clamp the selection to an available option (default 12, else the widest
+  // shown, which is "All" whenever present) so a chip is always highlighted.
+  const activePeriod: Period = options.some(o => o.value === period)
+    ? period
+    : (options.find(o => o.value === DEFAULT_PERIOD)?.value ?? options.at(-1)?.value ?? 0)
+
   const data = useMemo<StrengthPoint[]>(
-    () => (period === 6 ? series.slice(-6) : series.slice(-12)),
-    [series, period],
+    () => (activePeriod === 0 ? series.slice() : series.slice(-activePeriod)),
+    [series, activePeriod],
   )
 
   const n = data.length
@@ -98,26 +128,26 @@ export function StrengthChart({
     <div data-testid="recruiting-chart">
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="kicker text-ink">Total strength</div>
-        {series.length > 6 && (
+        {options.length > 1 && (
           <div className="inline-flex rounded-md border border-hairline p-0.5" role="group" aria-label="Chart period">
-            {([6, 12] as const).map(p => (
+            {options.map(o => (
               <button
-                key={p}
+                key={o.testid}
                 type="button"
-                data-testid={`recruiting-period-${p}`}
-                aria-pressed={period === p}
+                data-testid={o.testid}
+                aria-pressed={activePeriod === o.value}
                 onClick={() => {
-                  setPeriod(p)
+                  setPeriod(o.value)
                   setHover(null)
                 }}
                 className={
-                  period === p
-                    ? 'rounded px-2.5 py-1 font-display text-xs font-semibold text-paper' +
+                  activePeriod === o.value
+                    ? 'rounded px-2 py-1 font-display text-xs font-semibold text-paper' +
                       ' bg-symbol'
-                    : 'rounded px-2.5 py-1 font-display text-xs font-medium text-ink2 hover:text-ink'
+                    : 'rounded px-2 py-1 font-display text-xs font-medium text-ink2 hover:text-ink'
                 }
               >
-                {p} mo
+                {o.label}
               </button>
             ))}
           </div>
@@ -229,10 +259,19 @@ export function StrengthChart({
         {hovered !== undefined && hover !== null && (
           <div
             data-testid="recruiting-chart-tooltip"
-            className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-md border border-edge bg-paper px-2 py-1 text-center shadow-panel"
+            className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-edge bg-paper px-2 py-1 text-center shadow-panel"
             style={{ left: `${(x(hover) / VIEW_W) * 100}%` }}
           >
-            <div className="tnum font-display text-sm font-semibold text-ink">{hovered.total}</div>
+            <div className="tnum font-display text-sm font-semibold text-ink">
+              Total {hovered.total}
+            </div>
+            <div
+              className="tnum mt-0.5 flex justify-center gap-2 text-[11px] text-ink2"
+              data-testid="recruiting-chart-tooltip-split"
+            >
+              <span data-testid="recruiting-chart-tooltip-senior">Seniors {hovered.senior}</span>
+              <span data-testid="recruiting-chart-tooltip-cadet">Cadets {hovered.cadet}</span>
+            </div>
             <div className="text-[11px] text-ink2">{formatMonthKey(hovered.month)}</div>
           </div>
         )}

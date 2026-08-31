@@ -138,12 +138,16 @@ export interface UnitComparisonRow {
   growthStatus: string | null
 }
 
-/** One point of the 12-month strength sparkline (org_statistics TOTAL counts). */
+/** One point of the strength series (org_statistics TOTAL counts). */
 export interface StrengthPoint {
   /** Month key, yyyy-mm. */
   month: string
   /** Combined (senior + cadet) TOTAL for that month across the scope. */
   total: number
+  /** Senior TOTAL for that month (FIFTY YEAR and LIFE count as seniors). */
+  senior: number
+  /** Cadet TOTAL for that month. */
+  cadet: number
 }
 
 /**
@@ -206,7 +210,7 @@ export interface OverviewResponse {
    * Renders as the delta under the Members figure.
    */
   strengthDelta12mo?: number | null
-  /** Up to 12 monthly points, oldest first, for the ink sparkline. */
+  /** Up to 24 monthly points, oldest first, for the strength chart. */
   strengthSeries?: StrengthPoint[]
 }
 
