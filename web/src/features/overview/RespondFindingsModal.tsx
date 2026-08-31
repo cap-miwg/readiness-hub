@@ -164,7 +164,7 @@ export function RespondFindingsModal({
   descendants,
 }: RespondFindingsModalProps) {
   return (
-    <Modal open={open} onClose={onClose} title={`Respond to findings for ${unitName}`} size="xl">
+    <Modal open={open} onClose={onClose} title={`Manage findings for ${unitName}`} size="xl">
       <div className="space-y-6" data-testid="respond-findings-modal">
         <section>
           <p className="kicker mb-2 text-ink">Open findings</p>

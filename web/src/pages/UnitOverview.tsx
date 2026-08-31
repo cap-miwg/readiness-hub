@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Building2, ChevronRight } from 'lucide-react'
+import { Building2, ChevronRight, ListChecks } from 'lucide-react'
 import type {
   CadetsResponse,
   FindingsResponse,
@@ -201,12 +201,13 @@ function NeedsAttention({
           <span className="text-xs text-ink2">Ranked by severity</span>
           {showRespond && (
             <Button
-              variant="outline"
+              variant="primary"
               size="sm"
               data-testid="respond-findings-open"
               onClick={() => setRespondOpen(true)}
             >
-              Respond to findings
+              <ListChecks className="h-3.5 w-3.5" aria-hidden />
+              Manage findings
             </Button>
           )}
         </div>
