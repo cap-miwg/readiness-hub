@@ -490,6 +490,12 @@ export interface SeniorRow {
   tigEligibleOn: string | null
   esCounts: EsCounts
   esExpiringCount: number
+  /**
+   * Request-time: the member holds at least one ES qualification flagged as a
+   * skills evaluator (SET rating). Derived from the stored es_summary quals, so
+   * no recompute is needed; renders a single Symbol-Blue star on the roster.
+   */
+  setRated: boolean
 }
 
 export interface LevelChip {
@@ -535,6 +541,19 @@ export interface CadetDutyItem {
   heldAtOrgid: number
 }
 
+/**
+ * One slim next-achievement requirement for the roster progress bar: enough to
+ * draw a segmented bar grouped by category, without the full label/value the
+ * profile checklist carries. `category` is a cadet requirement group id
+ * (leadership | aerospace | fitness | character | sda | other). Derived at
+ * request time from the same detail.cadet.nextRequirements the profile uses.
+ */
+export interface CadetNextReqSummaryItem {
+  key: string
+  category: string
+  completed: boolean
+}
+
 export interface CadetRow {
   capid: number
   orgid: number
@@ -562,6 +581,12 @@ export interface CadetRow {
   honorCreditCount: number
   duties: CadetDutyItem[]
   esCounts: EsCounts
+  /**
+   * Slim per-requirement progress toward the next achievement for the roster
+   * bar; null past Spaatz or when no next-achievement requirements exist.
+   * Derived at request time from detail.cadet.nextRequirements (no recompute).
+   */
+  nextReqSummary: CadetNextReqSummaryItem[] | null
 }
 
 /**

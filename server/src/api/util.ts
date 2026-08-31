@@ -8,6 +8,7 @@
 import { UNASSIGNED_ORGID } from '../ingest/orgTree.js'
 import { normalizeRank } from '../domain/constants/index.js'
 import type {
+  CadetNextReqSummaryItem,
   CadetRow,
   CadetsResponse,
   LevelChip,
@@ -19,7 +20,7 @@ import type {
   UnitComparisonRow,
   OverviewViewMode,
 } from '../shared/contracts.js'
-import type { Jsonified } from '../domain/computedTypes.js'
+import type { ComputedEsSummary, Jsonified } from '../domain/computedTypes.js'
 import type { UnitEsAnalysis } from '../domain/esUnit.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 
@@ -464,6 +465,76 @@ export function buildLevelChips(rows: readonly SeniorRow[]): LevelChip[] {
     }
     return { level, complete, incomplete }
   })
+}
+
+/**
+ * SET-rated (skills evaluator) star, derived at request time from the stored
+ * es_summary: true when the member holds any ES qualification flagged as a
+ * skills evaluator. No recompute; the roster reads the same flag the profile's
+ * ES section does (EsQualification.isSkillsEvaluator).
+ */
+export function deriveSetRated(esSummary: unknown): boolean {
+  const summary = esSummary as ComputedEsSummary | null
+  const quals = summary?.qualifications ?? []
+  return quals.some(q => q.isSkillsEvaluator === true)
+}
+
+/**
+ * Cadet requirement key -> category id, mirroring the web CADET_REQ_KEY_GROUP
+ * (web/src/features/members/cadetAchievements.ts). Kept in sync with that copy;
+ * unknown keys fall through to 'other'. Only the grouping is needed here (the
+ * roster bar sizes and orders segments by category), so no labels are mirrored.
+ */
+const CADET_REQ_CATEGORY: Readonly<Record<string, string>> = {
+  leadershipTest: 'leadership',
+  wrightBrothersLeadershipExam: 'leadership',
+  mitchellLeadershipExam: 'leadership',
+  earhartLeadershipExam: 'leadership',
+  spaatzLeadershipExam: 'leadership',
+  drillTest: 'leadership',
+  aerospaceTest: 'aerospace',
+  mitchellAerospaceExam: 'aerospace',
+  spaatzJOFExam: 'aerospace',
+  physicalFitness: 'fitness',
+  spaatzCFA: 'fitness',
+  characterDevelopment: 'character',
+  cadetOath: 'character',
+  activeParticipation: 'character',
+  leadershipExpectations: 'character',
+  leadershipFeedback: 'character',
+  uniformWear: 'character',
+  sdaService: 'sda',
+  sdaPresentation: 'sda',
+  sdaWriting: 'sda',
+}
+
+export function cadetReqCategoryOf(key: string): string {
+  return CADET_REQ_CATEGORY[key] ?? 'other'
+}
+
+interface RawNextReq {
+  key?: unknown
+  completed?: unknown
+}
+
+/**
+ * Slim next-achievement requirement summary for a cadet roster row, from the
+ * stored detail.cadet.nextRequirements.requirements array (passed in as the raw
+ * jsonb slice). Null when the slice is absent (past Spaatz, or no next
+ * achievement); request-time only, no recompute.
+ */
+export function nextReqSummaryOf(reqs: unknown): CadetNextReqSummaryItem[] | null {
+  if (!Array.isArray(reqs) || reqs.length === 0) return null
+  const out: CadetNextReqSummaryItem[] = []
+  for (const raw of reqs as RawNextReq[]) {
+    if (typeof raw?.key !== 'string') continue
+    out.push({
+      key: raw.key,
+      category: cadetReqCategoryOf(raw.key),
+      completed: raw.completed === true,
+    })
+  }
+  return out.length > 0 ? out : null
 }
 
 // --- Cadet dashboard filters (v1 AppCadetDashboard.html:90-137) ---

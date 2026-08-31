@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Check,
@@ -7,18 +7,17 @@ import {
   ChevronUp,
   FileDown,
   Image,
-  Mail,
   Network,
   RefreshCw,
-  ShieldAlert,
 } from 'lucide-react'
 import clsx from 'clsx'
-import type { OrgChartResponse, MemberProfileResponse, OrgTreeNode } from '@shared/contracts'
+import type { OrgChartResponse, OrgTreeNode } from '@shared/contracts'
 
 type OrgChartNode = NonNullable<OrgChartResponse['orgchart']>
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useFlagParam, useOrgScope } from '../lib/urlState'
-import { Badge, Banner, Button, EmptyState, Modal, PageHeader, Spinner } from '../components/ui'
+import { Banner, Button, EmptyState, PageHeader, Spinner } from '../components/ui'
+import MemberProfileModal from '../features/members/MemberProfileModal'
 import { downloadDataUrl } from '../features/reports/download'
 import { loadPdfLibs } from '../features/reports/exportPdf'
 import { slugify } from '../features/reports/format'
@@ -518,133 +517,6 @@ function MobilePositionList({
   )
 }
 
-// --- Member profile modal ---
-
-function ProfileField({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div>
-      <div className="kicker text-ink">{label}</div>
-      <div className="text-sm text-ink">{value ?? <span className="text-muted">n/a</span>}</div>
-    </div>
-  )
-}
-
-const CADET_STATE_TONES: Record<string, 'green' | 'blue' | 'amber' | 'slate' | 'indigo'> = {
-  SPAATZ_COMPLETE: 'indigo',
-  READY: 'green',
-  TIME_PENDING: 'amber',
-  NEARLY_READY: 'amber',
-  IN_PROGRESS: 'blue',
-  NOT_STARTED: 'slate',
-}
-
-function MemberProfileModal({
-  capid,
-  orgNameOf,
-  onClose,
-}: {
-  capid: number | null
-  orgNameOf: (orgid: number) => string | null
-  onClose: () => void
-}) {
-  const profileQ = useQuery<MemberProfileResponse, ApiError>({
-    queryKey: ['member', capid],
-    queryFn: () => apiFetch<MemberProfileResponse>(`/api/members/${capid}`),
-    enabled: capid !== null,
-    staleTime: 60_000,
-  })
-  const p = profileQ.data
-
-  return (
-    <Modal
-      open={capid !== null}
-      onClose={onClose}
-      size="lg"
-      title={
-        p ? (
-          <span className="flex items-center gap-2">
-            {p.rank} {p.fullName}
-            <Badge tone="slate">CAPID {p.capid}</Badge>
-          </span>
-        ) : (
-          `Member ${capid ?? ''}`
-        )
-      }
-    >
-      {profileQ.isPending && (
-        <div className="flex justify-center py-8">
-          <Spinner label="Loading member profile..." />
-        </div>
-      )}
-      {profileQ.error && (
-        <Banner kind={profileQ.error.status === 404 ? 'warn' : 'error'}>
-          {profileQ.error.status === 404
-            ? `No computed profile for CAPID ${capid}. The member may be outside the ingested scope or excluded by member-type settings.`
-            : `Could not load the member profile (${profileQ.error.status || 'network'}): ${profileQ.error.message}`}
-        </Banner>
-      )}
-      {p && (
-        <div className="space-y-4" data-testid="member-profile">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={p.isCadetScope ? 'indigo' : 'blue'}>{p.memberType}</Badge>
-            {p.isSeniorScope && p.currentLevel && <Badge tone="blue">Level: {p.currentLevel}</Badge>}
-            {p.isCadetScope && p.phase && <Badge tone="indigo">Phase {p.phase}</Badge>}
-            {p.promotable && <Badge tone="green">Promotable</Badge>}
-            {p.cadetState && (
-              <Badge tone={CADET_STATE_TONES[p.cadetState] ?? 'slate'}>
-                {p.cadetState.replaceAll('_', ' ')}
-              </Badge>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <ProfileField label="Unit" value={orgNameOf(p.orgid) ?? `Org ${p.orgid}`} />
-            <ProfileField label="Joined" value={p.joined} />
-            <ProfileField label="Expires" value={p.expiration} />
-            <ProfileField label="Rank date" value={p.rankDate} />
-            <ProfileField label="Age" value={p.age !== null ? String(p.age) : null} />
-            <ProfileField
-              label="Email"
-              value={
-                p.email ? (
-                  <span className="flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-muted" aria-hidden />
-                    <span className="break-all">{p.email}</span>
-                    {p.doNotContact && <Badge tone="red">do not contact</Badge>}
-                  </span>
-                ) : null
-              }
-            />
-          </div>
-
-          <div>
-            <div className="kicker mb-1 text-ink">Emergency Services</div>
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="green">Active {p.esSummary.counts.active}</Badge>
-              <Badge tone="blue">Training {p.esSummary.counts.training}</Badge>
-              <Badge tone="red">Expired {p.esSummary.counts.expired}</Badge>
-              <Badge tone="amber">Expiring soon {p.esExpiringCount}</Badge>
-            </div>
-          </div>
-
-          {p.restricted && (
-            <div className="rounded-md border border-hairline p-3">
-              <div className="kicker mb-2 flex items-center gap-1.5 text-ink">
-                <ShieldAlert className="h-3.5 w-3.5 text-ink2" aria-hidden /> Restricted (admin
-                only)
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <ProfileField label="Date of birth" value={p.restricted.dob} />
-                <ProfileField label="Parent email" value={p.restricted.parentEmail} />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </Modal>
-  )
-}
-
 export default function OrgChart() {
   const orgsQ = useOrgs()
   const { scope } = useOrgScope()
@@ -953,11 +825,7 @@ export default function OrgChart() {
         </>
       )}
 
-      <MemberProfileModal
-        capid={profileCapid}
-        orgNameOf={id => (orgsQ.data ? findOrgName(orgsQ.data.tree, id) : null)}
-        onClose={() => setProfileCapid(null)}
-      />
+      <MemberProfileModal capid={profileCapid} onClose={() => setProfileCapid(null)} />
     </div>
   )
 }

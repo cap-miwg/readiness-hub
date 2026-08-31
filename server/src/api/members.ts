@@ -68,7 +68,9 @@ import {
   buildCadetTiles,
   buildLevelChips,
   daysSince,
+  deriveSetRated,
   isoDate,
+  nextReqSummaryOf,
   parentEmailOf,
   parseCadetFilters,
   parseIntParam,
@@ -157,6 +159,7 @@ function seniorRowOf(
     tigEligibleOn: isoDate(r.tig_eligible_on),
     esCounts: esCountsOf(r.es_summary),
     esExpiringCount: r.es_expiring_count ?? 0,
+    setRated: deriveSetRated(r.es_summary),
   }
 }
 
@@ -259,6 +262,7 @@ interface DbCadetRow {
   promotion: unknown
   es_summary: unknown
   honor_count: number | null
+  next_reqs: unknown
 }
 
 function cadetStateOf(
@@ -299,6 +303,7 @@ function cadetRowOf(r: DbCadetRow, duties: CadetDutyItem[], asOf: Date): CadetRo
     honorCreditCount: r.honor_count ?? 0,
     duties,
     esCounts: esCountsOf(r.es_summary),
+    nextReqSummary: nextReqSummaryOf(r.next_reqs),
   }
 }
 
@@ -312,7 +317,8 @@ async function handleCadets(req: FastifyRequest, reply: FastifyReply): Promise<v
             joined, expiration, phase, next_achv_id, next_achv_public_number,
             cadet_state_facts, tig_complete_on, hfz_valid_until, last_promotion_on,
             honor_credit, promotion, es_summary,
-            COALESCE(jsonb_array_length(detail->'cadet'->'honorCreditAchievements'), 0) AS honor_count
+            COALESCE(jsonb_array_length(detail->'cadet'->'honorCreditAchievements'), 0) AS honor_count,
+            detail->'cadet'->'nextRequirements'->'requirements' AS next_reqs
      FROM computed_member
      WHERE is_cadet_scope AND orgid = ANY($1::int[])
      ORDER BY name_last, name_first, capid`,

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Users } from 'lucide-react'
+import { Star, Users } from 'lucide-react'
 import type {
   OrgTreeNode,
   SeniorLevelId,
@@ -19,6 +19,7 @@ import {
   PageHeader,
   Panel,
   Spinner,
+  VerdictGlyph,
   VerdictMark,
   type Column,
 } from '../components/ui'
@@ -34,7 +35,6 @@ import {
   levelProgressOf,
   optionCounts,
   primaryDutyOf,
-  primaryTrackOf,
   seniorMissingTrackOf,
   trackTitleCase,
   type LevelProgressJson,
@@ -91,12 +91,72 @@ function orgLabelsOf(tree: OrgTreeNode | undefined): OrgLabels {
   return { names, charters }
 }
 
-/** Word-cased track level for the muted qualifier ("Master"). */
-function trackLevelWord(level: string): string {
-  const t = level.trim()
-  if (t === '') return ''
-  return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()
+/*
+ * Roster visual atoms (V1 idiom, V2 tokens). Magnitude reads from SHAPE and
+ * COUNT in Symbol Blue for identity/achievement; hue stays reserved for
+ * verdicts (the ES expired/expiring marks). These reuse the node grammar of
+ * LevelStrip / CadetPhaseStrip so the roster reads as one system.
+ */
+
+const TRACK_LEVEL_PIPS: Readonly<Record<string, number>> = {
+  MASTER: 3,
+  SENIOR: 2,
+  TECHNICIAN: 1,
+  NONE: 0,
 }
+
+function trackPipCount(level: string): number {
+  return TRACK_LEVEL_PIPS[level.toUpperCase().trim()] ?? 0
+}
+
+/**
+ * Level-rating pips on a 3-dot scale: filled = Symbol Blue, empty = hairline
+ * outline. Master fills 3, Senior 2, Technician 1; None shows a single hollow
+ * pip. Rating is encoded by COUNT, never by hue.
+ */
+function TrackPips({ level }: { level: string }) {
+  const filled = trackPipCount(level)
+  const pips = filled === 0 ? 1 : 3
+  return (
+    <span className="inline-flex shrink-0 items-center gap-0.5" aria-hidden>
+      {Array.from({ length: pips }, (_, i) => (
+        <span
+          key={i}
+          className={clsx('h-1.5 w-1.5 rounded-full', i < filled ? 'bg-symbol' : 'border border-hairline')}
+        />
+      ))}
+    </span>
+  )
+}
+
+/**
+ * Command billets carry Symbol-Blue authority emphasis on the duty roster:
+ * the commander, deputy commanders, chaplain, and character development
+ * instructor. Matched case-insensitively on the CAPWATCH duty name.
+ */
+function isCommandBillet(duty: string): boolean {
+  const u = duty.toUpperCase()
+  return u.includes('COMMANDER') || u.includes('CHAPLAIN') || u.includes('CHARACTER DEVELOPMENT')
+}
+
+/**
+ * A neutral eye-anchor for the member row: the last-name initial in a quiet
+ * hairline chip. Not a saturated avatar (identity, not a verdict).
+ */
+function Monogram({ last }: { last: string }) {
+  const initial = last.trim().charAt(0).toUpperCase() || '?'
+  return (
+    <span
+      aria-hidden
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-paper font-display text-sm font-semibold text-ink"
+    >
+      {initial}
+    </span>
+  )
+}
+
+// Cap on ES status squares before an overflow count keeps the cell compact.
+const ES_SQUARE_CAP = 8
 
 export default function Seniors() {
   const { scope } = useOrgScope()
@@ -260,20 +320,23 @@ export default function Seniors() {
         render: r => {
           const charter = charterOfOrg(r.orgid)
           return (
-            <div data-testid={`senior-row-${r.capid}`}>
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-[15px] font-medium text-ink">
-                  {r.nameLast}, {r.nameFirst}
-                </span>
-                <span
-                  className="tnum font-display text-[11px] font-semibold text-ink2"
-                  title={unitNameOf(r.orgid)}
-                >
-                  {charter !== '' ? charter : unitNameOf(r.orgid)}
-                </span>
-              </div>
-              <div className="tnum text-xs text-ink2">
-                {r.rank} · #{r.capid}
+            <div data-testid={`senior-row-${r.capid}`} className="flex items-center gap-2.5">
+              <Monogram last={r.nameLast} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-[15px] font-medium text-ink">
+                    {r.nameLast}, {r.nameFirst}
+                  </span>
+                  <span
+                    className="tnum font-display text-[11px] font-semibold text-ink2"
+                    title={unitNameOf(r.orgid)}
+                  >
+                    {charter !== '' ? charter : unitNameOf(r.orgid)}
+                  </span>
+                </div>
+                <div className="tnum text-xs text-ink2">
+                  {r.rank} · #{r.capid}
+                </div>
               </div>
             </div>
           )
@@ -300,19 +363,26 @@ export default function Seniors() {
         key: 'tracks',
         header: 'Specialty Track',
         render: r => {
-          const primary = primaryTrackOf(r.tracks)
-          if (primary === null) return <span className="text-xs text-ink2">None</span>
-          const more = r.tracks.length - 1
+          if (r.tracks.length === 0) return <span className="text-xs text-ink2">None</span>
+          // Highest-rated tracks lead; the full list stays in the profile modal.
+          const sorted = [...r.tracks].sort(
+            (a, b) => trackPipCount(b.trackLevel) - trackPipCount(a.trackLevel),
+          )
+          const shown = sorted.slice(0, 3)
+          const more = sorted.length - shown.length
           return (
             <div
-              className="text-sm text-ink"
-              title={r.tracks.map(t => `${t.track} (${t.trackLevel})`).join(', ')}
+              className="flex flex-col gap-0.5"
+              data-testid={`senior-track-pips-${r.capid}`}
+              title={sorted.map(t => `${t.track} (${t.trackLevel})`).join(', ')}
             >
-              {primary.track}
-              {primary.trackLevel !== 'NONE' && (
-                <span className="ml-1.5 text-xs text-ink2">{trackLevelWord(primary.trackLevel)}</span>
-              )}
-              {more > 0 && <span className="ml-1.5 text-xs text-ink2">+{more} more</span>}
+              {shown.map((t, i) => (
+                <div key={`${t.track}-${i}`} className="flex items-center gap-1.5">
+                  <span className="text-sm text-ink">{t.track}</span>
+                  <TrackPips level={t.trackLevel} />
+                </div>
+              ))}
+              {more > 0 && <span className="text-xs text-ink2">+{more} more</span>}
             </div>
           )
         },
@@ -321,16 +391,19 @@ export default function Seniors() {
         key: 'duties',
         header: 'Duty',
         render: r => {
-          const primary = primaryDutyOf(r.duties)
-          if (primary === null) return <span className="text-xs text-ink2">None</span>
+          if (r.duties.length === 0) return <span className="text-xs text-ink2">None</span>
           // The actionable case only: a held duty whose required track is
           // missing. The mark names the track itself, no tooltip needed.
           const missing = seniorMissingTrackOf(r)
-          const more = r.duties.length - 1
-          const crossUnit = primary.heldAtOrgid !== r.orgid
+          const primary = primaryDutyOf(r.duties)
+          // Lead with the primary (non-assistant) duty, then the rest in order.
+          const ordered =
+            primary !== null ? [primary, ...r.duties.filter(d => d !== primary)] : [...r.duties]
+          const shown = ordered.slice(0, 2)
+          const more = ordered.length - shown.length
           return (
             <div
-              className="flex flex-wrap items-center gap-x-2 text-sm text-ink"
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-ink"
               title={r.duties
                 .map(
                   d =>
@@ -340,11 +413,30 @@ export default function Seniors() {
                 )
                 .join(', ')}
             >
-              <span>
-                {primary.duty}
-                {primary.asst ? ' (A)' : ''}
-                {crossUnit && <span className="ml-1.5 text-xs text-symbol">cross-unit</span>}
-                {more > 0 && <span className="ml-1.5 text-xs text-ink2">+{more}</span>}
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                {shown.map((d, i) => {
+                  const command = isCommandBillet(d.duty)
+                  const crossUnit = d.heldAtOrgid !== r.orgid
+                  return (
+                    <span key={`${d.duty}-${i}`} className="inline-flex items-baseline">
+                      <span className={command ? 'font-medium text-symbol' : 'text-ink'}>
+                        {d.duty}
+                        {d.asst ? ' (A)' : ''}
+                      </span>
+                      {crossUnit && (
+                        <sup
+                          className="ml-0.5 leading-none"
+                          title={`Cross-unit at ${unitNameOf(d.heldAtOrgid)}`}
+                        >
+                          <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-symbol" />
+                          <span className="sr-only">cross-unit</span>
+                        </sup>
+                      )}
+                      {i < shown.length - 1 && <span className="text-ink2">,</span>}
+                    </span>
+                  )
+                })}
+                {more > 0 && <span className="ml-0.5 text-xs text-ink2">+{more}</span>}
               </span>
               {missing !== null && (
                 <VerdictMark
@@ -383,20 +475,52 @@ export default function Seniors() {
         header: 'ES',
         render: r => {
           const c = r.esCounts
-          const parts: string[] = []
-          if (c.active > 0) parts.push(`${c.active} active`)
-          if (c.training > 0) parts.push(`${c.training} training`)
-          if (c.expired > 0) parts.push(`${c.expired} expired`)
-          if (parts.length === 0 && r.esExpiringCount === 0) {
-            return <span className="text-xs text-ink2">-</span>
-          }
+          const active = Math.max(0, c.active)
+          const training = Math.max(0, c.training)
+          // Active fills first, then training, within the square cap.
+          const shownActive = Math.min(active, ES_SQUARE_CAP)
+          const shownTraining = Math.min(training, Math.max(0, ES_SQUARE_CAP - shownActive))
+          const overflow = active + training - (shownActive + shownTraining)
+          const hasAny =
+            active + training > 0 || c.expired > 0 || r.esExpiringCount > 0 || r.setRated
+          if (!hasAny) return <span className="text-xs text-ink2">-</span>
+          const title =
+            `${c.active} active, ${c.training} training, ${c.expired} expired, ` +
+            `${r.esExpiringCount} expiring soon${r.setRated ? ', skills evaluator (SET)' : ''}`
           return (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              {parts.length > 0 && <span className="tnum text-xs text-ink2">{parts.join(' · ')}</span>}
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+              data-testid={`senior-es-strip-${r.capid}`}
+              title={title}
+            >
+              {shownActive + shownTraining > 0 && (
+                <span className="flex items-center gap-0.5" aria-hidden>
+                  {Array.from({ length: shownActive }, (_, i) => (
+                    <span key={`a${i}`} className="h-2 w-2 rounded-[1px] bg-symbol" />
+                  ))}
+                  {Array.from({ length: shownTraining }, (_, i) => (
+                    <span key={`t${i}`} className="h-2 w-2 rounded-[1px] border border-hairline" />
+                  ))}
+                  {overflow > 0 && <span className="ml-0.5 text-[11px] text-ink2">+{overflow}</span>}
+                </span>
+              )}
+              {c.expired > 0 && (
+                <span className="inline-flex items-center" title={`${c.expired} expired`}>
+                  <VerdictGlyph kind="action" />
+                  <span className="sr-only">Alert: {c.expired} expired</span>
+                </span>
+              )}
               {r.esExpiringCount > 0 && (
                 <VerdictMark
                   kind="watch"
                   label={<span className="tnum text-xs">{r.esExpiringCount} expiring</span>}
+                />
+              )}
+              {r.setRated && (
+                <Star
+                  className="h-3.5 w-3.5 shrink-0 text-symbol"
+                  data-testid={`senior-set-${r.capid}`}
+                  aria-label="Skills evaluator (SET)"
                 />
               )}
             </div>

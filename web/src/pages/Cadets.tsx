@@ -20,6 +20,7 @@ import {
 import { flattenOrgTree } from '../components/charter'
 import MemberProfileModal from '../features/members/MemberProfileModal'
 import CadetPhaseStrip from '../features/members/CadetPhaseStrip'
+import CadetNextBar from '../features/members/CadetNextBar'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
 import {
   CADET_STATE_META,
@@ -282,6 +283,15 @@ export default function Cadets() {
         render: r => <BlockerCell row={r} todayIso={todayIso} />,
       },
       {
+        key: 'next',
+        header: 'Next Achv',
+        render: r => <CadetNextBar summary={r.nextReqSummary} capid={r.capid} />,
+        sortValue: r =>
+          r.nextReqSummary === null || r.nextReqSummary.length === 0
+            ? null
+            : r.nextReqSummary.filter(x => x.completed).length / r.nextReqSummary.length,
+      },
+      {
         key: 'eligible',
         header: 'TIG Eligible',
         render: r => (
@@ -304,7 +314,7 @@ export default function Cadets() {
               className="inline-flex items-center gap-1 text-sm text-ink2"
               title={`${r.honorCreditCount} honor credit${r.honorCreditCount === 1 ? '' : 's'} earned`}
             >
-              <Star className="h-3.5 w-3.5 text-ink2" aria-hidden />
+              <Star className="h-3.5 w-3.5 text-symbol" aria-hidden />
               <span className="tnum">{r.honorCreditCount}</span>
             </span>
           ) : (

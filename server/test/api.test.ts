@@ -8,9 +8,12 @@ import {
   buildCadetTiles,
   buildLevelChips,
   buildOrgTree,
+  cadetReqCategoryOf,
   capidFromEmail,
   daysSince,
+  deriveSetRated,
   fencedBlock,
+  nextReqSummaryOf,
   isCommandHqType,
   isoDate,
   issueTitleOf,
@@ -230,6 +233,7 @@ function makeSenior(overrides: Partial<SeniorRow>): SeniorRow {
     tigEligibleOn: null,
     esCounts: { active: 0, training: 0, expired: 0, missing: 0, notApproved: 0 },
     esExpiringCount: 0,
+    setRated: false,
     ...overrides,
   }
 }
@@ -354,6 +358,7 @@ function makeCadet(overrides: Partial<CadetRow>): CadetRow {
     honorCreditCount: 0,
     duties: [],
     esCounts: { active: 0, training: 0, expired: 0, missing: 0, notApproved: 0 },
+    nextReqSummary: null,
     ...overrides,
   }
 }
@@ -492,5 +497,46 @@ describe('misc pure helpers', () => {
     expect(daysSince(new Date('2026-05-31T12:00:00.000Z'), asOf)).toBe(90)
     expect(daysSince(new Date('2026-08-31T12:00:00.000Z'), asOf)).toBe(-2)
     expect(daysSince(null, asOf)).toBeNull()
+  })
+})
+
+describe('roster visual-encoding derivations (request-time, no recompute)', () => {
+  it('deriveSetRated is true when any es_summary qual is a skills evaluator', () => {
+    const evaluator = {
+      counts: { active: 1, training: 0, expired: 0, missing: 0, notApproved: 0 },
+      qualifications: [
+        { achvId: 5, isSkillsEvaluator: false },
+        { achvId: 9, isSkillsEvaluator: true },
+      ],
+    }
+    const none = {
+      counts: { active: 1, training: 0, expired: 0, missing: 0, notApproved: 0 },
+      qualifications: [{ achvId: 5, isSkillsEvaluator: false }],
+    }
+    expect(deriveSetRated(evaluator)).toBe(true)
+    expect(deriveSetRated(none)).toBe(false)
+    expect(deriveSetRated(null)).toBe(false)
+    expect(deriveSetRated({ counts: {}, qualifications: [] })).toBe(false)
+  })
+
+  it('cadetReqCategoryOf mirrors the web key groups, unknown falls to other', () => {
+    expect(cadetReqCategoryOf('leadershipTest')).toBe('leadership')
+    expect(cadetReqCategoryOf('aerospaceTest')).toBe('aerospace')
+    expect(cadetReqCategoryOf('physicalFitness')).toBe('fitness')
+    expect(cadetReqCategoryOf('sdaWriting')).toBe('sda')
+    expect(cadetReqCategoryOf('somethingNew')).toBe('other')
+  })
+
+  it('nextReqSummaryOf maps the raw requirements slice, null when absent', () => {
+    const reqs = [
+      { key: 'leadershipTest', label: 'Leadership test', completed: true, value: '85%' },
+      { key: 'physicalFitness', label: 'HFZ', completed: false, value: null },
+    ]
+    expect(nextReqSummaryOf(reqs)).toEqual([
+      { key: 'leadershipTest', category: 'leadership', completed: true },
+      { key: 'physicalFitness', category: 'fitness', completed: false },
+    ])
+    expect(nextReqSummaryOf(null)).toBeNull()
+    expect(nextReqSummaryOf([])).toBeNull()
   })
 })
