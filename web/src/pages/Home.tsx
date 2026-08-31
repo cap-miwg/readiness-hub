@@ -91,24 +91,29 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
   const checklist = progress.checklist ?? []
   return (
     <div>
-      {progress.nextAction !== undefined && (
-        <p className="max-w-[58ch] text-[16px] leading-relaxed text-ink" data-testid="home-progress-next-action">
-          {progress.nextAction}
-        </p>
-      )}
-      {figures.length > 0 && (
-        <FigureStrip>
-          {figures.map(f => (
-            <Figure
-              key={f.label}
-              className={figureCell}
-              value={f.value}
-              label={f.label}
-              delta={f.caption}
-            />
-          ))}
-        </FigureStrip>
-      )}
+      {/* The lead sentence keeps a readable measure but sits LEFT with the
+          figure strip filling the RIGHT at lg, so a wide panel does not strand
+          an empty right half (the app's sentence-left / score-right idiom). */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-10">
+        {progress.nextAction !== undefined && (
+          <p className="max-w-[62ch] text-[16px] leading-relaxed text-ink" data-testid="home-progress-next-action">
+            {progress.nextAction}
+          </p>
+        )}
+        {figures.length > 0 && (
+          <FigureStrip>
+            {figures.map(f => (
+              <Figure
+                key={f.label}
+                className={figureCell}
+                value={f.value}
+                label={f.label}
+                delta={f.caption}
+              />
+            ))}
+          </FigureStrip>
+        )}
+      </div>
       {watchQuals.length > 0 && (
         <div className="mt-6">
           <p className="kicker text-ink">Expiring qualifications</p>
@@ -132,7 +137,7 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
       {checklist.length > 0 && (
         <div className="mt-8">
           <p className="kicker text-ink">Requirement checklist</p>
-          <ul className="mt-1.5 max-w-[640px]">
+          <ul className="mt-1.5 sm:grid sm:grid-cols-2 sm:gap-x-10">
             {checklist.map((item, i) => (
               <li
                 key={`${i}-${item.label}`}
@@ -414,7 +419,7 @@ export default function Home() {
       </Panel>
 
       <HomeSection id="data" label="About the data" testid="home-about-data">
-        <div className="max-w-[640px]">
+        <div className="sm:grid sm:grid-cols-2 sm:gap-x-10">
           <FactRow
             label="Current extract"
             value={

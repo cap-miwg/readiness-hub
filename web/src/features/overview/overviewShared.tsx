@@ -123,8 +123,9 @@ export function FactLedger({
   return (
     <div
       className={clsx(
-        'max-w-[820px]',
-        columns === 2 && 'sm:grid sm:grid-cols-2 sm:gap-x-10 lg:gap-x-14',
+        // A single-column ledger keeps a reading-comfortable cap; a 2-column
+        // ledger fills the panel width instead of stranding the right half.
+        columns === 2 ? 'sm:grid sm:grid-cols-2 sm:gap-x-10 lg:gap-x-14' : 'max-w-[820px]',
         className,
       )}
     >

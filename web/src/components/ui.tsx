@@ -624,12 +624,15 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded p-1 text-ink2 hover:bg-well hover:text-ink"
+            className="rounded p-1 text-ink2 hover:bg-sunken hover:text-ink"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        <div className="overflow-y-auto bg-well px-4 py-4">{children}</div>
+        {/* The body is white (not the well tint): sub-panels use bg-sunken to
+            recess ON white, so the modal reads as layered cards rather than one
+            light-blue field. The blue top rule + tinted header carry identity. */}
+        <div className="overflow-y-auto bg-paper px-4 py-4">{children}</div>
         {footer && <div className="border-t border-headerBorder bg-sunken px-5 py-3">{footer}</div>}
       </div>
     </div>
