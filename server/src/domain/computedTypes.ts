@@ -207,7 +207,12 @@ export interface ComputedMemberTrackRow {
 export interface OrgChartNode {
   id: string
   title: string
-  type: 'senior' | 'cadet'
+  /**
+   * 'grouping' marks a header-only box (v1 ComponentsOrgNode.html isGroupingNode,
+   * used for "Commander's Staff"): no members, no vacant chip, just a labeled
+   * container for its children. The client renders it without a member body.
+   */
+  type: 'senior' | 'cadet' | 'grouping'
   members: OrgChartMember[]
   /** No members on this node or anywhere beneath it. */
   vacant: boolean

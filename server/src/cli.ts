@@ -2,6 +2,7 @@
  * Operational CLI, run inside the app container:
  *   node dist/cli.js ingest <zip-path> [--force] [--dry-run]
  *   node dist/cli.js fetch [--force]      fetch from eServices then ingest
+ *   node dist/cli.js recompute            recompute over the current raw tables
  *   node dist/cli.js seed-demo            load the synthetic demo dataset
  */
 import { readFile } from 'node:fs/promises'
@@ -10,7 +11,7 @@ import { migrate } from './db/migrate.js'
 import { pool } from './db/pool.js'
 import { fetchCapwatchZip } from './ingest/fetcher.js'
 import { clearAuthFailureMarker } from './ingest/scheduler.js'
-import { ingestZip, type IngestLog, type IngestResult } from './ingest/run.js'
+import { ingestZip, recompute, type IngestLog, type IngestResult } from './ingest/run.js'
 import { seedDemo } from './seed/seedDemo.js'
 
 const log: IngestLog = {
@@ -86,11 +87,19 @@ async function main() {
       report(await ingestZip(fetched.zip, { source: 'fetch', force, dryRun }, log))
       return
     }
+    case 'recompute': {
+      // Compute-only refresh over the current raw tables: no zip, no fetch, no
+      // member-type gate (it does not load new member data, it recomputes what
+      // is already stored).
+      await migrate()
+      await recompute(log)
+      return
+    }
     case 'seed-demo':
       report(await seedDemo(log, { force }))
       return
     default:
-      console.error('usage: cli.js <ingest <zip> [--force] [--dry-run] | fetch [--force] | seed-demo>')
+      console.error('usage: cli.js <ingest <zip> [--force] [--dry-run] | fetch [--force] | recompute | seed-demo>')
       process.exitCode = 2
   }
 }

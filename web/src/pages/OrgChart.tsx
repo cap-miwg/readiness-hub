@@ -31,8 +31,12 @@ import { slugify } from '../features/reports/format'
  * emphasis comes from type weight, never color.
  */
 
-// Command chain node ids (v1 ComponentsOrgNode.html:18-22, adapted to the v2
-// compute ids where the root is 'commander' rather than 'root').
+// Command chain node ids (v1 ComponentsOrgNode.html:18-32, adapted to the v2
+// compute ids where the root is 'commander' rather than 'root'). The base ids
+// cover the anchor unit; group_cmdr_*/squadron_cmdr_* are the per-unit command
+// nodes, and the suffixes catch every position inside a per-unit command chain
+// (e.g. 2001_deputy, 2001_ccmdr). Without the prefix/suffix matches the
+// "Command Chain Only" filter would hide the per-unit command nodes.
 const COMMAND_CHAIN_IDS: ReadonlySet<string> = new Set([
   'root',
   'commander',
@@ -45,7 +49,28 @@ const COMMAND_CHAIN_IDS: ReadonlySet<string> = new Set([
   'c_first',
   'flight_cmdr',
   'flight_sgt',
+  'group_cmdr',
+  'squadron_cmdr',
 ])
+
+const COMMAND_CHAIN_SUFFIXES: readonly string[] = [
+  '_deputy',
+  '_cds',
+  '_cdc',
+  '_ccmdr',
+  '_c_dep_ops',
+  '_c_dep_sup',
+  '_c_first',
+  '_flight_cmdr',
+  '_flight_sgt',
+]
+
+function isCommandChainNode(node: OrgChartNode): boolean {
+  const { id } = node
+  if (COMMAND_CHAIN_IDS.has(id)) return true
+  if (id.startsWith('group_cmdr_') || id.startsWith('squadron_cmdr_')) return true
+  return COMMAND_CHAIN_SUFFIXES.some(suffix => id.endsWith(suffix))
+}
 
 function collectNodeIds(node: OrgChartNode, out: string[] = []): string[] {
   out.push(node.id)
@@ -69,7 +94,7 @@ function visibleChildrenOf(
 ): OrgChartNode[] {
   let children = node.children
   if (hideVacant) children = children.filter(c => !c.vacant)
-  if (commandChainOnly) children = children.filter(c => COMMAND_CHAIN_IDS.has(c.id))
+  if (commandChainOnly) children = children.filter(isCommandChainNode)
   return children
 }
 
@@ -91,9 +116,9 @@ function flattenChart(
   out.push({
     depth,
     title: node.title,
-    chain: node.type === 'cadet' ? 'Cadet' : 'Senior',
+    chain: node.type === 'cadet' ? 'Cadet' : node.type === 'grouping' ? 'Group' : 'Senior',
     members: node.members.map(m => m.display).join('\n'),
-    status: node.members.length > 0 ? 'Filled' : 'Vacant',
+    status: node.type === 'grouping' ? '' : node.members.length > 0 ? 'Filled' : 'Vacant',
   })
   for (const child of visibleChildrenOf(node, hideVacant, commandChainOnly)) {
     flattenChart(child, hideVacant, commandChainOnly, depth + 1, out)
@@ -238,7 +263,10 @@ function ChartNode({
   const hasChildren = children.length > 0
   const isCollapsed = !expanded.has(node.id)
   // Command-chain emphasis via weight, never color (approved page grammar).
-  const isChain = COMMAND_CHAIN_IDS.has(node.id)
+  const isChain = isCommandChainNode(node)
+  // A grouping node (Commander's Staff) is a header-only container: no member
+  // list, no vacant chip (v1 ComponentsOrgNode.html isGroupingNode).
+  const isGrouping = node.type === 'grouping'
 
   return (
     <div className="mx-2 my-1 flex flex-col items-center">
@@ -247,7 +275,10 @@ function ChartNode({
         className="relative z-10 mb-3 w-56 overflow-hidden rounded-md border border-hairline bg-paper"
       >
         <div
-          className="flex items-center justify-center gap-1 border-b border-hairline bg-gray20 px-3 py-2 text-center"
+          className={clsx(
+            'flex items-center justify-center gap-1 bg-gray20 px-3 py-2 text-center',
+            !isGrouping && 'border-b border-hairline',
+          )}
           title={node.title}
         >
           <span
@@ -274,6 +305,7 @@ function ChartNode({
             </button>
           )}
         </div>
+        {!isGrouping && (
         <div className="flex min-h-[40px] flex-col justify-center p-2">
           {node.members.length > 0 ? (
             node.members.map((m, i) => {
@@ -304,6 +336,7 @@ function ChartNode({
             </div>
           )}
         </div>
+        )}
       </div>
 
       {hasChildren && !isCollapsed && (
@@ -361,6 +394,8 @@ function PositionMembers({
   node: OrgChartNode
   onMemberClick: (capid: number) => void
 }) {
+  // A grouping node (Commander's Staff) has no members and shows no vacancy.
+  if (node.type === 'grouping') return null
   if (node.members.length === 0) return <VacantChip />
   return (
     <div className="flex flex-col items-start">
@@ -402,7 +437,7 @@ function PositionGroup({
     () => flattenVisible(node, hideVacant, commandChainOnly),
     [node, hideVacant, commandChainOnly],
   )
-  const vacant = rows.filter(r => r.node.members.length === 0).length
+  const vacant = rows.filter(r => r.node.type !== 'grouping' && r.node.members.length === 0).length
   const bodyId = `orgchart-group-${node.id}`
 
   return (

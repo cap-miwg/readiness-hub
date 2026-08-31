@@ -300,6 +300,46 @@ export async function ingestZip(
 }
 
 /**
+ * Recompute only: re-run the compute step over the CURRENT live raw mirror
+ * tables and swap in fresh computed_* tables, without re-loading a zip. The raw
+ * mirrors and org_closure are untouched (the org structure did not change), so
+ * this refreshes the stored org chart and strength series from data already in
+ * Postgres.
+ *
+ * Mechanism: runCompute(INCOMING_SUFFIX) reads <table>__incoming when it exists
+ * and the live table otherwise (loadDataset readTable). No raw table is staged
+ * here, so it recomputes from the live mirrors and stages ONLY computed_*__
+ * incoming. swapIncomingTables then renames just those computed tables into
+ * place (it picks up every %__incoming table, of which only the computed ones
+ * exist). Serialized behind the same advisory lock as ingest.
+ */
+export async function recompute(log: IngestLog = consoleLog): Promise<void> {
+  const client = await pool.connect()
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [INGEST_LOCK_KEY])
+    try {
+      await dropIncomingTables(client) // leftovers from a crashed run
+      await runCompute(client, INCOMING_SUFFIX, log)
+      await client.query('BEGIN')
+      try {
+        await swapIncomingTables(client, log)
+        await client.query('COMMIT')
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw err
+      }
+      log.info('recompute: computed tables refreshed from the current raw tables')
+    } catch (err) {
+      await dropIncomingTables(client).catch(() => {})
+      throw err
+    }
+  } finally {
+    await client.query('SELECT pg_advisory_unlock($1)', [INGEST_LOCK_KEY]).catch(() => {})
+    client.release()
+  }
+}
+
+/**
  * Google adoption sideload: the two Apps Script CSVs, same parse rules and the
  * same staging+swap pattern, but no gates, no compute, and no closure rebuild.
  * Buffers are keyed by the registry filename (GoogleAdoptionStats.csv,

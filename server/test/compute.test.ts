@@ -410,30 +410,39 @@ describe('assembleOrgRows', () => {
     expect(chart.vacant).toBe(false)
 
     const byId = new Map(chart.children.map(c => [c.id, c] as const))
-    // Composite squadron: vacant Deputy Commander is suppressed
-    // (v1 Index.html:5133), vacant DC for Seniors/Cadets still shows.
+    // Composite squadron with no filled deputies (v1 Index.html:5140-5213):
+    // no Deputy Commander, DC for Seniors, or DC for Cadets box appears; the
+    // senior staff and the cadet chain attach directly under the commander.
     expect(byId.has('deputy')).toBe(false)
-    expect(byId.has('cds')).toBe(true)
-    const dcCadets = byId.get('cdc')
-    expect(dcCadets).toBeDefined()
-    // Cadet chain attaches under DC-Cadets (v1 Index.html:5199-5201); the
-    // fixture cadet holds no duty, so they land in the flight-enlisted node.
-    const cadetCommander = dcCadets?.children.find(c => c.id === 'ccmdr')
+    expect(byId.has('cds')).toBe(false)
+    expect(byId.has('cdc')).toBe(false)
+
+    // Cadet chain sits at the root when no DC for Cadets is filled; the fixture
+    // cadet holds no duty, so they land in the flight-enlisted node.
+    const cadetCommander = byId.get('ccmdr')
     expect(cadetCommander).toBeDefined()
     const depOps = cadetCommander?.children.find(c => c.id === 'c_dep_ops')
     const enlisted = depOps?.children.find(c => c.id === 'flight_enlisted')
     expect(enlisted?.members.map(m => m.capid)).toEqual([100001])
 
-    // Safety staff node is filled; the safety officer is assigned, so only the
-    // duty-less LIFE member appears under Additional Members.
-    const safetyNode = byId.get('safety')
-    expect(safetyNode?.members.map(m => m.capid)).toEqual([600001])
+    // Legal/Safety/Inspector General move under the Commander's Staff grouping
+    // node (v1 directStaff), which renders as a header-only box: no members,
+    // and it never shows a vacant chip.
+    const commanderStaff = byId.get('commander_staff')
+    expect(commanderStaff?.type).toBe('grouping')
+    expect(commanderStaff?.members).toHaveLength(0)
+    const staffById = new Map((commanderStaff?.children ?? []).map(c => [c.id, c] as const))
+    expect(staffById.get('safety')?.members.map(m => m.capid)).toEqual([600001])
+    // A staff node with nobody beneath it is present but flagged vacant.
+    expect(staffById.get('ig')?.vacant).toBe(true)
+    // The senior staff (Operations) sits at the root, not under the deputy.
+    expect(byId.get('ops')).toBeDefined()
+
+    // The duty-less LIFE member: with no deputy to host it, Additional Members
+    // stays visible at the root rather than being dropped.
     const additional = byId.get('additional_members')
     expect(additional?.title).toBe('Additional Members (1)')
     expect(additional?.members.map(m => m.capid)).toEqual([700001])
-
-    // A staff node with nobody beneath it is present but flagged vacant.
-    expect(byId.get('ig')?.vacant).toBe(true)
 
     // Every duty-holder matched a node, so no Other Staff safety net appears.
     expect(byId.has('other_staff')).toBe(false)
