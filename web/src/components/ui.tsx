@@ -9,6 +9,7 @@ import {
   type ButtonHTMLAttributes,
   type AnchorHTMLAttributes,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, type LinkProps } from 'react-router-dom'
 import clsx from 'clsx'
 import {
@@ -142,27 +143,72 @@ export function Badge({ tone = 'slate', className, title, children }: BadgeProps
  * defined. Click-toggle (not hover-only) so it also works on touch, and the
  * content resets the uppercase/tracked kicker styling to readable prose.
  */
+// Tooltip is rendered in a portal to the document body (not as a child of the
+// trigger) so it can never be clipped by an `overflow-hidden` ancestor: the
+// masthead panel, collapsible sections, and modals all clip their overflow to
+// keep rounded corners clean, which would otherwise cut off a popover that
+// spills past the container edge. Positioned `fixed` from the trigger's rect
+// and clamped to the viewport so it also stays fully on screen near an edge.
+const INFODOT_TIP_W = 240
+
+interface InfoDotTipPos {
+  left: number
+  top?: number
+  bottom?: number
+}
+
 export function InfoDot({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLSpanElement>(null)
+  const [pos, setPos] = useState<InfoDotTipPos | null>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const tipRef = useRef<HTMLSpanElement>(null)
+
   useEffect(() => {
     if (!open) return
+    const place = () => {
+      const b = btnRef.current?.getBoundingClientRect()
+      if (!b) return
+      const margin = 8
+      let left = b.left
+      if (left + INFODOT_TIP_W + margin > window.innerWidth) {
+        left = window.innerWidth - INFODOT_TIP_W - margin
+      }
+      if (left < margin) left = margin
+      // Open below by default; flip above when there is little room beneath.
+      const spaceBelow = window.innerHeight - b.bottom
+      if (spaceBelow < 180) {
+        setPos({ left, bottom: window.innerHeight - b.top + 6 })
+      } else {
+        setPos({ left, top: b.bottom + 6 })
+      }
+    }
+    place()
     const onDown = (e: MouseEvent) => {
-      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
+      const t = e.target
+      if (!(t instanceof Node)) return
+      if (btnRef.current?.contains(t) || tipRef.current?.contains(t)) return
+      setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
+    const reposition = () => setOpen(false)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', reposition, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', reposition, true)
     }
   }, [open])
+
   return (
-    <span ref={ref} className="relative inline-flex align-middle">
+    <span className="relative inline-flex align-middle">
       <button
+        ref={btnRef}
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
@@ -171,14 +217,18 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
       >
         <Info className="h-4 w-4" aria-hidden />
       </button>
-      {open && (
-        <span
-          role="tooltip"
-          className="absolute left-0 top-6 z-50 w-60 rounded-lg border border-edge bg-paper p-3 text-sm font-normal normal-case leading-normal tracking-normal text-ink2 shadow-raised"
-        >
-          {children}
-        </span>
-      )}
+      {open && pos &&
+        createPortal(
+          <span
+            ref={tipRef}
+            role="tooltip"
+            style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, width: INFODOT_TIP_W }}
+            className="z-[200] rounded-lg border border-edge bg-paper p-3 text-sm font-normal normal-case leading-normal tracking-normal text-ink2 shadow-raised"
+          >
+            {children}
+          </span>,
+          document.body,
+        )}
     </span>
   )
 }
