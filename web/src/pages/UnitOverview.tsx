@@ -541,7 +541,7 @@ function OverviewBody({
       <Section
         page={SECTION_PAGE}
         id="es"
-        title="Emergency Services"
+        title="Operations and Emergency Services"
         forceOpen={deepLinkSection === 'es'}
         status={
           <>
@@ -558,7 +558,11 @@ function OverviewBody({
           </>
         }
       >
-        <EsReadinessSection es={overview.es} />
+        <EsReadinessSection
+          es={overview.es}
+          vehicles={logisticsQ.data?.vehicles}
+          vehicleSummary={logisticsQ.data?.vehicleSummary}
+        />
       </Section>
 
       <Section

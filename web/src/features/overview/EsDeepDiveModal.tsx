@@ -24,6 +24,36 @@ const TABS = [
   { id: 'insights', label: 'Insights' },
 ] as const
 
+/**
+ * A small quadcopter glyph in the lucide house style (24x24, currentColor
+ * stroke) so the sUAS team reads as a drone rather than the generic camera
+ * icon its constants carry. Tokens only: color comes from a text-* class.
+ */
+function DroneGlyph({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="18" r="2.5" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
+      <line x1="7.8" y1="7.8" x2="9" y2="9" />
+      <line x1="16.2" y1="7.8" x2="15" y2="9" />
+      <line x1="7.8" y1="16.2" x2="9" y2="15" />
+      <line x1="16.2" y1="16.2" x2="15" y2="15" />
+    </svg>
+  )
+}
+
 function OverviewTab({ es }: { es: EsAnalysis }) {
   const teams = [
     es.teams.fieldOps,
@@ -34,8 +64,8 @@ function OverviewTab({ es }: { es: EsAnalysis }) {
   ]
   return (
     <div className="space-y-6">
-      <div>
-        <ScoreLead score={es.readinessScore} band={ratingLabel[es.readinessRating]} />
+      <div className="rounded-lg bg-sunken p-4">
+        <ScoreLead score={es.readinessScore} outOf={100} band={ratingLabel[es.readinessRating]} />
         <p className="mt-2 max-w-[62ch] text-sm text-ink2">{es.quickSummary}</p>
       </div>
 
@@ -53,6 +83,7 @@ function OverviewTab({ es }: { es: EsAnalysis }) {
       <FactLedger className="max-w-none">
         {teams.map(team => {
           const Icon = iconFor(team.icon)
+          const isSuas = team === es.teams.suas
           const mainText =
             'groundTeamsFieldable' in team
               ? `${team.groundTeamsFieldable} ground, ${team.udfTeamsFieldable} UDF fieldable`
@@ -65,7 +96,11 @@ function OverviewTab({ es }: { es: EsAnalysis }) {
               key={team.name}
               label={
                 <span className="inline-flex items-center gap-2">
-                  <Icon className="h-4 w-4 text-ink2" aria-hidden />
+                  {isSuas ? (
+                    <DroneGlyph className="h-4 w-4 text-ink2" />
+                  ) : (
+                    <Icon className="h-4 w-4 text-ink2" aria-hidden />
+                  )}
                   {team.name}
                 </span>
               }
@@ -578,7 +613,11 @@ export function EsDeepDiveModal({
   return (
     <Modal open={open} onClose={onClose} title="Emergency Services Readiness" size="xl">
       <div className="space-y-4" data-testid="es-deep-dive-modal">
-        <Tabs tabs={TABS} active={tab} onChange={setTab} />
+        {/* Tinted tab bar pulled to the modal body edges, so the drill-down
+            opens with structure instead of a bare white field. */}
+        <div className="-mx-4 -mt-4 bg-sunken px-4 pt-1">
+          <Tabs tabs={TABS} active={tab} onChange={setTab} />
+        </div>
         {tab === 'overview' && <OverviewTab es={es} />}
         {tab === 'roster' && <RosterTab es={es} />}
         {tab === 'qualifications' && <QualificationsTab es={es} />}

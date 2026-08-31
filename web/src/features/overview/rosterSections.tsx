@@ -84,23 +84,18 @@ export function CadetProgramBody({
   descendants: boolean
 }) {
   const phases = cadets.tiles.phases
-  const phaseLine = ['1', '2', '3', '4']
-    .map(p => `Phase ${p} ${phases[p] ?? 0}`)
-    .join(' · ')
   return (
     <div className="space-y-6" data-testid="cadet-program-section">
       <FactLedger>
         <FactRow label="Ready for promotion">
-          {rollup.ready > 0
-            ? `${rollup.ready} ${plural(rollup.ready, 'cadet')} awaiting a promotion board`
-            : 'None awaiting a board'}
+          {rollup.ready > 0 ? `${rollup.ready} awaiting a board` : 'None'}
         </FactRow>
         <FactRow label="Time in grade pending">
           {rollup.tigPending > 0 ? (
             <>
-              {`${rollup.tigPending} ${plural(rollup.tigPending, 'cadet')}`}
+              {rollup.tigPending}
               {rollup.tigNearest !== null && (
-                <span className="text-ink2">nearest eligible {fmtDate(rollup.tigNearest)}</span>
+                <span className="text-ink2">nearest {fmtDate(rollup.tigNearest)}</span>
               )}
             </>
           ) : (
@@ -111,17 +106,27 @@ export function CadetProgramBody({
           {rollup.hfzExpired > 0 ? (
             <VerdictMark
               kind="watch"
-              label={`${rollup.hfzExpired} ${plural(rollup.hfzExpired, 'cadet')} blocked by expired HFZ credit`}
+              label={`${rollup.hfzExpired} blocked`}
             />
           ) : (
             'None'
           )}
         </FactRow>
         <FactRow label="Working requirements">
-          {`${rollup.inProgress} ${plural(rollup.inProgress, 'cadet')} in progress toward the next achievement`}
+          {`${rollup.inProgress} in progress`}
         </FactRow>
-        <FactRow label="Phase distribution">{phaseLine}</FactRow>
       </FactLedger>
+      <div>
+        <p className="kicker text-ink">Phase distribution</p>
+        <FiguresStrip
+          size="sm"
+          className="mt-1"
+          figures={['1', '2', '3', '4'].map(p => ({
+            label: `Phase ${p}`,
+            value: phases[p] ?? 0,
+          }))}
+        />
+      </div>
       <Link
         to={`/cadets${scopeSearch(orgid, descendants)}`}
         className="inline-block text-sm font-medium text-symbol hover:underline"
@@ -145,13 +150,14 @@ export function awaitingApprovalCount(rows: SeniorsResponse['rows']): number {
   return n
 }
 
-const LEVEL_LABEL: Record<SeniorLevelId, string> = {
-  L1: 'Level 1',
-  L2P1: 'Level 2 Part 1',
-  L2P2: 'Level 2 Part 2',
-  L3: 'Level 3',
-  L4: 'Level 4',
-  L5: 'Level 5',
+/** Compact codes for the level progression strip (full names are on the dashboard). */
+const LEVEL_SHORT: Record<SeniorLevelId, string> = {
+  L1: 'L1',
+  L2P1: 'L2 P1',
+  L2P2: 'L2 P2',
+  L3: 'L3',
+  L4: 'L4',
+  L5: 'L5',
 }
 
 export function PdBody({
@@ -167,12 +173,23 @@ export function PdBody({
 }) {
   return (
     <div className="space-y-6" data-testid="pd-section">
+      <div>
+        <p className="kicker text-ink">Level progression</p>
+        <div className="mt-2 grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-6">
+          {seniors.levelChips.map(chip => (
+            <div key={chip.level} data-testid={`pd-level-${chip.level}`}>
+              <div className="tnum font-display text-lg font-semibold text-ink">
+                {chip.complete}
+                <span className="text-sm font-medium text-ink2">
+                  /{chip.complete + chip.incomplete}
+                </span>
+              </div>
+              <div className="kicker text-ink">{LEVEL_SHORT[chip.level]}</div>
+            </div>
+          ))}
+        </div>
+      </div>
       <FactLedger>
-        {seniors.levelChips.map(chip => (
-          <FactRow key={chip.level} label={LEVEL_LABEL[chip.level]}>
-            {`${chip.complete} of ${chip.complete + chip.incomplete} complete`}
-          </FactRow>
-        ))}
         <FactRow label="Awaiting approval">
           {awaiting > 0 ? (
             <VerdictMark

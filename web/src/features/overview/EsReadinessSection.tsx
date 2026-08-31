@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { VerdictMark, type VerdictKind } from '../../components/ui'
+import type { VehicleRow, VehicleSummary } from '@shared/logisticsContracts'
+import { InfoDot, VerdictMark, type VerdictKind } from '../../components/ui'
 import type { EsAnalysis } from './useOverviewData'
 import { ratingLabel } from './esShared'
 import { FactLedger, FactRow, FiguresStrip, ScoreLead, plural } from './overviewShared'
@@ -65,7 +66,54 @@ function TeamRow({
   )
 }
 
-export function EsReadinessSection({ es }: { es: EsAnalysis }) {
+/**
+ * Assigned vehicles as Operations asset context. The van/other split is
+ * derived client-side from the free-text VehicleRow.type; roadable and down
+ * counts come from the server-computed vehicleSummary. Aircraft are not in
+ * CAPWATCH, so we never fabricate them.
+ */
+function AssignedVehicles({
+  vehicles,
+  summary,
+}: {
+  vehicles: readonly VehicleRow[]
+  summary: VehicleSummary
+}) {
+  if (summary.total === 0) return null
+  const vans = vehicles.filter(v => (v.type ?? '').toUpperCase().includes('VAN')).length
+  const others = Math.max(0, vehicles.length - vans)
+  const split = [
+    vans > 0 ? `${vans} ${plural(vans, 'van')}` : null,
+    others > 0 ? `${others} other` : null,
+  ]
+    .filter((p): p is string => p !== null)
+    .join(', ')
+  return (
+    <div>
+      <p className="kicker text-ink">Assigned vehicles</p>
+      <FactLedger className="mt-1">
+        <FactRow label={`${summary.total} ${plural(summary.total, 'vehicle')}`} testid="es-vehicles">
+          {split !== '' && <span className="text-ink2">{split}</span>}
+          <span>{summary.roadable} roadable</span>
+          {summary.downCount > 0 ? (
+            <VerdictMark kind="action" label={`${summary.downCount} down`} />
+          ) : null}
+        </FactRow>
+      </FactLedger>
+      <p className="mt-1 text-xs text-ink2">Aircraft assignments are not tracked in CAPWATCH.</p>
+    </div>
+  )
+}
+
+export function EsReadinessSection({
+  es,
+  vehicles,
+  vehicleSummary,
+}: {
+  es: EsAnalysis
+  vehicles?: readonly VehicleRow[]
+  vehicleSummary?: VehicleSummary
+}) {
   const [deepDiveOpen, setDeepDiveOpen] = useState(false)
   const q = es.qualifications
   const expiring = q.expiringWithin90Days
@@ -93,19 +141,47 @@ export function EsReadinessSection({ es }: { es: EsAnalysis }) {
 
       <ScoreLead
         score={es.readinessScore}
+        outOf={100}
         band={ratingLabel[es.readinessRating]}
-        method="Weighted composite: teams 35%, qualification health 25%, evaluators 15%, risk 15%, pipeline 10%. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication."
+        method="Weighted composite of the five component scores below, each already on a 0 to 100 scale: teams 35, qualification health 25, evaluators 15, resilience 15, pipeline 10. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication."
         testid="es-readiness-score"
       />
 
+      {/* Each component is already 0 to 100; the /100 and the weight in each
+          InfoDot make clear they are inputs to the composite, not additive. */}
       <FiguresStrip
         size="sm"
         figures={[
-          { label: 'Teams', value: Math.round(c.teamScore) },
-          { label: 'Quals', value: Math.round(c.qualScore) },
-          { label: 'Evaluators', value: Math.round(c.evaluatorScore) },
-          { label: 'Risk', value: Math.round(c.riskScore) },
-          { label: 'Pipeline', value: Math.round(c.pipelineScore) },
+          {
+            label: 'Teams',
+            value: Math.round(c.teamScore),
+            outOf: 100,
+            info: 'Weighted capability of the five ES teams (field ops, aircrew, sUAS, mission base, command). Worth 35 of the 100 overall readiness points, the largest single input.',
+          },
+          {
+            label: 'Quals',
+            value: Math.round(c.qualScore),
+            outOf: 100,
+            info: 'Share of operational qualification records that are active rather than expired. Worth 25 of the 100 overall readiness points.',
+          },
+          {
+            label: 'Evaluators',
+            value: Math.round(c.evaluatorScore),
+            outOf: 100,
+            info: "Percent of the unit's active qualifications that at least one potential evaluator can sign off. Worth 15 of the 100 overall readiness points.",
+          },
+          {
+            label: 'Resilience',
+            value: Math.round(c.riskScore),
+            outOf: 100,
+            info: '100 minus 25 for each single point of failure (a position held by exactly one qualified member). Higher is better. Worth 15 of the 100 overall readiness points.',
+          },
+          {
+            label: 'Pipeline',
+            value: Math.round(c.pipelineScore),
+            outOf: 100,
+            info: 'Credit for members training toward ES qualifications: 30 with none, then 50 plus 10 per trainee, capped at 100. Worth 10 of the 100 overall readiness points.',
+          },
         ]}
       />
 
@@ -130,8 +206,23 @@ export function EsReadinessSection({ es }: { es: EsAnalysis }) {
         </FactLedger>
       </div>
 
+      {vehicles !== undefined && vehicleSummary !== undefined && (
+        <AssignedVehicles vehicles={vehicles} summary={vehicleSummary} />
+      )}
+
       <FactLedger>
-        <FactRow label="Qualifications">
+        <FactRow
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              Qualifications
+              <InfoDot label="Qualifications">
+                Counts qualification records, not members: one per member per team position, so a
+                member holding three quals adds three. Operational team positions only. GES and SET
+                are foundational and excluded.
+              </InfoDot>
+            </span>
+          }
+        >
           {`${q.byStatus.active} active · ${q.byStatus.training} in training`}
           {q.byStatus.expired > 0 ? (
             <VerdictMark kind="action" label={`${q.byStatus.expired} expired`} />
@@ -166,7 +257,18 @@ export function EsReadinessSection({ es }: { es: EsAnalysis }) {
             ))}
           </FactRow>
         )}
-        <FactRow label="Training pipeline">
+        <FactRow
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              Training pipeline
+              <InfoDot label="Training pipeline">
+                A raw count of in-training qualification records. It does not model saturation:
+                adding a trainee to an already-filled position raises this the same as filling an
+                empty one, so too many trainees for one position is never flagged.
+              </InfoDot>
+            </span>
+          }
+        >
           {es.pipeline.activeTraining.length > 0 ? (
             <>
               {`${es.pipeline.activeTraining.length} ${plural(es.pipeline.activeTraining.length, 'member')} actively training`}

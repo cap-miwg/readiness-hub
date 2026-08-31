@@ -1,6 +1,7 @@
 import type { StrengthPoint } from '@shared/contracts'
-import { EmptyState, Sparkline, VerdictMark } from '../../components/ui'
+import { EmptyState, VerdictMark } from '../../components/ui'
 import type { OrgStats } from './useOverviewData'
+import { StrengthChart } from './StrengthChart'
 import {
   bandWord,
   FactLedger,
@@ -76,9 +77,6 @@ export function RecruitingSection({
   const { recruiting, retention, growth, volatility, sustainability } = orgStats.metrics
   const breakdown = orgStats.summary.memberBreakdown
   const series = strengthSeries ?? []
-  const sparkData = series.map(p => p.total)
-  const first = series[0]
-  const last = series[series.length - 1]
 
   return (
     <div className="space-y-6" data-testid="recruiting-section">
@@ -160,24 +158,7 @@ export function RecruitingSection({
         )}
       </FactLedger>
 
-      {sparkData.length > 1 && first !== undefined && last !== undefined && (
-        <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-          <Sparkline
-            data={sparkData}
-            width={220}
-            height={48}
-            label={`12-month total strength, ${first.total} in ${first.month} to ${last.total} in ${last.month}`}
-          />
-          <div>
-            <div className="tnum text-sm text-ink">
-              {first.total} to {last.total}
-              {typeof strengthDelta12mo === 'number' &&
-                ` (${strengthDelta12mo > 0 ? '+' : ''}${strengthDelta12mo})`}
-            </div>
-            <div className="kicker mt-0.5 text-ink">12-month strength</div>
-          </div>
-        </div>
-      )}
+      {series.length > 1 && <StrengthChart series={series} delta={strengthDelta12mo} />}
 
       {sustainability !== null && sustainability.focusArea.score < 70 && (
         <p className="max-w-[62ch] text-[13px] text-ink2">

@@ -115,6 +115,8 @@ export function FactLedger({ children, className }: { children: ReactNode; class
 export interface ScoreLeadProps {
   score: ReactNode
   band?: ReactNode
+  /** Optional denominator rendered small beside the score ("/100"). */
+  outOf?: ReactNode
   /** Methodology text; lives behind "How this is computed", never on the canvas. */
   method?: ReactNode
   testid?: string
@@ -125,14 +127,21 @@ export interface ScoreLeadProps {
  * The one display numeral an expanded section may carry, with its band word
  * and the methodology disclosure beside it.
  */
-export function ScoreLead({ score, band, method, testid, className }: ScoreLeadProps) {
+export function ScoreLead({ score, band, outOf, method, testid, className }: ScoreLeadProps) {
   return (
     <div className={clsx('flex flex-wrap items-baseline gap-x-4 gap-y-1', className)}>
-      <span
-        className="tnum font-display text-[54px] font-medium leading-none tracking-tight text-ink"
-        {...(testid !== undefined ? { 'data-testid': testid } : {})}
-      >
-        {score}
+      <span className="flex items-baseline gap-x-1.5">
+        <span
+          className="tnum font-display text-[54px] font-medium leading-none tracking-tight text-ink"
+          {...(testid !== undefined ? { 'data-testid': testid } : {})}
+        >
+          {score}
+        </span>
+        {outOf !== undefined && (
+          <span className="tnum font-display text-[24px] font-medium leading-none text-ink2">
+            /{outOf}
+          </span>
+        )}
       </span>
       {band !== undefined && (
         <span className="font-display text-[15px] font-semibold text-ink">{band}</span>

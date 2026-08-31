@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Minus } from 'lucide-react'
 import type { AdoptionResponse, AdoptionUnitRow, AdoptionUserRow } from '@shared/contracts'
-import { DataTable, EmptyState, ProgressBar, type Column } from '../../components/ui'
+import { DataTable, EmptyState, InfoDot, ProgressBar, type Column } from '../../components/ui'
 import { FiguresStrip } from './overviewShared'
 
 /*
@@ -217,7 +217,16 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
 
       <ProgressBar
         value={stats.adoptionRate}
-        label={adoption.units.length > 1 ? 'Combined adoption rate' : 'Workspace adoption rate'}
+        label={
+          <span className="inline-flex items-center gap-1.5">
+            {adoption.units.length > 1 ? 'Combined adoption rate' : 'Workspace adoption rate'}
+            <InfoDot label="Adoption rate">
+              Active users divided by roster count (CAP members in scope), capped at 100%. This
+              denominator differs from the login, Gmail, and Drive rates below, which divide by
+              provisioned Workspace accounts, not the roster.
+            </InfoDot>
+          </span>
+        }
         className="max-w-md"
       />
 
@@ -228,21 +237,25 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
             label: 'Active users',
             value: stats.activeUsers,
             delta: `of ${stats.rosterCount} roster`,
+            info: 'Members flagged active in the Google Workspace admin report sideload (recent sign-in activity), not computed here. Adoption rate divides this by roster count (CAP members in scope).',
           },
           {
             label: 'Recent login',
             value: stats.recentLogin,
             delta: `${stats.loginRate}% of accounts`,
+            info: 'Provisioned Workspace accounts with a recent sign-in, from the admin report sideload. The percentage is of total provisioned accounts, not the CAP roster.',
           },
           {
             label: 'Gmail active',
             value: stats.gmailActive,
             delta: `${stats.gmailRate}% using`,
+            info: 'Provisioned accounts with recent Gmail activity, from the admin report sideload. The percentage is of total provisioned accounts, not the CAP roster.',
           },
           {
             label: 'Drive active',
             value: stats.driveActive,
             delta: `${stats.driveRate}% using`,
+            info: 'Provisioned accounts with recent Drive activity, from the admin report sideload. The percentage is of total provisioned accounts, not the CAP roster.',
           },
         ]}
       />
