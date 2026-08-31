@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { Figure } from '../../components/ui'
 
 /*
@@ -32,6 +33,9 @@ export interface StripFigure {
   info?: ReactNode
   band?: ReactNode
   delta?: ReactNode
+  /** 0-100 value; renders a thin meter under the figure so the weakest
+      component is eyeballable without reading every number. */
+  meter?: number
   testid?: string
 }
 
@@ -77,8 +81,174 @@ export function FiguresStrip({
             {...(f.band !== undefined ? { band: f.band } : {})}
             {...(f.delta !== undefined ? { delta: f.delta } : {})}
           />
+          {f.meter !== undefined && <ScoreMeter value={f.meter} className="mt-2.5" />}
         </div>
       ))}
+    </div>
+  )
+}
+
+// --- Magnitude visuals (glanceable anchors, not verdicts) ---
+//
+// These encode size/share so a scanning eye lands on the weakest bar or the
+// biggest slice before it reads a single number. Fill hue stays identity
+// (Symbol Blue) or a real verdict tone (scarlet for an expired/at-rest state);
+// never a green/red "good/bad" gradient.
+
+/** A thin 0-100 meter. Silver track, Symbol-Blue (or scarlet) fill. */
+export function ScoreMeter({
+  value,
+  max = 100,
+  tone = 'symbol',
+  className,
+}: {
+  value: number
+  max?: number
+  tone?: 'symbol' | 'scarlet'
+  className?: string
+}) {
+  const pct = max <= 0 ? 0 : Math.max(0, Math.min(100, (value / max) * 100))
+  return (
+    <div
+      className={clsx('h-1.5 w-full overflow-hidden rounded-full bg-gray20', className)}
+      role="img"
+      aria-label={`${Math.round((pct / 100) * max)} of ${max}`}
+    >
+      <div
+        className={clsx('h-full rounded-full', tone === 'scarlet' ? 'bg-scarlet' : 'bg-symbol')}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  )
+}
+
+export interface ProportionSegment {
+  value: number
+  tone: 'symbol' | 'symbolSoft' | 'muted' | 'scarlet' | 'watch'
+  /** For the accessible label only; the visible legend is rendered by the caller. */
+  label?: string
+}
+
+const SEG_FILL: Record<ProportionSegment['tone'], string> = {
+  symbol: 'bg-symbol',
+  symbolSoft: 'bg-symbol/45',
+  muted: 'bg-gray20',
+  scarlet: 'bg-scarlet',
+  watch: 'bg-afyellow',
+}
+
+/** A single stacked bar showing how a total splits (seniors/cadets, active/
+ *  training/expired). Hairline-thin gap between slices via a paper border. */
+export function ProportionBar({
+  segments,
+  className,
+  height = 'h-2.5',
+}: {
+  segments: readonly ProportionSegment[]
+  className?: string
+  height?: string
+}) {
+  const total = segments.reduce((s, x) => s + Math.max(0, x.value), 0)
+  const aria = segments
+    .filter(s => s.value > 0 && s.label)
+    .map(s => `${s.value} ${s.label}`)
+    .join(', ')
+  return (
+    <div
+      className={clsx('flex w-full overflow-hidden rounded-full bg-gray20', height, className)}
+      role="img"
+      aria-label={aria || undefined}
+    >
+      {total > 0 &&
+        segments.map((s, i) =>
+          s.value > 0 ? (
+            <div
+              key={i}
+              className={clsx(SEG_FILL[s.tone], i > 0 && 'border-l border-paper')}
+              style={{ width: `${(s.value / total) * 100}%` }}
+            />
+          ) : null,
+        )}
+    </div>
+  )
+}
+
+/** A small legend swatch matching a ProportionSegment tone. */
+export function LegendDot({ tone, children }: { tone: ProportionSegment['tone']; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[13px] text-ink2">
+      <span className={clsx('h-2 w-2 shrink-0 rounded-full', SEG_FILL[tone])} aria-hidden />
+      {children}
+    </span>
+  )
+}
+
+/** A signed direction tag (arrow + value). Direction is carried by the glyph,
+ *  not by red/green: up is Symbol Blue, flat/down is quiet ink. */
+export function DeltaTag({
+  value,
+  suffix = '',
+  className,
+}: {
+  value: number
+  suffix?: string
+  className?: string
+}) {
+  const Icon = value > 0 ? ArrowUpRight : value < 0 ? ArrowDownRight : Minus
+  return (
+    <span
+      className={clsx(
+        'tnum inline-flex items-center gap-1 text-[13px] font-medium',
+        value > 0 ? 'text-symbol' : 'text-ink2',
+        className,
+      )}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {value > 0 ? '+' : ''}
+      {value}
+      {suffix}
+    </span>
+  )
+}
+
+/**
+ * A recruiting-column stat: kicker label, a prominent value with a plain
+ * caption, an optional trailing delta, and an optional visual (meter or
+ * proportion bar) beneath. Replaces the label-left/value-right fact rows that
+ * read as a wall of text with no anchor.
+ */
+export function MetricStat({
+  label,
+  value,
+  delta,
+  caption,
+  viz,
+  legend,
+  testid,
+}: {
+  label: ReactNode
+  value: ReactNode
+  delta?: ReactNode
+  caption?: ReactNode
+  viz?: ReactNode
+  legend?: ReactNode
+  testid?: string
+}) {
+  return (
+    <div
+      className="border-b border-hairline py-3.5 last:border-b-0"
+      {...(testid !== undefined ? { 'data-testid': testid } : {})}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="kicker text-ink">{label}</span>
+        {delta}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2">
+        <span className="tnum font-display text-[22px] font-medium leading-none text-ink">{value}</span>
+        {caption !== undefined && <span className="text-[13px] text-ink2">{caption}</span>}
+      </div>
+      {viz !== undefined && <div className="mt-2.5">{viz}</div>}
+      {legend !== undefined && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{legend}</div>}
     </div>
   )
 }

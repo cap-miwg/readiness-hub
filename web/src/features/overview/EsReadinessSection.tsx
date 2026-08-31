@@ -3,7 +3,15 @@ import type { VehicleRow, VehicleSummary } from '@shared/logisticsContracts'
 import { Button, InfoDot, VerdictMark, type VerdictKind } from '../../components/ui'
 import type { EsAnalysis } from './useOverviewData'
 import { ratingLabel } from './esShared'
-import { FactLedger, FactRow, FiguresStrip, ScoreLead, plural } from './overviewShared'
+import {
+  FactLedger,
+  FactRow,
+  FiguresStrip,
+  LegendDot,
+  ProportionBar,
+  ScoreLead,
+  plural,
+} from './overviewShared'
 import { EsDeepDiveModal } from './EsDeepDiveModal'
 
 /*
@@ -100,7 +108,9 @@ function AssignedVehicles({
           ) : null}
         </FactRow>
       </FactLedger>
-      <p className="mt-1 text-xs text-ink2">Aircraft assignments are not tracked in CAPWATCH.</p>
+      <p className="mt-1 text-xs text-ink2">
+        Aircraft are managed in eServices (ORMS), not the CAPWATCH extract.
+      </p>
     </div>
   )
 }
@@ -160,30 +170,35 @@ export function EsReadinessSection({
             label: 'Teams',
             value: Math.round(c.teamScore),
             outOf: 100,
+            meter: Math.round(c.teamScore),
             info: 'Weighted capability of the five ES teams (field ops, aircrew, sUAS, mission base, command). Worth 35 of the 100 overall readiness points, the largest single input.',
           },
           {
             label: 'Quals',
             value: Math.round(c.qualScore),
             outOf: 100,
+            meter: Math.round(c.qualScore),
             info: 'Share of operational qualification records that are active rather than expired. Worth 25 of the 100 overall readiness points.',
           },
           {
             label: 'Evaluators',
             value: Math.round(c.evaluatorScore),
             outOf: 100,
+            meter: Math.round(c.evaluatorScore),
             info: "Percent of the unit's active qualifications that at least one potential evaluator can sign off. Worth 15 of the 100 overall readiness points.",
           },
           {
             label: 'Resilience',
             value: Math.round(c.riskScore),
             outOf: 100,
+            meter: Math.round(c.riskScore),
             info: '100 minus 25 for each single point of failure (a position held by exactly one qualified member). Higher is better. Worth 15 of the 100 overall readiness points.',
           },
           {
             label: 'Pipeline',
             value: Math.round(c.pipelineScore),
             outOf: 100,
+            meter: Math.round(c.pipelineScore),
             info: 'Credit for members training toward ES qualifications: 30 with none, then 50 plus 10 per trainee, capped at 100. Worth 10 of the 100 overall readiness points.',
           },
         ]}
@@ -210,30 +225,42 @@ export function EsReadinessSection({
         </FactLedger>
       </div>
 
+      {/* Qualification health as one glanceable bar: active vs in-training vs
+          expired. Expired carries the scarlet verdict tone (the ACTION state
+          the findings queue tracks); the rest stay identity-blue. */}
+      <div>
+        <p className="kicker inline-flex items-center gap-1.5 text-ink">
+          Qualification health
+          <InfoDot label="Qualification health">
+            Counts qualification records, not members: one per member per team position, so a member
+            holding three quals adds three. Operational team positions only; GES and SET are
+            foundational and excluded.
+          </InfoDot>
+        </p>
+        <ProportionBar
+          className="mt-2"
+          segments={[
+            { value: q.byStatus.active, tone: 'symbol', label: 'active' },
+            { value: q.byStatus.training, tone: 'symbolSoft', label: 'in training' },
+            { value: q.byStatus.expired, tone: 'scarlet', label: 'expired' },
+          ]}
+        />
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <LegendDot tone="symbol">{q.byStatus.active} active</LegendDot>
+          <LegendDot tone="symbolSoft">{q.byStatus.training} in training</LegendDot>
+          {q.byStatus.expired > 0 ? (
+            <LegendDot tone="scarlet">{q.byStatus.expired} expired</LegendDot>
+          ) : (
+            <LegendDot tone="muted">0 expired</LegendDot>
+          )}
+        </div>
+      </div>
+
       {vehicles !== undefined && vehicleSummary !== undefined && (
         <AssignedVehicles vehicles={vehicles} summary={vehicleSummary} />
       )}
 
       <FactLedger columns={2}>
-        <FactRow
-          label={
-            <span className="inline-flex items-center gap-1.5">
-              Qualifications
-              <InfoDot label="Qualifications">
-                Counts qualification records, not members: one per member per team position, so a
-                member holding three quals adds three. Operational team positions only. GES and SET
-                are foundational and excluded.
-              </InfoDot>
-            </span>
-          }
-        >
-          {`${q.byStatus.active} active · ${q.byStatus.training} in training`}
-          {q.byStatus.expired > 0 ? (
-            <VerdictMark kind="action" label={`${q.byStatus.expired} expired`} />
-          ) : (
-            '0 expired'
-          )}
-        </FactRow>
         <FactRow label="Expiring within 90 days">
           {expiring.length > 0 ? (
             <VerdictMark
@@ -278,7 +305,12 @@ export function EsReadinessSection({
               {`${es.pipeline.activeTraining.length} ${plural(es.pipeline.activeTraining.length, 'member')} actively training`}
               {pipelineRanked.length > 0 && (
                 <span className="text-ink2">
-                  ({pipelineRanked.map(([pos, n]) => `${pos} ${n}`).join(', ')})
+                  (
+                  {pipelineRanked
+                    .slice(0, 4)
+                    .map(([pos, n]) => `${pos} ${n}`)
+                    .join(', ')}
+                  {pipelineRanked.length > 4 ? `, +${pipelineRanked.length - 4} more` : ''})
                 </span>
               )}
             </>
