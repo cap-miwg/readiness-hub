@@ -8,18 +8,28 @@ const {
   FINDINGS_CAP,
   cadetFindingCountsOf,
   meetingLineOf,
+  partitionFindings,
   qualBreakdownOf,
   qualFindingCountsOf,
   rankFindings,
+  rankFindingsFull,
   scopeSearchOf,
   strengthDeltaOf,
   strengthSeriesOf,
 } = await import('../src/api/findings.js')
+const { generateFindingAcksReport } = await import('../src/reports/generators.js')
+const { emptyReportData } = await import('../src/reports/types.js')
 const { announcementActiveOn, announcementCreateSchema, announcementUpdateSchema } = await import(
   '../src/api/announcements.js'
 )
 
-import type { FindingSources, CadetFactRow, QualStatusRow } from '../src/api/findings.js'
+import type {
+  FindingSources,
+  FindingAckMeta,
+  CadetFactRow,
+  QualStatusRow,
+} from '../src/api/findings.js'
+import type { Finding } from '../src/shared/contracts.js'
 import type { CadetStateFacts, Jsonified } from '../src/domain/computedTypes.js'
 import type { MonthlyEntry, UnitOrgStatsMetrics } from '../src/domain/orgStats.js'
 
@@ -503,5 +513,191 @@ describe('announcement validation (fixed schema, plain text body)', () => {
     const updated = announcementUpdateSchema.safeParse({ ...valid, archived: true })
     expect(updated.success).toBe(true)
     if (updated.success) expect(updated.data.archived).toBe(true)
+  })
+})
+
+describe('partitionFindings: clear/annotate over the ranked list', () => {
+  // Six candidates ranked action>watch>plan (same fixture as the cap test).
+  function rankedSix(): Finding[] {
+    return rankFindingsFull(
+      sources({
+        expiredQuals: [
+          { name: 'GTM2', count: 2 },
+          { name: 'UDF', count: 1 },
+        ],
+        spofPositions: ['Ground Team Leader'],
+        membershipsExpiring30: 4,
+        cadetsReady: 6,
+        tigWithin14: 2,
+        seniorsAwaitingApproval: 1,
+      }),
+      104,
+      true,
+    )
+  }
+
+  function ack(findingId: string, over: Partial<FindingAckMeta> = {}): FindingAckMeta {
+    const live = rankedSix().find(f => f.id === findingId)
+    return {
+      findingId,
+      category: over.category ?? live?.category ?? 'action',
+      findingText: over.findingText ?? live?.text ?? findingId,
+      actorName: over.actorName ?? 'Jane Doe',
+      reason: over.reason ?? 'Handled offline.',
+      createdAt: over.createdAt ?? '2026-08-30T12:00:00.000Z',
+    }
+  }
+
+  it('with no clears, findings is the top five and clearedFindings is empty', () => {
+    const { findings, clearedFindings } = partitionFindings(rankedSix(), [])
+    expect(findings.map(f => f.id)).toEqual([
+      'es-quals-expired',
+      'spof-ground-team-leader',
+      'memberships-expiring',
+      'cadets-ready',
+      'tig-within-14',
+    ])
+    expect(findings).toHaveLength(FINDINGS_CAP)
+    expect(clearedFindings).toEqual([])
+  })
+
+  it('removes an acked finding from findings and returns it in clearedFindings with ack metadata', () => {
+    const { findings, clearedFindings } = partitionFindings(rankedSix(), [
+      ack('spof-ground-team-leader'),
+    ])
+    expect(findings.map(f => f.id)).not.toContain('spof-ground-team-leader')
+    expect(clearedFindings.map(f => f.id)).toEqual(['spof-ground-team-leader'])
+    const cleared = clearedFindings[0]
+    expect(cleared?.ack).toEqual({
+      actorName: 'Jane Doe',
+      reason: 'Handled offline.',
+      createdAt: '2026-08-30T12:00:00.000Z',
+    })
+  })
+
+  it('clearing a top-five finding promotes the sixth into the un-cleared list', () => {
+    // Without clears the sixth (seniors-awaiting-approval) is off the bottom.
+    expect(partitionFindings(rankedSix(), []).findings.map(f => f.id)).not.toContain(
+      'seniors-awaiting-approval',
+    )
+    const { findings } = partitionFindings(rankedSix(), [ack('es-quals-expired')])
+    expect(findings.map(f => f.id)).toContain('seniors-awaiting-approval')
+    // Un-cleared count is right and re-ranked 1..N with no gaps.
+    expect(findings).toHaveLength(FINDINGS_CAP)
+    expect(findings.map(f => f.rank)).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('keeps a cleared finding in the log even after its live condition resolves', () => {
+    // The finding is no longer a candidate (healthy scope), but the ack remains.
+    const { findings, clearedFindings } = partitionFindings(
+      [],
+      [
+        ack('memberships-expired', {
+          category: 'action',
+          findingText: '1 membership has expired while the member is still on the active roster.',
+        }),
+      ],
+    )
+    expect(findings).toEqual([])
+    expect(clearedFindings).toHaveLength(1)
+    expect(clearedFindings[0]?.text).toBe(
+      '1 membership has expired while the member is still on the active roster.',
+    )
+    // No live deep link survives resolution; the log row still reads.
+    expect(clearedFindings[0]?.href).toBe('')
+  })
+})
+
+describe('generateFindingAcksReport: the Cleared Findings Log', () => {
+  const orgs = new Map([
+    [
+      205,
+      {
+        orgid: 205,
+        region: 'GLR',
+        wing: 'MI',
+        unit: '205',
+        nextLevel: null,
+        name: 'Alpha',
+        type: 'SQUADRON',
+        scope: '',
+      },
+    ],
+  ])
+
+  it('renders one row per cleared finding with unit, actor, reason, when, and scope', () => {
+    const data = emptyReportData({
+      orgid: 205,
+      orgs,
+      findingAcks: [
+        {
+          orgid: 205,
+          descendants: false,
+          findingId: 'spof-ground-team-leader',
+          category: 'action',
+          findingText: 'Ground Team Leader rests on one qualified member.',
+          reason: 'Second member qualifies next drill.',
+          actorName: 'Jane Doe',
+          actorCapid: 507610,
+          createdAt: new Date('2026-08-30T12:00:00.000Z'),
+          cleared: true,
+        },
+      ],
+    })
+    const result = generateFindingAcksReport(data)
+    expect(result.columns.map(c => c.key)).toEqual([
+      'unit',
+      'category',
+      'finding',
+      'clearedBy',
+      'reason',
+      'when',
+      'scope',
+    ])
+    expect(result.rows).toHaveLength(1)
+    const row = result.rows[0]
+    expect(row?.['unit']).toBe('GLR-MI-205')
+    expect(row?.['category']).toBe('Action')
+    expect(row?.['finding']).toBe('Ground Team Leader rests on one qualified member.')
+    expect(row?.['clearedBy']).toBe('Jane Doe')
+    expect(row?.['reason']).toBe('Second member qualifies next drill.')
+    expect(row?.['when']).toBe('2026-08-30')
+    expect(row?.['scope']).toBe('Self')
+  })
+
+  it('labels a subtree clear as sub-units and sorts newest first', () => {
+    const data = emptyReportData({
+      orgid: 205,
+      orgs,
+      findingAcks: [
+        {
+          orgid: 205,
+          descendants: true,
+          findingId: 'a',
+          category: 'watch',
+          findingText: 'older',
+          reason: 'r1',
+          actorName: 'A',
+          actorCapid: null,
+          createdAt: new Date('2026-08-01T00:00:00.000Z'),
+          cleared: true,
+        },
+        {
+          orgid: 205,
+          descendants: false,
+          findingId: 'b',
+          category: 'plan',
+          findingText: 'newer',
+          reason: 'r2',
+          actorName: 'B',
+          actorCapid: null,
+          createdAt: new Date('2026-08-29T00:00:00.000Z'),
+          cleared: true,
+        },
+      ],
+    })
+    const result = generateFindingAcksReport(data)
+    expect(result.rows.map(r => r['finding'])).toEqual(['newer', 'older'])
+    expect(result.rows.map(r => r['scope'])).toEqual(['Self', 'Sub-units'])
   })
 })

@@ -1,7 +1,15 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import type {
   AdoptionResponse,
   CadetsResponse,
+  FindingAckRequest,
+  FindingAckResponse,
   FindingsResponse,
   OverviewResponse,
   SeniorsResponse,
@@ -85,6 +93,67 @@ export function useFindings(
     },
     enabled: orgid !== null,
     staleTime: 60_000,
+  })
+}
+
+export function findingAckPath(orgid: number, findingId: string): string {
+  return `/api/orgs/${orgid}/findings/${encodeURIComponent(findingId)}/ack`
+}
+
+export function findingUnackPath(orgid: number, findingId: string): string {
+  return `/api/orgs/${orgid}/findings/${encodeURIComponent(findingId)}/unack`
+}
+
+/**
+ * Clear or annotate a finding, then refresh the queue for this exact scope so
+ * the cleared row leaves the list and a lower-ranked finding can surface. Any
+ * signed-in member may clear; accountability is the recorded name plus reason.
+ */
+export function useAckFinding(
+  orgid: number | null,
+  descendants: boolean,
+): UseMutationResult<
+  FindingAckResponse,
+  ApiError,
+  { findingId: string; category: FindingAckRequest['category']; text: string; reason: string }
+> {
+  const qc = useQueryClient()
+  return useMutation<
+    FindingAckResponse,
+    ApiError,
+    { findingId: string; category: FindingAckRequest['category']; text: string; reason: string }
+  >({
+    mutationFn: ({ findingId, category, text, reason }) => {
+      if (orgid === null) throw new ApiError(0, 'no org selected')
+      const body: FindingAckRequest = { descendants, category, text, reason }
+      return apiFetch<FindingAckResponse>(findingAckPath(orgid, findingId), {
+        method: 'POST',
+        body,
+      })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['findings', orgid, descendants] })
+    },
+  })
+}
+
+/** Restore a cleared finding (undo a clear) and refresh the same scope. */
+export function useUnackFinding(
+  orgid: number | null,
+  descendants: boolean,
+): UseMutationResult<FindingAckResponse, ApiError, { findingId: string }> {
+  const qc = useQueryClient()
+  return useMutation<FindingAckResponse, ApiError, { findingId: string }>({
+    mutationFn: ({ findingId }) => {
+      if (orgid === null) throw new ApiError(0, 'no org selected')
+      return apiFetch<FindingAckResponse>(findingUnackPath(orgid, findingId), {
+        method: 'POST',
+        body: { descendants },
+      })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['findings', orgid, descendants] })
+    },
   })
 }
 

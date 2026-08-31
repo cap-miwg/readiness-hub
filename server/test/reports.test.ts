@@ -36,14 +36,15 @@ const EXPECTED_IDS = [
   'participation-summary',
   'quiet-members',
   'cac-representatives',
+  'finding-acks',
 ]
 
 describe('report catalog', () => {
-  it('carries all 20 v1 reports plus the 2 v2 participation reports with unique ids', () => {
+  it('carries all 20 v1 reports plus the v2 participation and cleared-findings reports with unique ids', () => {
     const metas = listReportMeta()
-    expect(metas).toHaveLength(22)
+    expect(metas).toHaveLength(23)
     const ids = metas.map(m => m.id)
-    expect(new Set(ids).size).toBe(22)
+    expect(new Set(ids).size).toBe(23)
     expect(ids.slice().sort()).toEqual(EXPECTED_IDS.slice().sort())
     for (const id of EXPECTED_IDS) expect(REPORTS_BY_ID.has(id)).toBe(true)
   })

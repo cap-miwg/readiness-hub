@@ -2338,3 +2338,52 @@ export function generateQuietMembersReport(data: ReportData): ReportResult {
     quietTotal: data.participation.units.reduce((sum, u) => sum + u.quietCount, 0),
   })
 }
+
+// --- 23. Cleared Findings Log (V2 dashboard, finding_acks) ---
+
+/** Verdict category as a display word; unknown values pass through capitalized. */
+function findingCategoryLabel(category: string): string {
+  const c = category.trim().toLowerCase()
+  if (c === 'action') return 'Action'
+  if (c === 'watch') return 'Watch'
+  if (c === 'plan') return 'Plan'
+  return c === '' ? '' : c.charAt(0).toUpperCase() + c.slice(1)
+}
+
+/**
+ * Who cleared or annotated a Needs Attention finding, when, and why, across the
+ * unit hierarchy. Rows come from the finding_acks slice (active clears only);
+ * the finding text is the snapshot taken at clear time, so the log still reads
+ * after the live condition has resolved. Scope reflects whether the finding was
+ * cleared from a self view or a subtree (aggregate) view. Reason is staff free
+ * text carried through as plain text.
+ */
+export function generateFindingAcksReport(data: ReportData): ReportResult {
+  const columns = [
+    col('unit', 'Unit'),
+    col('category', 'Category'),
+    col('finding', 'Finding'),
+    col('clearedBy', 'Cleared by'),
+    col('reason', 'Reason'),
+    col('when', 'When'),
+    col('scope', 'Scope'),
+  ]
+  const rows: Row[] = [...data.findingAcks]
+    .sort((a, b) => {
+      const ta = a.createdAt?.getTime() ?? 0
+      const tb = b.createdAt?.getTime() ?? 0
+      if (ta !== tb) return tb - ta
+      return unitDisplayName(data.orgs, a.orgid).localeCompare(unitDisplayName(data.orgs, b.orgid))
+    })
+    .map(a => ({
+      orgid: a.orgid,
+      unit: unitDisplayName(data.orgs, a.orgid),
+      category: findingCategoryLabel(a.category),
+      finding: a.findingText,
+      clearedBy: a.actorName,
+      reason: a.reason,
+      when: isoDate(a.createdAt),
+      scope: a.descendants ? 'Sub-units' : 'Self',
+    }))
+  return finish(data, columns, rows, data.findingAcks.length, { clearedTotal: rows.length })
+}

@@ -16,21 +16,25 @@
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { z } from 'zod'
 import { pool } from '../db/pool.js'
 import { requireAuth } from '../auth/guard.js'
 import { deriveCadetState, daysUntil } from '../domain/timeSensitive.js'
 import type { CadetStateFacts, Jsonified } from '../domain/computedTypes.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 import type {
+  ClearedFinding,
   Finding,
+  FindingAckResponse,
   FindingCategory,
   FindingsResponse,
   Role,
   StrengthPoint,
 } from '../shared/contracts.js'
 import { resolveOrgScope } from './orgs.js'
+import { resolveHomeOrgid } from './meta.js'
 import { loadComputedOrg } from './scope.js'
-import { isoDate } from './util.js'
+import { capidFromEmail, isoDate, isoTimestamp } from './util.js'
 
 // --- Pure: finding sources and ranking ---
 
@@ -124,12 +128,16 @@ const CATEGORY_ORDER: Readonly<Record<FindingCategory, number>> = {
 }
 
 /**
- * Rank the pre-aggregated sources into the capped queue. Pure; the route
- * feeds it from loadFindingSources. role is accepted for interface stability
- * but does not change the output: findings are counts-only for every role
- * (D9), so there is nothing to gate yet.
+ * Rank the pre-aggregated sources into the FULL ranked candidate list (ranks
+ * assigned 1-based over every candidate, uncapped). Pure; the route feeds it
+ * from loadFindingSources. role is accepted for interface stability but does
+ * not change the output: findings are counts-only for every role (D9), so
+ * there is nothing to gate yet.
+ *
+ * The full list is what the ack layer partitions over, so clearing a finding
+ * that ranks in the top five can promote the sixth into view.
  */
-export function rankFindings(
+export function rankFindingsFull(
   sources: FindingSources,
   orgid: number,
   descendants: boolean,
@@ -265,10 +273,86 @@ export function rankFindings(
     return a.id.localeCompare(b.id)
   })
 
-  return candidates.slice(0, FINDINGS_CAP).map(({ magnitude: _magnitude, ...rest }, i) => ({
+  return candidates.map(({ magnitude: _magnitude, ...rest }, i) => ({
     ...rest,
     rank: i + 1,
   }))
+}
+
+/**
+ * The capped Needs Attention queue: the top FINDINGS_CAP of the full ranked
+ * list. Unchanged contract for callers that do not care about clears.
+ */
+export function rankFindings(
+  sources: FindingSources,
+  orgid: number,
+  descendants: boolean,
+  role?: Role,
+): Finding[] {
+  return rankFindingsFull(sources, orgid, descendants, role).slice(0, FINDINGS_CAP)
+}
+
+// --- Pure: clear/annotate (ack) partition over the ranked list ---
+
+/** One active clear, as the engine needs it to partition the ranked list. */
+export interface FindingAckMeta {
+  findingId: string
+  category: FindingCategory
+  /** Snapshot of the finding sentence at clear time (log survives resolution). */
+  findingText: string
+  actorName: string
+  reason: string
+  /** ISO timestamp. */
+  createdAt: string
+}
+
+export interface PartitionedFindings {
+  findings: Finding[]
+  clearedFindings: ClearedFinding[]
+}
+
+/**
+ * Split the full ranked candidate list against the active clears for this
+ * scope. Cleared candidates drop out of `findings` (so a lower-ranked finding
+ * can surface), the surviving list is re-ranked 1..cap, and the cleared ones
+ * come back in `clearedFindings` with their ack metadata. A clear whose live
+ * condition has since resolved (its finding_id is no longer a candidate) still
+ * appears in the log, reconstructed from the stored snapshot.
+ */
+export function partitionFindings(
+  ranked: readonly Finding[],
+  acks: readonly FindingAckMeta[],
+  cap: number = FINDINGS_CAP,
+): PartitionedFindings {
+  const ackById = new Map(acks.map(a => [a.findingId, a]))
+  const liveIds = new Set<string>()
+  const uncleared: Finding[] = []
+  const clearedLive: ClearedFinding[] = []
+  for (const f of ranked) {
+    liveIds.add(f.id)
+    const ack = ackById.get(f.id)
+    if (ack === undefined) {
+      uncleared.push(f)
+    } else {
+      clearedLive.push({
+        ...f,
+        ack: { actorName: ack.actorName, reason: ack.reason, createdAt: ack.createdAt },
+      })
+    }
+  }
+  const findings = uncleared.slice(0, cap).map((f, i) => ({ ...f, rank: i + 1 }))
+  const resolved: ClearedFinding[] = acks
+    .filter(a => !liveIds.has(a.findingId))
+    .map(a => ({
+      id: a.findingId,
+      category: a.category,
+      text: a.findingText,
+      href: '',
+      actionLabel: '',
+      rank: 0,
+      ack: { actorName: a.actorName, reason: a.reason, createdAt: a.createdAt },
+    }))
+  return { findings, clearedFindings: [...clearedLive, ...resolved] }
 }
 
 // --- Pure: qualification counting on a deduped basis ---
@@ -563,10 +647,42 @@ export async function loadFindingSources(
   }
 }
 
+interface DbFindingAckRow {
+  finding_id: string
+  category: string
+  finding_text: string
+  actor_name: string
+  reason: string
+  created_at: Date
+}
+
+/** Active clears for this exact scope key (orgid, descendants). */
+export async function loadFindingAcks(
+  orgid: number,
+  descendants: boolean,
+): Promise<FindingAckMeta[]> {
+  const res = await pool.query<DbFindingAckRow>(
+    `SELECT finding_id, category, finding_text, actor_name, reason, created_at
+       FROM finding_acks
+      WHERE orgid = $1 AND descendants = $2 AND cleared`,
+    [orgid, descendants],
+  )
+  return res.rows.map(r => ({
+    findingId: r.finding_id,
+    category: (r.category as FindingCategory) ?? 'action',
+    findingText: r.finding_text,
+    actorName: r.actor_name,
+    reason: r.reason,
+    createdAt: isoTimestamp(r.created_at) ?? new Date(0).toISOString(),
+  }))
+}
+
 /**
  * Full engine: aggregate the sources for the scope (SPOF positions come from
- * the computed_org es jsonb for the same self/subtree granularity the
- * overview serves) and rank them. role is passed through to rankFindings.
+ * the computed_org es jsonb for the same self/subtree granularity the overview
+ * serves), rank them, then partition the active clears out of the queue so the
+ * un-cleared count stays correct server-side. role is passed through to the
+ * ranker.
  */
 export async function computeFindings(
   ctx: {
@@ -576,19 +692,21 @@ export async function computeFindings(
   },
   role: Role,
   asOf: Date,
-): Promise<Finding[]> {
-  const [partial, computed] = await Promise.all([
+): Promise<PartitionedFindings> {
+  const [partial, computed, acks] = await Promise.all([
     loadFindingSources(ctx.scopeOrgids, asOf),
     loadComputedOrg(ctx.orgid, ctx.descendants ? 'subtree' : 'self'),
+    loadFindingAcks(ctx.orgid, ctx.descendants),
   ])
   const spofPositions =
     computed?.es.risks.singlePointsOfFailure.map(s => s.positionName) ?? []
-  return rankFindings(
+  const ranked = rankFindingsFull(
     { ...partial, spofPositions },
     ctx.orgid,
     ctx.descendants,
     role,
   )
+  return partitionFindings(ranked, acks)
 }
 
 // --- Route ---
@@ -596,7 +714,7 @@ export async function computeFindings(
 async function handleFindings(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const ctx = await resolveOrgScope(req, reply)
   if (ctx === null) return
-  const findings = await computeFindings(
+  const { findings, clearedFindings } = await computeFindings(
     { orgid: ctx.orgid, descendants: ctx.descendants, scopeOrgids: ctx.scopeOrgids },
     req.rhSession?.role ?? 'viewer',
     new Date(),
@@ -605,10 +723,129 @@ async function handleFindings(req: FastifyRequest, reply: FastifyReply): Promise
     orgid: ctx.orgid,
     descendants: ctx.descendants,
     findings,
+    clearedFindings,
   }
+  reply.send(body)
+}
+
+// --- Clear / annotate (ack) routes ---
+
+/**
+ * Any signed-in member may clear a finding: it is a dashboard convenience,
+ * never a source of record, and accountability is the recorded actor plus
+ * reason. `text`/`category` snapshot the finding for the rollup log. Reason is
+ * staff free text, trimmed and length-capped; stored and shown as plain text.
+ */
+const findingAckSchema = z.object({
+  descendants: z.boolean(),
+  category: z.enum(['action', 'watch', 'plan']),
+  text: z.string().trim().min(1).max(500),
+  reason: z.string().trim().min(1).max(500),
+})
+
+const findingUnackSchema = z.object({
+  descendants: z.boolean(),
+})
+
+/** Slug ids are URL-safe; guard length and shape defensively all the same. */
+function findingIdParam(req: FastifyRequest): string | null {
+  const value = (req.params as Record<string, unknown>)['findingId']
+  if (typeof value !== 'string') return null
+  const id = value.trim()
+  if (id === '' || id.length > 128) return null
+  return id
+}
+
+async function handleAckFinding(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const session = req.rhSession
+  if (session === undefined) {
+    reply.code(401).send({ error: 'unauthorized' })
+    return
+  }
+  const findingId = findingIdParam(req)
+  if (findingId === null) {
+    reply.code(400).send({ error: 'invalid finding id' })
+    return
+  }
+  const ctx = await resolveOrgScope(req, reply)
+  if (ctx === null) return
+  const parsed = findingAckSchema.safeParse(req.body)
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+    reply.code(400).send({ error: `invalid ack: ${issues}` })
+    return
+  }
+  const { descendants, category, text, reason } = parsed.data
+  const capid = capidFromEmail(session.email)
+  const homeOrgid = await resolveHomeOrgid(session.email)
+
+  // One active clear per (orgid, descendants, finding_id): clear = upsert onto
+  // the partial-unique index; a re-clear overwrites reason/actor and refreshes
+  // updated_at and cleared=true.
+  await pool.query(
+    `INSERT INTO finding_acks
+       (orgid, descendants, finding_id, category, finding_text, reason,
+        actor_email, actor_name, actor_capid, actor_home_orgid, cleared)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true)
+     ON CONFLICT (orgid, descendants, finding_id) WHERE cleared
+     DO UPDATE SET category = EXCLUDED.category,
+                   finding_text = EXCLUDED.finding_text,
+                   reason = EXCLUDED.reason,
+                   actor_email = EXCLUDED.actor_email,
+                   actor_name = EXCLUDED.actor_name,
+                   actor_capid = EXCLUDED.actor_capid,
+                   actor_home_orgid = EXCLUDED.actor_home_orgid,
+                   updated_at = now()`,
+    [
+      ctx.orgid,
+      descendants,
+      findingId,
+      category,
+      text,
+      reason,
+      session.email,
+      session.name,
+      capid,
+      homeOrgid,
+    ],
+  )
+  const body: FindingAckResponse = { ok: true }
+  reply.send(body)
+}
+
+async function handleUnackFinding(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const session = req.rhSession
+  if (session === undefined) {
+    reply.code(401).send({ error: 'unauthorized' })
+    return
+  }
+  const findingId = findingIdParam(req)
+  if (findingId === null) {
+    reply.code(400).send({ error: 'invalid finding id' })
+    return
+  }
+  const ctx = await resolveOrgScope(req, reply)
+  if (ctx === null) return
+  const parsed = findingUnackSchema.safeParse(req.body)
+  if (!parsed.success) {
+    reply.code(400).send({ error: 'invalid unack: descendants (boolean) required' })
+    return
+  }
+  await pool.query(
+    `UPDATE finding_acks SET cleared = false, updated_at = now()
+      WHERE orgid = $1 AND descendants = $2 AND finding_id = $3 AND cleared`,
+    [ctx.orgid, parsed.data.descendants, findingId],
+  )
+  const body: FindingAckResponse = { ok: true }
   reply.send(body)
 }
 
 export function registerFindingsRoutes(app: FastifyInstance): void {
   app.get('/api/orgs/:orgid/findings', { preHandler: requireAuth }, handleFindings)
+  app.post('/api/orgs/:orgid/findings/:findingId/ack', { preHandler: requireAuth }, handleAckFinding)
+  app.post(
+    '/api/orgs/:orgid/findings/:findingId/unack',
+    { preHandler: requireAuth },
+    handleUnackFinding,
+  )
 }

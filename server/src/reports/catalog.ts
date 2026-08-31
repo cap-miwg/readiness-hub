@@ -15,6 +15,7 @@ import {
   generateCadetNoPromotionReport,
   generateCadetProtectionReport,
   generateDiscrepanciesReport,
+  generateFindingAcksReport,
   generateEncampmentReport,
   generateMembershipLapseReport,
   generateMostNeededTraining,
@@ -327,6 +328,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     },
     needs: ['cac'],
     generate: generateCACRepresentativesReport,
+  },
+  {
+    meta: {
+      id: 'finding-acks',
+      title: 'Cleared Findings Log',
+      description:
+        'Who cleared or annotated a Needs Attention finding, when, and why, across the unit hierarchy',
+      icon: 'CheckCircle',
+      accent: 'purple',
+      tags: ['leadership', 'readiness', 'compliance'],
+    },
+    needs: ['findingAcks'],
+    generate: generateFindingAcksReport,
   },
 ]
 

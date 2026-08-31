@@ -557,6 +557,43 @@ export async function loadReportData(
     }))
   }
 
+  if (need.has('findingAcks')) {
+    // Rollup over the whole scope: a group/wing run with descendants=true
+    // scans every orgid in the subtree, so all cleared findings under it show.
+    // organizations labels come from data.orgs (already loaded above).
+    const res = await pool.query<{
+      orgid: number
+      descendants: boolean
+      finding_id: string
+      category: string | null
+      finding_text: string | null
+      reason: string | null
+      actor_name: string | null
+      actor_capid: number | null
+      created_at: Date | null
+      cleared: boolean
+    }>(
+      `SELECT orgid, descendants, finding_id, category, finding_text, reason,
+              actor_name, actor_capid, created_at, cleared
+         FROM finding_acks
+        WHERE orgid = ANY($1::int[]) AND cleared
+        ORDER BY created_at DESC`,
+      scopeParam,
+    )
+    data.findingAcks = res.rows.map(r => ({
+      orgid: r.orgid,
+      descendants: r.descendants,
+      findingId: r.finding_id,
+      category: r.category ?? '',
+      findingText: r.finding_text ?? '',
+      reason: r.reason ?? '',
+      actorName: r.actor_name ?? '',
+      actorCapid: r.actor_capid,
+      createdAt: r.created_at,
+      cleared: r.cleared,
+    }))
+  }
+
   if (need.has('cac')) {
     const cacParam = [scope.cacScopeOrgids]
     const [dutyRes, committeeRes] = await Promise.all([

@@ -321,31 +321,41 @@ export interface FindingRowProps {
   children: ReactNode
   /** Right-aligned action link; the caller supplies its own Link or anchor. */
   action?: ReactNode
+  /**
+   * Full-width block below the row (a row-expander): the caller uses it for an
+   * inline reason editor. It wraps onto its own line under the sentence.
+   */
+  footer?: ReactNode
 }
 
-export function FindingRow({ category, index, children, action }: FindingRowProps) {
+export function FindingRow({ category, index, children, action, footer }: FindingRowProps) {
   const chip = findingChip[category]
   return (
-    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-hairline py-3.5 sm:flex-nowrap">
-      {index !== undefined && (
-        <span className="tnum w-5 shrink-0 text-right text-xs text-muted" aria-hidden>
-          {index}
-        </span>
-      )}
-      <span
-        className={clsx(
-          'inline-flex w-[5.25rem] shrink-0 items-baseline gap-1.5 font-display text-[13px] font-semibold uppercase tracking-[0.06em]',
-          chip.className,
+    <li className="border-b border-hairline py-3.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-nowrap">
+        {index !== undefined && (
+          <span className="tnum w-5 shrink-0 text-right text-xs text-muted" aria-hidden>
+            {index}
+          </span>
         )}
-      >
-        <VerdictGlyph kind={category} />
-        <span className="sr-only">{VERDICT_SR[category]} </span>
-        {chip.word}
-      </span>
-      <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
-      {action !== undefined && (
-        <span className="shrink-0 whitespace-nowrap text-sm sm:ml-auto">{action}</span>
-      )}
+        <span
+          className={clsx(
+            'inline-flex w-[5.25rem] shrink-0 items-baseline gap-1.5 font-display text-[13px] font-semibold uppercase tracking-[0.06em]',
+            chip.className,
+          )}
+        >
+          <VerdictGlyph kind={category} />
+          <span className="sr-only">{VERDICT_SR[category]} </span>
+          {chip.word}
+        </span>
+        <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
+        {action !== undefined && (
+          <span className="shrink-0 whitespace-nowrap text-sm sm:ml-auto">{action}</span>
+        )}
+      </div>
+      {/* Full-width row-expander (the inline reason editor) below the sentence,
+          outside the nowrap flex row so it never squeezes the finding text. */}
+      {footer !== undefined && <div className="mt-3 sm:pl-[6.5rem]">{footer}</div>}
     </li>
   )
 }

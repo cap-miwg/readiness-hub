@@ -209,6 +209,26 @@ export interface PlConfigSlice {
   completedCapidsByTaskId: Map<number, Set<number>>
 }
 
+/**
+ * One cleared Needs Attention finding for the Cleared Findings Log rollup
+ * (server/migrations/008_finding_acks.sql). Dashboard-only; snapshots category
+ * and finding text so the log reads correctly after the live condition
+ * resolves. No member PII: findings are counts, and the actor is a member who
+ * chose to attribute the clear.
+ */
+export interface FindingAckSlice {
+  orgid: number
+  descendants: boolean
+  findingId: string
+  category: string
+  findingText: string
+  reason: string
+  actorName: string
+  actorCapid: number | null
+  createdAt: Date | null
+  cleared: boolean
+}
+
 /** What a report definition asks the loader to fetch. */
 export type ReportDataNeed =
   | 'memberLevelProgress'
@@ -230,6 +250,7 @@ export type ReportDataNeed =
   | 'aerospace'
   | 'cac'
   | 'participation'
+  | 'findingAcks'
 
 export interface ReportData {
   asOf: Date
@@ -260,6 +281,7 @@ export interface ReportData {
   orgStats: OrgStatsSlice
   plConfig: PlConfigSlice | null
   participation: ParticipationSlice
+  findingAcks: FindingAckSlice[]
 }
 
 /** Empty scaffold for tests and for defaulting unloaded slices. */
@@ -290,6 +312,7 @@ export function emptyReportData(over: Partial<ReportData> = {}): ReportData {
     orgStats: { scoped: null, perUnit: new Map() },
     plConfig: null,
     participation: { units: [], quietMembers: null },
+    findingAcks: [],
     ...over,
   }
 }

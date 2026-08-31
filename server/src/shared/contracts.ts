@@ -252,13 +252,54 @@ export interface Finding {
 }
 
 /**
- * GET /api/orgs/:orgid/findings?descendants=. Capped at 5; findings is []
- * for a healthy scope (the calm empty state renders client-side).
+ * A finding a member has cleared or annotated from the Needs Attention queue:
+ * the finding itself plus who cleared it, why, and when. Dashboard-only and
+ * attributed; never a source of record. `href`/`actionLabel` may be empty for
+ * a cleared row whose live condition has since resolved (reconstructed from
+ * the ack snapshot), and `rank` carries no meaning for a cleared row.
+ */
+export interface ClearedFinding extends Finding {
+  ack: {
+    /** Display name of the member who cleared or annotated the finding. */
+    actorName: string
+    /** Staff-entered free-text reason. Plain text; never rendered as HTML. */
+    reason: string
+    /** ISO timestamp the clear was recorded. */
+    createdAt: string
+  }
+}
+
+/**
+ * GET /api/orgs/:orgid/findings?descendants=. `findings` is the un-cleared,
+ * severity-ranked queue capped at 5 ([] for a healthy scope; the calm empty
+ * state renders client-side). `clearedFindings` are the ones a member has
+ * cleared or annotated for this exact scope, surfaced below the list.
  */
 export interface FindingsResponse {
   orgid: number
   descendants: boolean
   findings: Finding[]
+  clearedFindings: ClearedFinding[]
+}
+
+/**
+ * POST /api/orgs/:orgid/findings/:findingId/ack body. Any signed-in member may
+ * clear a finding; the reason is staff free text (stored/shown as plain text).
+ */
+export interface FindingAckRequest {
+  descendants: boolean
+  category: FindingCategory
+  text: string
+  reason: string
+}
+
+/** POST /api/orgs/:orgid/findings/:findingId/unack body (restore a clear). */
+export interface FindingUnackRequest {
+  descendants: boolean
+}
+
+export interface FindingAckResponse {
+  ok: true
 }
 
 // --- My Progress (D11, Home platform page) ---

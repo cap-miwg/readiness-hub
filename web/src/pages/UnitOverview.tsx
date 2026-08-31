@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Building2, ChevronRight } from 'lucide-react'
 import type {
   CadetsResponse,
+  ClearedFinding,
   FindingsResponse,
   OverviewResponse,
   SeniorsResponse,
@@ -47,6 +48,7 @@ import {
   overviewPath,
   participationPath,
   seniorsPath,
+  useAckFinding,
   useAdoption,
   useCadetsOverview,
   useEffectiveScope,
@@ -55,6 +57,7 @@ import {
   useOverview,
   useParticipation,
   useSeniorsOverview,
+  useUnackFinding,
 } from '../features/overview/useOverviewData'
 
 /*
@@ -170,6 +173,78 @@ function Masthead({
 
 // --- Needs Attention queue ---
 
+const CLEAR_REASON_MAX = 500
+
+const GHOST_CONTROL =
+  'rounded-md border border-hairline bg-paper px-2.5 py-1 text-sm font-medium text-ink transition-colors hover:border-muted disabled:opacity-50'
+
+/** "5 Sep 2026" from an ISO timestamp; NaN falls back to the raw string. */
+function clearedWhen(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/**
+ * The muted, expandable log of findings this scope has cleared or annotated,
+ * each with who cleared it and why, and a Restore control. Reason text is
+ * staff free text, rendered as a plain text node (never HTML).
+ */
+function ClearedFindings({
+  cleared,
+  orgid,
+  descendants,
+}: {
+  cleared: ClearedFinding[]
+  orgid: number
+  descendants: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const unack = useUnackFinding(orgid, descendants)
+  if (cleared.length === 0) return null
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        data-testid="findings-cleared-reveal"
+        onClick={() => setOpen(o => !o)}
+        className="text-sm text-symbol hover:underline"
+      >
+        {cleared.length} cleared, {open ? 'hide' : 'show'}
+      </button>
+      {open && (
+        <ul className="mt-2 list-none space-y-2 border-t border-hairline pt-2" data-testid="findings-cleared-list">
+          {cleared.map(f => (
+            <li key={f.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="min-w-0 flex-1 text-sm text-ink2 line-through decoration-muted">
+                {f.text}
+              </span>
+              <span className="text-xs text-muted">
+                Cleared by {f.ack.actorName}
+                {f.ack.reason !== '' ? `: ${f.ack.reason}` : ''} ({clearedWhen(f.ack.createdAt)})
+              </span>
+              <button
+                type="button"
+                data-testid={`finding-restore-${f.id}`}
+                onClick={() => unack.mutate({ findingId: f.id })}
+                disabled={unack.isPending}
+                className={GHOST_CONTROL}
+              >
+                Restore
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unack.isError && (
+        <p className="mt-1 text-xs text-scarlet" data-testid="finding-restore-error">
+          {unack.error.message}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function NeedsAttention({
   findingsQ,
   orgid,
@@ -179,6 +254,33 @@ function NeedsAttention({
   orgid: number
   descendants: boolean
 }) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
+  const ack = useAckFinding(orgid, descendants)
+
+  const startClear = (id: string) => {
+    setOpenId(id)
+    setReason('')
+    ack.reset()
+  }
+  const cancel = () => {
+    setOpenId(null)
+    setReason('')
+  }
+  const submit = (f: FindingsResponse['findings'][number]) => {
+    const trimmed = reason.trim()
+    if (trimmed === '') return
+    ack.mutate(
+      { findingId: f.id, category: f.category, text: f.text, reason: trimmed },
+      {
+        onSuccess: () => {
+          setOpenId(null)
+          setReason('')
+        },
+      },
+    )
+  }
+
   return (
     <section className="scroll-mt-24" id="queue" aria-labelledby="lbl-queue" data-testid="findings-queue">
       <div className="flex items-baseline gap-3 pb-1">
@@ -199,26 +301,84 @@ function NeedsAttention({
         </div>
       )}
       {findingsQ.data !== undefined && (
-        <FindingsList empty="Nothing needs your attention. The unit is healthy.">
-          {findingsQ.data.findings.map(f => (
-            <FindingRow
-              key={f.id}
-              category={f.category}
-              index={f.rank}
-              action={
-                <Link
-                  to={f.href}
-                  className="inline-flex items-center gap-1 rounded-md border border-symbol bg-symbol-20 px-2.5 py-1 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
-                >
-                  {f.actionLabel}
-                  <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                </Link>
-              }
-            >
-              {f.text}
-            </FindingRow>
-          ))}
-        </FindingsList>
+        <>
+          <FindingsList empty="Nothing needs your attention. The unit is healthy.">
+            {findingsQ.data.findings.map(f => (
+              <FindingRow
+                key={f.id}
+                category={f.category}
+                index={f.rank}
+                action={
+                  <span className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid={`finding-clear-${f.id}`}
+                      onClick={() => (openId === f.id ? cancel() : startClear(f.id))}
+                      className={GHOST_CONTROL}
+                    >
+                      {openId === f.id ? 'Cancel' : 'Clear'}
+                    </button>
+                    <Link
+                      to={f.href}
+                      className="inline-flex items-center gap-1 rounded-md border border-symbol bg-symbol-20 px-2.5 py-1 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
+                    >
+                      {f.actionLabel}
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                    </Link>
+                  </span>
+                }
+                footer={
+                  openId === f.id ? (
+                    <div className="rounded-md border border-hairline bg-paper p-3">
+                      <label
+                        htmlFor={`finding-clear-reason-${f.id}`}
+                        className="mb-1 block text-xs font-semibold text-ink2"
+                      >
+                        Reason (recorded with your name; shown in the Cleared Findings Log)
+                      </label>
+                      <textarea
+                        id={`finding-clear-reason-${f.id}`}
+                        data-testid="finding-clear-reason"
+                        value={reason}
+                        maxLength={CLEAR_REASON_MAX}
+                        onChange={e => setReason(e.target.value)}
+                        rows={2}
+                        placeholder="Why is this handled, or not a concern for this unit?"
+                        className="w-full rounded-md border border-hairline px-2 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
+                      />
+                      {ack.isError && (
+                        <p className="mt-1 text-xs text-scarlet" data-testid="finding-clear-error">
+                          {ack.error.message}
+                        </p>
+                      )}
+                      <div className="mt-2 flex items-center justify-end gap-2">
+                        <button type="button" onClick={cancel} className={GHOST_CONTROL}>
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="finding-clear-submit"
+                          onClick={() => submit(f)}
+                          disabled={reason.trim() === '' || ack.isPending}
+                          className="inline-flex items-center gap-2 rounded-md bg-symbol px-3 py-1.5 text-sm font-semibold text-paper transition-colors hover:opacity-90 disabled:opacity-50"
+                        >
+                          {ack.isPending ? 'Clearing...' : 'Clear finding'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : undefined
+                }
+              >
+                {f.text}
+              </FindingRow>
+            ))}
+          </FindingsList>
+          <ClearedFindings
+            cleared={findingsQ.data.clearedFindings}
+            orgid={orgid}
+            descendants={descendants}
+          />
+        </>
       )}
     </section>
   )
