@@ -22,7 +22,24 @@ import {
   type LevelsProgress,
 } from '../domain/senior.js'
 import { buildDataset } from '../domain/dataset.js'
-import { loadMemberEsDataset, loadMemberLevelDataset } from '../domain/loadDataset.js'
+import {
+  loadMemberCadetDataset,
+  loadMemberEsDataset,
+  loadMemberLevelDataset,
+} from '../domain/loadDataset.js'
+import {
+  achievementDisplayName,
+  getAchievementRequirements,
+  getApprovedAchievements,
+  getCurrentCadetRank,
+  getTimeInGrade,
+  publicAchievementNumber,
+  resolveApprovalDate,
+} from '../domain/cadet.js'
+import {
+  CADET_ACHIEVEMENT_TO_RANK,
+  CADET_MAX_ACHIEVEMENT_ID,
+} from '../domain/constants/cadetConstants.js'
 import {
   assessEsPrerequisites,
   getEsAchievementTasks,
@@ -35,6 +52,7 @@ import type {
   CadetRow,
   CadetsResponse,
   EsPrereqNodeDto,
+  MemberAchievementDetailResponse,
   MemberEsTreeResponse,
   MemberLevelDetailResponse,
   MemberProfileResponse,
@@ -617,10 +635,104 @@ async function handleMemberEsTree(req: FastifyRequest, reply: FastifyReply): Pro
   reply.send(body)
 }
 
+// --- Member cadet achievement detail (lazy per-achievement requirements) ---
+
+/**
+ * GET /api/members/:capid/achievement/:achievementId. The requirement checklist
+ * for one cadet achievement, recomputed on demand from this member's Cadet
+ * Programs rows (loadMemberCadetDataset), never persisted. Mirrors the level
+ * detail endpoint: computed_member persists only the NEXT achievement's
+ * requirements, so this serves any achievement for the phase-timeline
+ * drill-down. Time in grade is the member's current-grade TIG (as the profile
+ * shows), recomputed here exactly as processCadet derives it.
+ */
+async function handleMemberAchievementDetail(
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const session = req.rhSession
+  if (session === undefined) {
+    reply.code(401).send({ error: 'unauthorized' })
+    return
+  }
+  const params = req.params as Record<string, unknown>
+  const capid = parseIntParam(params['capid'])
+  if (capid === null) {
+    reply.code(400).send({ error: 'capid must be an integer' })
+    return
+  }
+  const achievementId = parseIntParam(params['achievementId'])
+  if (achievementId === null || achievementId < 1 || achievementId > CADET_MAX_ACHIEVEMENT_ID) {
+    reply.code(400).send({ error: `achievementId must be 1..${CADET_MAX_ACHIEVEMENT_ID}` })
+    return
+  }
+
+  const memberRes = await pool.query<{ is_cadet_scope: boolean }>(
+    'SELECT is_cadet_scope FROM computed_member WHERE capid = $1 LIMIT 1',
+    [capid],
+  )
+  const memberRow = memberRes.rows[0]
+  if (memberRow === undefined) {
+    reply.code(404).send({ error: `no member ${capid}` })
+    return
+  }
+  if (!memberRow.is_cadet_scope) {
+    reply.code(400).send({ error: `member ${capid} is not a cadet` })
+    return
+  }
+
+  const asOf = new Date()
+  const client = await pool.connect()
+  let input
+  try {
+    input = await loadMemberCadetDataset(client, capid)
+  } finally {
+    client.release()
+  }
+  const dataset = buildDataset(input)
+
+  // Recompute the member's current-grade TIG the same way processCadet does:
+  // from the current achievement's approval date, falling back to the rank date.
+  const approved = getApprovedAchievements(dataset, capid)
+  const currentAchievement = approved.length > 0 ? Math.max(...approved) : 0
+  let effectiveDate = getCurrentCadetRank(dataset, capid)?.rankDate ?? null
+  if (currentAchievement > 0) {
+    const aprDate = resolveApprovalDate(dataset, capid, currentAchievement)
+    if (aprDate) effectiveDate = aprDate
+  }
+  const timeInGrade = getTimeInGrade(effectiveDate, asOf)
+
+  const result = getAchievementRequirements(dataset, capid, achievementId, timeInGrade, asOf)
+
+  const body: MemberAchievementDetailResponse = {
+    capid,
+    achievementId,
+    publicNumber: publicAchievementNumber(achievementId),
+    name: achievementDisplayName(achievementId),
+    rank: CADET_ACHIEVEMENT_TO_RANK.get(achievementId) ?? null,
+    approved: approved.includes(achievementId),
+    completed: result.completed.length,
+    total: result.requirements.length,
+    completionPercent: result.completionPercent,
+    requirements: result.requirements.map(r => ({
+      key: r.key,
+      label: r.label,
+      completed: r.completed,
+      value: r.value,
+    })),
+  }
+  reply.send(body)
+}
+
 export function registerMemberRoutes(app: FastifyInstance): void {
   app.get('/api/orgs/:orgid/seniors', { preHandler: requireAuth }, handleSeniors)
   app.get('/api/orgs/:orgid/cadets', { preHandler: requireAuth }, handleCadets)
   app.get('/api/members/:capid', { preHandler: requireAuth }, handleMemberProfile)
   app.get('/api/members/:capid/level/:levelId', { preHandler: requireAuth }, handleMemberLevelDetail)
   app.get('/api/members/:capid/es/:achvId/tree', { preHandler: requireAuth }, handleMemberEsTree)
+  app.get(
+    '/api/members/:capid/achievement/:achievementId',
+    { preHandler: requireAuth },
+    handleMemberAchievementDetail,
+  )
 }

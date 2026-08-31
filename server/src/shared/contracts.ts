@@ -691,6 +691,42 @@ export interface MemberEsTreeResponse {
   reasons: string[]
 }
 
+// --- Member cadet achievement detail (lazy per-achievement requirements) ---
+
+/** One requirement of a cadet achievement, with the member's completion state. */
+export interface CadetRequirementItem {
+  key: string
+  label: string
+  completed: boolean
+  /** Human-readable value or evidence, e.g. "85% on 2025-03-01"; null when none. */
+  value: string | null
+}
+
+/**
+ * GET /api/members/:capid/achievement/:achievementId. The requirement checklist
+ * for one cadet achievement, recomputed on demand from the member's Cadet
+ * Programs rows (loadMemberCadetDataset), never persisted. Mirrors the level
+ * detail endpoint: the profile's next-achievement summary already covers the
+ * next one; this serves ANY achievement for the phase-timeline drill-down.
+ * Time-in-grade reflects the member's current grade (as on the profile).
+ */
+export interface MemberAchievementDetailResponse {
+  capid: number
+  achievementId: number
+  /** Public achievement number, or the raw id for a milestone; null for id 0. */
+  publicNumber: number | null
+  /** Display name, e.g. "Achievement 5 (Rickenbacker)" or "Billy Mitchell". */
+  name: string
+  /** Cadet grade earned by this achievement, e.g. "C/SSgt"; null if unmapped. */
+  rank: string | null
+  /** True when this achievement is approved on the member's record. */
+  approved: boolean
+  completed: number
+  total: number
+  completionPercent: number
+  requirements: CadetRequirementItem[]
+}
+
 // --- Google adoption sideload ---
 
 export interface AdoptionUnitRow {

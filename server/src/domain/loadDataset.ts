@@ -700,3 +700,41 @@ export async function loadMemberEsDataset(
   )
   return input
 }
+
+/**
+ * Focused dataset input for the lazy cadet achievement-detail endpoint. Loads
+ * only this one member's Cadet Programs rows (their achievement records and
+ * approvals, ranks, HFZ, activities) plus their PL task credits, from the live
+ * mirror tables. The requirement math then runs through buildDataset +
+ * getAchievementRequirements unchanged, so it never loads the whole corpus.
+ *
+ * The achievement dictionaries (names, requirement maps, task ids) are compiled
+ * constants (cadetConstants.ts), not database tables, so nothing else is read.
+ * No members table is loaded (no date of birth is read).
+ */
+export async function loadMemberCadetDataset(
+  client: pg.PoolClient,
+  capid: number,
+): Promise<DatasetInput> {
+  const input = emptyDatasetInput()
+  input.cadetAchv = mapRows(await readCapidRows(client, 'cadet_achv', capid), mapCadetAchv)
+  input.cadetAchvAprs = mapRows(
+    await readCapidRows(client, 'cadet_achv_aprs', capid),
+    mapCadetAchvApr,
+  )
+  input.cadetAchvFullReport = mapRows(
+    await readCapidRows(client, 'cadet_achv_full_report', capid),
+    mapCadetAchvFull,
+  )
+  input.cadetActivities = mapRows(
+    await readCapidRows(client, 'cadet_activities', capid),
+    mapCadetActivity,
+  )
+  input.cadetHfz = mapRows(await readCapidRows(client, 'cadet_hfz', capid), mapCadetHfz)
+  input.cadetRank = mapRows(await readCapidRows(client, 'cadet_rank', capid), mapCadetRank)
+  input.plMemberTaskCredit = mapRows(
+    await readCapidRows(client, 'pl_member_task_credit', capid),
+    mapPlTaskCredit,
+  )
+  return input
+}

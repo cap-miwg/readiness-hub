@@ -19,6 +19,10 @@ import { apiFetch, type ApiError } from '../../api/client'
 import { Badge, Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
 import LevelDetailModal from './LevelDetailModal'
 import EsSkillTreeModal from './EsSkillTreeModal'
+import RequirementBar from './RequirementBar'
+import PhaseProgressTimeline from './PhaseProgressTimeline'
+import MilestoneAwardsCard from './MilestoneAwardsCard'
+import AchievementDetailModal from './AchievementDetailModal'
 import {
   CADET_STATE_META,
   ES_STATUS_KIND,
@@ -35,9 +39,8 @@ import {
 } from './shared'
 import {
   CADET_ACHIEVEMENT_TO_RANK,
-  CADET_PHASE_DEFS,
   achievementDisplayName,
-  publicAchievementNumber,
+  groupCadetRequirements,
 } from './cadetAchievements'
 
 /*
@@ -360,43 +363,6 @@ function SeniorAssignmentsSection({ senior }: { senior: SeniorDetailJson }) {
   )
 }
 
-// Checklist grouping mirrors v1 ComponentsCadetComponents.html RequirementsChecklist
-// category priorities, folded into the five labeled sections plus a catch-all.
-const REQ_GROUP_ORDER = ['leadership', 'aerospace', 'fitness', 'character', 'sda', 'other'] as const
-type ReqGroupId = (typeof REQ_GROUP_ORDER)[number]
-
-const REQ_GROUP_LABELS: Record<ReqGroupId, string> = {
-  leadership: 'Leadership',
-  aerospace: 'Aerospace',
-  fitness: 'Fitness',
-  character: 'Character',
-  sda: 'Staff Duty Analysis',
-  other: 'Activities and Other',
-}
-
-const REQ_KEY_GROUP: Record<string, ReqGroupId> = {
-  leadershipTest: 'leadership',
-  wrightBrothersLeadershipExam: 'leadership',
-  mitchellLeadershipExam: 'leadership',
-  earhartLeadershipExam: 'leadership',
-  spaatzLeadershipExam: 'leadership',
-  drillTest: 'leadership',
-  aerospaceTest: 'aerospace',
-  mitchellAerospaceExam: 'aerospace',
-  spaatzJOFExam: 'aerospace',
-  physicalFitness: 'fitness',
-  spaatzCFA: 'fitness',
-  characterDevelopment: 'character',
-  cadetOath: 'character',
-  activeParticipation: 'character',
-  leadershipExpectations: 'character',
-  leadershipFeedback: 'character',
-  uniformWear: 'character',
-  sdaService: 'sda',
-  sdaPresentation: 'sda',
-  sdaWriting: 'sda',
-}
-
 function RequirementItem({ req }: { req: ReqStatusJson }) {
   return (
     <div className="flex items-start gap-2 border-b border-hairline py-2">
@@ -416,18 +382,6 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
     cadet.nextAchievement !== null ? CADET_ACHIEVEMENT_TO_RANK.get(cadet.nextAchievement) ?? null : null
   const stateKey =
     stateNow !== null && stateNow in CADET_STATE_META ? (stateNow as CadetState) : null
-  const honorEarned = new Set(cadet.honorCreditAchievements.map(h => h.achievementId))
-  const approved = new Set(cadet.approvedAchievements)
-
-  const groups = new Map<ReqGroupId, ReqStatusJson[]>()
-  if (cadet.nextRequirements !== null) {
-    for (const req of cadet.nextRequirements.requirements) {
-      const group = REQ_KEY_GROUP[req.key] ?? 'other'
-      const list = groups.get(group)
-      if (list) list.push(req)
-      else groups.set(group, [req])
-    }
-  }
 
   const opportunity = cadet.nextHonorCreditStatus
   const showOpportunity =
@@ -529,21 +483,21 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
             Next achievement requirements ({cadet.nextRequirements.completed.length} of{' '}
             {cadet.nextRequirements.requirements.length} complete)
           </div>
+          <RequirementBar
+            className="mb-4"
+            requirements={cadet.nextRequirements.requirements}
+          />
           <div className="space-y-3">
-            {REQ_GROUP_ORDER.map(groupId => {
-              const reqs = groups.get(groupId)
-              if (reqs === undefined || reqs.length === 0) return null
-              return (
-                <div key={groupId}>
-                  <div className="kicker mb-1 text-ink2">{REQ_GROUP_LABELS[groupId]}</div>
-                  <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-                    {reqs.map(req => (
-                      <RequirementItem key={req.key} req={req} />
-                    ))}
-                  </div>
+            {groupCadetRequirements(cadet.nextRequirements.requirements).map(group => (
+              <div key={group.id}>
+                <div className="kicker mb-1 text-ink2">{group.label}</div>
+                <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                  {group.reqs.map(req => (
+                    <RequirementItem key={req.key} req={req} />
+                  ))}
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -587,66 +541,48 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
         </div>
       )}
 
-      <div className="mb-3" data-testid="cadet-timeline">
-        <div className="kicker mb-1.5 text-ink">Promotion history</div>
-        <div className="space-y-2">
-          {CADET_PHASE_DEFS.map(phase => {
-            const ids = [...phase.achievements, phase.milestoneAchv]
-            return (
-              <div key={phase.phase} className="flex flex-wrap items-center gap-1.5">
-                <span className="w-40 shrink-0 text-xs font-medium text-ink2">{phase.name}</span>
-                {ids.map(id => {
-                  const isApproved = approved.has(id)
-                  const isCurrent = cadet.currentAchievement === id
-                  const isNext = cadet.nextAchievement === id
-                  const isMilestone = id === phase.milestoneAchv
-                  const publicNo = publicAchievementNumber(id)
-                  const rank = CADET_ACHIEVEMENT_TO_RANK.get(id) ?? ''
-                  const title = `${achievementDisplayName(id)}${
-                    publicNo !== null && !isMilestone ? ` (Achievement ${publicNo})` : ''
-                  } - ${rank}${isApproved ? ' - approved' : ''}${honorEarned.has(id) ? ' - honor credit' : ''}`
-                  return (
-                    <span
-                      key={id}
-                      title={title}
-                      className={clsx(
-                        'tnum inline-flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-full px-1.5 font-display text-[11px] font-semibold',
-                        isMilestone && 'ring-1 ring-inset ring-muted',
-                        isApproved
-                          ? 'bg-symbol-20 text-symbol'
-                          : isNext
-                            ? 'border border-symbol bg-paper text-symbol'
-                            : 'bg-gray20 text-ink2',
-                        isCurrent && 'ring-2 ring-symbol',
-                      )}
-                    >
-                      {isMilestone ? phase.milestoneName.split(' ').pop() : publicNo ?? id}
-                      {honorEarned.has(id) && <Star className="h-3 w-3" aria-hidden />}
-                    </span>
-                  )
-                })}
-              </div>
-            )
-          })}
-        </div>
-        {cadet.milestoneAwards.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {cadet.milestoneAwards.map((a, i) => (
-              <Badge key={`${a.award}-${i}`} title={`Completed: ${fmtDate(a.completed)}`}>
-                <Award className="h-3 w-3" aria-hidden /> {a.award} ({fmtDate(a.completed)})
-              </Badge>
-            ))}
-          </div>
-        )}
+    </Section>
+  )
+}
+
+/**
+ * Phase progression: the vertical five-phase timeline (PhaseProgressTimeline),
+ * with the honor-credit roster as a caption beneath. Kept as its own labeled
+ * section so the ladder reads as a distinct mental model, not a footnote.
+ */
+function CadetPhaseProgressSection({
+  cadet,
+  onSelectAchievement,
+}: {
+  cadet: CadetDetailJson
+  onSelectAchievement: (achievementId: number) => void
+}) {
+  return (
+    <Section icon={TrendingUp} title="Phase Progression">
+      <div data-testid="cadet-timeline">
+        <PhaseProgressTimeline cadet={cadet} onSelectAchievement={onSelectAchievement} />
         {cadet.honorCreditAchievements.length > 0 && (
-          <div className="mt-2 text-xs text-ink2">
+          <div className="mt-3 border-t border-hairline pt-2 text-xs text-ink2">
             Honor credit earned on:{' '}
             {cadet.honorCreditAchievements
-              .map(h => `${achievementDisplayName(h.achievementId)}${h.earnedDate !== null ? ` (${h.earnedDate})` : ''}`)
+              .map(
+                h =>
+                  `${achievementDisplayName(h.achievementId)}${
+                    h.earnedDate !== null ? ` (${h.earnedDate})` : ''
+                  }`,
+              )
               .join(', ')}
           </div>
         )}
       </div>
+    </Section>
+  )
+}
+
+function CadetMilestonesSection({ cadet }: { cadet: CadetDetailJson }) {
+  return (
+    <Section icon={Award} title="Milestone Awards">
+      <MilestoneAwardsCard cadet={cadet} />
     </Section>
   )
 }
@@ -715,6 +651,7 @@ export default function MemberProfileModal({
 }) {
   const [levelSel, setLevelSel] = useState<SeniorLevelId | null>(null)
   const [esSel, setEsSel] = useState<{ achvId: number; name: string } | null>(null)
+  const [achvSel, setAchvSel] = useState<number | null>(null)
 
   const q = useQuery<MemberProfileResponse, ApiError>({
     queryKey: ['member', capid],
@@ -732,6 +669,7 @@ export default function MemberProfileModal({
   const handleClose = () => {
     setLevelSel(null)
     setEsSel(null)
+    setAchvSel(null)
     onClose()
   }
 
@@ -765,7 +703,14 @@ export default function MemberProfileModal({
                 </>
               )}
               {m.detail.cadet !== null && (
-                <CadetSection cadet={m.detail.cadet} stateNow={m.cadetState} />
+                <>
+                  <CadetSection cadet={m.detail.cadet} stateNow={m.cadetState} />
+                  <CadetPhaseProgressSection
+                    cadet={m.detail.cadet}
+                    onSelectAchievement={setAchvSel}
+                  />
+                  <CadetMilestonesSection cadet={m.detail.cadet} />
+                </>
               )}
               <EsSection
                 quals={m.detail.esAll}
@@ -794,6 +739,16 @@ export default function MemberProfileModal({
           qualName={esSel?.name ?? ''}
           memberName={`${m.rank} ${m.nameLast}, ${m.nameFirst}`.trim()}
           onClose={() => setEsSel(null)}
+          elevated
+        />
+      )}
+
+      {m !== undefined && m.detail.cadet !== null && (
+        <AchievementDetailModal
+          capid={capid !== null && achvSel !== null ? m.capid : null}
+          achievementId={achvSel}
+          memberName={`${m.rank} ${m.nameLast}, ${m.nameFirst}`.trim()}
+          onClose={() => setAchvSel(null)}
           elevated
         />
       )}

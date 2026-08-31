@@ -124,3 +124,129 @@ export function publicAchievementNumber(achievementId: number): number | null {
 export function isMilestoneAchievement(achievementId: number): boolean {
   return CADET_MILESTONE_ACHIEVEMENTS.includes(achievementId)
 }
+
+/**
+ * The five cadet milestone awards, in program order (CAPP 60-31). `keyword`
+ * matches the free-text award name on a CadetAward record so a stored award
+ * number and date can be joined onto the milestone; `achievementId` is the
+ * authoritative earned signal (an approved milestone achievement).
+ */
+export interface CadetMilestone {
+  achievementId: number
+  /** Full award name for headings and tooltips. */
+  name: string
+  /** Compact label for chips and cards. */
+  short: string
+  /** Lower-case substring test against a CadetAward name. */
+  keyword: string
+}
+
+export const CADET_MILESTONES: readonly CadetMilestone[] = [
+  { achievementId: 4, name: 'Wright Brothers', short: 'Wright Brothers', keyword: 'wright' },
+  { achievementId: 10, name: 'Billy Mitchell', short: 'Mitchell', keyword: 'mitchell' },
+  { achievementId: 14, name: 'Amelia Earhart', short: 'Earhart', keyword: 'earhart' },
+  { achievementId: 20, name: 'Ira C. Eaker', short: 'Eaker', keyword: 'eaker' },
+  { achievementId: 21, name: 'Carl A. Spaatz', short: 'Spaatz', keyword: 'spaatz' },
+]
+
+/** True when a free-text CadetAward name refers to the given milestone. */
+export function milestoneAwardMatches(awardName: string, milestone: CadetMilestone): boolean {
+  return awardName.toLowerCase().includes(milestone.keyword)
+}
+
+/*
+ * Cadet requirement grouping (ported from v1 ComponentsCadetComponents.html
+ * RequirementsChecklist category priorities, folded into five labeled sections
+ * plus a catch-all). Shared so the segmented RequirementBar, the profile
+ * checklist, and any future surface group and order requirements identically.
+ * Categories are distinguished by label and order, never by a chromatic fill
+ * (V2-DESIGN-PLAN.md section 3: category is never a color).
+ */
+
+export const CADET_REQ_GROUP_ORDER = [
+  'leadership',
+  'aerospace',
+  'fitness',
+  'character',
+  'sda',
+  'other',
+] as const
+export type CadetReqGroupId = (typeof CADET_REQ_GROUP_ORDER)[number]
+
+export const CADET_REQ_GROUP_LABELS: Record<CadetReqGroupId, string> = {
+  leadership: 'Leadership',
+  aerospace: 'Aerospace',
+  fitness: 'Fitness',
+  character: 'Character',
+  sda: 'Staff Duty Analysis',
+  other: 'Activities and Other',
+}
+
+/** Short labels for the tight row beneath the segmented bar. */
+export const CADET_REQ_GROUP_SHORT: Record<CadetReqGroupId, string> = {
+  leadership: 'Lead',
+  aerospace: 'Aero',
+  fitness: 'Fit',
+  character: 'Char',
+  sda: 'SDA',
+  other: 'Other',
+}
+
+const CADET_REQ_KEY_GROUP: Record<string, CadetReqGroupId> = {
+  leadershipTest: 'leadership',
+  wrightBrothersLeadershipExam: 'leadership',
+  mitchellLeadershipExam: 'leadership',
+  earhartLeadershipExam: 'leadership',
+  spaatzLeadershipExam: 'leadership',
+  drillTest: 'leadership',
+  aerospaceTest: 'aerospace',
+  mitchellAerospaceExam: 'aerospace',
+  spaatzJOFExam: 'aerospace',
+  physicalFitness: 'fitness',
+  spaatzCFA: 'fitness',
+  characterDevelopment: 'character',
+  cadetOath: 'character',
+  activeParticipation: 'character',
+  leadershipExpectations: 'character',
+  leadershipFeedback: 'character',
+  uniformWear: 'character',
+  sdaService: 'sda',
+  sdaPresentation: 'sda',
+  sdaWriting: 'sda',
+}
+
+export function cadetReqGroupOf(key: string): CadetReqGroupId {
+  return CADET_REQ_KEY_GROUP[key] ?? 'other'
+}
+
+export interface CadetReqGroup<T> {
+  id: CadetReqGroupId
+  label: string
+  short: string
+  reqs: T[]
+}
+
+/**
+ * Groups requirements into the ordered category buckets, dropping empty
+ * groups. Order follows CADET_REQ_GROUP_ORDER so the segmented bar and the
+ * checklist below it always read in the same sequence.
+ */
+export function groupCadetRequirements<T extends { key: string }>(
+  reqs: readonly T[],
+): CadetReqGroup<T>[] {
+  const buckets = new Map<CadetReqGroupId, T[]>()
+  for (const req of reqs) {
+    const group = cadetReqGroupOf(req.key)
+    const list = buckets.get(group)
+    if (list) list.push(req)
+    else buckets.set(group, [req])
+  }
+  const out: CadetReqGroup<T>[] = []
+  for (const id of CADET_REQ_GROUP_ORDER) {
+    const list = buckets.get(id)
+    if (list !== undefined && list.length > 0) {
+      out.push({ id, label: CADET_REQ_GROUP_LABELS[id], short: CADET_REQ_GROUP_SHORT[id], reqs: list })
+    }
+  }
+  return out
+}

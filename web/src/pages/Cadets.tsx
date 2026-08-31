@@ -19,6 +19,7 @@ import {
 } from '../components/ui'
 import { flattenOrgTree } from '../components/charter'
 import MemberProfileModal from '../features/members/MemberProfileModal'
+import CadetPhaseStrip from '../features/members/CadetPhaseStrip'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
 import {
   CADET_STATE_META,
@@ -266,13 +267,7 @@ export default function Cadets() {
       {
         key: 'phase',
         header: 'Phase',
-        align: 'center',
-        render: r =>
-          r.phase !== null ? (
-            <span className="text-sm text-ink">{PHASE_LABELS[r.phase] ?? r.phase}</span>
-          ) : (
-            <span className="text-xs text-ink2">-</span>
-          ),
+        render: r => <CadetPhaseStrip row={r} onOpenProfile={setProfileCapid} />,
         sortValue: r => r.phase,
       },
       {
@@ -359,7 +354,7 @@ export default function Cadets() {
         sortValue: r => r.esCounts.active,
       },
     ]
-  }, [unitNameOf, charterOfOrg, todayIso])
+  }, [unitNameOf, charterOfOrg, todayIso, setProfileCapid])
 
   if (orgsQ.isPending) {
     return (
