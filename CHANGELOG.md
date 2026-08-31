@@ -57,6 +57,9 @@ plain-language entries members can understand.
   screen width, and every section is a real collapsible box again.
 - The gradient banner is gone; a thin Symbol Blue bar and your deployment's
   official logo sit in the top bar.
+- Every panel, section, and modal now has a Symbol Blue tinted header band,
+  clickable links are consistent outline buttons, and dense sections use the
+  full width in two columns.
 
 ### Navigation
 - One-row top bar: the unit selector (with charter numbers back, grouped by
