@@ -5,6 +5,7 @@ import type { ApiError } from '../../api/client'
 import {
   Badge,
   Banner,
+  Button,
   Card,
   DataTable,
   ProgressBar,
@@ -14,8 +15,6 @@ import {
 } from '../../components/ui'
 import { useFetchNow, useUploadAdoption, useUploadZip } from './adminApi'
 
-const PRIMARY_BUTTON =
-  'inline-flex items-center gap-2 rounded-md bg-symbol px-4 py-2 text-sm font-semibold text-paper transition-colors disabled:opacity-50'
 const FILE_INPUT =
   'block w-full text-sm text-ink2 file:mr-3 file:rounded-md file:border-0 file:bg-gray20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink hover:file:bg-symbol-20'
 
@@ -151,12 +150,12 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
               />
               Force re-ingest even if this extract's DownLoadDate is not newer
             </label>
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               data-testid="ingest-zip-upload"
               onClick={onUploadZip}
               disabled={!zipFile || anyRunning}
-              className={PRIMARY_BUTTON}
             >
               {upload.isPending ? <Spinner /> : <Upload className="h-4 w-4" aria-hidden />}
               {upload.isPending
@@ -164,7 +163,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                   ? `Uploading ${zipProgress}%`
                   : 'Processing on the server...'
                 : 'Upload and ingest'}
-            </button>
+            </Button>
             {upload.isPending && <ProgressBar value={zipProgress} label="Upload progress" />}
             {upload.error && <Banner kind="error">Upload failed. {errorText(upload.error)}</Banner>}
             {upload.data && <IngestResultSummary result={upload.data} />}
@@ -185,16 +184,16 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                 configured credentials, then ingest it. The scheduled daily fetch uses the same
                 path.
               </p>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
                 data-testid="ingest-fetch-now"
                 onClick={() => fetchNow.mutate({ force })}
                 disabled={anyRunning}
-                className={PRIMARY_BUTTON}
               >
                 {fetchNow.isPending ? <Spinner /> : <CloudDownload className="h-4 w-4" aria-hidden />}
                 {fetchNow.isPending ? 'Fetching and ingesting...' : 'Fetch now'}
-              </button>
+              </Button>
               {fetchNow.error && (
                 <Banner kind="error">Fetch failed. {errorText(fetchNow.error)}</Banner>
               )}
@@ -233,16 +232,16 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                   className={`mt-1 font-sans font-normal normal-case tracking-normal ${FILE_INPUT}`}
                 />
               </label>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
                 data-testid="ingest-adoption-upload"
                 onClick={onUploadAdoption}
                 disabled={(!statsFile && !usersFile) || anyRunning}
-                className={PRIMARY_BUTTON}
               >
                 {adoption.isPending ? <Spinner /> : <Upload className="h-4 w-4" aria-hidden />}
                 {adoption.isPending ? `Uploading ${adoptionProgress}%` : 'Upload adoption data'}
-              </button>
+              </Button>
               {adoption.isPending && <ProgressBar value={adoptionProgress} label="Upload progress" />}
               {adoption.error && (
                 <Banner kind="error">Adoption upload failed. {errorText(adoption.error)}</Banner>

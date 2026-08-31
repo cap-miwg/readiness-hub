@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Megaphone, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Announcement, AnnouncementInput } from '@shared/contracts'
 import type { ApiError } from '../../api/client'
-import { Badge, Banner, Card, EmptyState, Modal, Spinner } from '../../components/ui'
+import { Badge, Banner, Button, Card, EmptyState, Modal, Spinner } from '../../components/ui'
 import {
   useAdminAnnouncements,
   useCreateAnnouncement,
@@ -21,12 +21,6 @@ import {
 const TITLE_MAX = 120
 const BODY_MAX = 2000
 
-const QUIET_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted disabled:opacity-50'
-const PRIMARY_BUTTON =
-  'inline-flex items-center gap-2 rounded-md bg-symbol px-4 py-2 text-sm font-semibold text-paper transition-colors disabled:opacity-50'
-const DANGER_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-md border border-scarlet px-3 py-1.5 text-sm font-medium text-scarlet transition-colors hover:bg-scarlet-20 disabled:opacity-50'
 const INPUT =
   'w-full rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none'
 
@@ -190,20 +184,20 @@ function AnnouncementForm({
       </div>
       {problem !== null && <p className="text-sm text-scarlet">{problem}</p>}
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="lg"
           data-testid="announcement-submit"
           onClick={submit}
           disabled={pending}
-          className={PRIMARY_BUTTON}
         >
           {pending ? <Spinner /> : <Plus className="h-4 w-4" aria-hidden />}
           {pending ? 'Saving...' : submitLabel}
-        </button>
+        </Button>
         {onCancel && (
-          <button type="button" onClick={onCancel} disabled={pending} className={QUIET_BUTTON}>
+          <Button variant="secondary" onClick={onCancel} disabled={pending}>
             Cancel
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -393,24 +387,22 @@ export default function AnnouncementsPanel() {
         title="Delete announcement?"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setDeleting(null)}
               disabled={remove.isPending}
-              className={QUIET_BUTTON}
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="danger"
               data-testid="announcement-delete-confirm"
               onClick={onConfirmDelete}
               disabled={remove.isPending}
-              className={DANGER_BUTTON}
             >
               {remove.isPending ? <Spinner /> : <Trash2 className="h-4 w-4" aria-hidden />}
               {remove.isPending ? 'Deleting...' : 'Delete permanently'}
-            </button>
+            </Button>
           </div>
         }
       >

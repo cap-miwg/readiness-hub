@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom'
 import type { CadetsResponse, SeniorLevelId, SeniorsResponse } from '@shared/contracts'
-import { VerdictMark } from '../../components/ui'
+import { LinkButton, VerdictMark } from '../../components/ui'
 import { FactLedger, FactRow, FiguresStrip, fmtDate, plural } from './overviewShared'
 
 /*
@@ -86,54 +85,58 @@ export function CadetProgramBody({
   const phases = cadets.tiles.phases
   return (
     <div className="space-y-6" data-testid="cadet-program-section">
-      <FactLedger>
-        <FactRow label="Ready for promotion">
-          {rollup.ready > 0 ? `${rollup.ready} awaiting a board` : 'None'}
-        </FactRow>
-        <FactRow label="Time in grade pending">
-          {rollup.tigPending > 0 ? (
-            <>
-              {rollup.tigPending}
-              {rollup.tigNearest !== null && (
-                <span className="text-ink2">nearest {fmtDate(rollup.tigNearest)}</span>
-              )}
-            </>
-          ) : (
-            'None'
-          )}
-        </FactRow>
-        <FactRow label="Healthy Fitness Zone lapsed">
-          {rollup.hfzExpired > 0 ? (
-            <VerdictMark
-              kind="watch"
-              label={`${rollup.hfzExpired} blocked`}
-            />
-          ) : (
-            'None'
-          )}
-        </FactRow>
-        <FactRow label="Working requirements">
-          {`${rollup.inProgress} in progress`}
-        </FactRow>
-      </FactLedger>
-      <div>
-        <p className="kicker text-ink">Phase distribution</p>
-        <FiguresStrip
-          size="sm"
-          className="mt-1"
-          figures={['1', '2', '3', '4'].map(p => ({
-            label: `Phase ${p}`,
-            value: phases[p] ?? 0,
-          }))}
-        />
+      <div className="lg:grid lg:grid-cols-2 lg:gap-8">
+        <FactLedger>
+          <FactRow label="Ready for promotion">
+            {rollup.ready > 0 ? `${rollup.ready} awaiting a board` : 'None'}
+          </FactRow>
+          <FactRow label="Time in grade pending">
+            {rollup.tigPending > 0 ? (
+              <>
+                {rollup.tigPending}
+                {rollup.tigNearest !== null && (
+                  <span className="text-ink2">nearest {fmtDate(rollup.tigNearest)}</span>
+                )}
+              </>
+            ) : (
+              'None'
+            )}
+          </FactRow>
+          <FactRow label="Healthy Fitness Zone lapsed">
+            {rollup.hfzExpired > 0 ? (
+              <VerdictMark
+                kind="watch"
+                label={`${rollup.hfzExpired} blocked`}
+              />
+            ) : (
+              'None'
+            )}
+          </FactRow>
+          <FactRow label="Working requirements">
+            {`${rollup.inProgress} in progress`}
+          </FactRow>
+        </FactLedger>
+        <div className="mt-6 lg:mt-0">
+          <p className="kicker text-ink">Phase distribution</p>
+          <FiguresStrip
+            size="sm"
+            className="mt-1"
+            figures={['1', '2', '3', '4'].map(p => ({
+              label: `Phase ${p}`,
+              value: phases[p] ?? 0,
+            }))}
+          />
+        </div>
       </div>
-      <Link
+      <LinkButton
+        variant="outline"
+        size="sm"
         to={`/cadets${scopeSearch(orgid, descendants)}`}
-        className="inline-block text-sm font-medium text-symbol hover:underline"
+        className="w-fit"
         data-testid="cadet-program-open-dashboard"
       >
         Open Cadet Dashboard
-      </Link>
+      </LinkButton>
     </div>
   )
 }
@@ -201,13 +204,15 @@ export function PdBody({
           )}
         </FactRow>
       </FactLedger>
-      <Link
+      <LinkButton
+        variant="outline"
+        size="sm"
         to={`/seniors${scopeSearch(orgid, descendants)}`}
-        className="inline-block text-sm font-medium text-symbol hover:underline"
+        className="w-fit"
         data-testid="pd-open-dashboard"
       >
         Open Senior Dashboard
-      </Link>
+      </LinkButton>
     </div>
   )
 }
@@ -269,13 +274,15 @@ export function PersonnelBody({
         Membership expirations across the senior and cadet rosters in this scope. Renewals are
         processed in eServices and appear here with the next extract.
       </p>
-      <Link
+      <LinkButton
+        variant="outline"
+        size="sm"
         to={`/reports?report=membership-lapse&orgid=${orgid}${descendants ? '&descendants=1' : ''}`}
-        className="inline-block text-sm font-medium text-symbol hover:underline"
+        className="w-fit"
         data-testid="personnel-open-renewal-report"
       >
         Open renewal report
-      </Link>
+      </LinkButton>
     </div>
   )
 }

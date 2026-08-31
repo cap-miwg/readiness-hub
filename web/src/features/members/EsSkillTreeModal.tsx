@@ -87,7 +87,7 @@ export default function EsSkillTreeModal({
   const hasSteps = detail !== undefined && detail.steps.length > 0
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="lg" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
       <div data-testid="es-skill-tree-modal" className="space-y-5">
         {q.isPending && open ? (
           <div className="flex justify-center py-8">
@@ -99,7 +99,7 @@ export default function EsSkillTreeModal({
           <p className="text-sm text-ink2">No skill-tree detail is available for this qualification.</p>
         ) : (
           <>
-            <div className="border-b border-hairline pb-4">
+            <div className="rounded-lg bg-sunken p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="kicker text-ink2">Prerequisites on record</span>
                 {detail.eligible ? (
@@ -154,7 +154,7 @@ export default function EsSkillTreeModal({
                             {done} / {step.tasks.length}
                           </span>
                         </div>
-                        <div>
+                        <div className="sm:grid sm:grid-cols-2 sm:gap-x-8">
                           {step.tasks.length === 0 ? (
                             <p className="py-2 text-xs text-ink2">No tasks listed for this step.</p>
                           ) : (

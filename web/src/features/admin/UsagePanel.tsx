@@ -1,5 +1,5 @@
 import { Activity, RefreshCw } from 'lucide-react'
-import { Banner, EmptyState, Figure, Sparkline, Spinner } from '../../components/ui'
+import { Banner, Button, EmptyState, Figure, Sparkline, Spinner } from '../../components/ui'
 import { useUsage } from './adminApi'
 
 /*
@@ -8,9 +8,6 @@ import { useUsage } from './adminApi'
  * Targets to revisit after 60 days: 150+ distinct 60-day actives (v1 lifetime
  * baseline: 148), 20+ units viewed weekly.
  */
-
-const QUIET_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted'
 
 export default function UsagePanel() {
   const usageQ = useUsage()
@@ -23,14 +20,9 @@ export default function UsagePanel() {
           Access-log rollup for the success-metric baseline. Retention is 90 days; every figure
           fits inside it.
         </p>
-        <button
-          type="button"
-          data-testid="usage-refresh"
-          onClick={() => void usageQ.refetch()}
-          className={QUIET_BUTTON}
-        >
+        <Button variant="secondary" data-testid="usage-refresh" onClick={() => void usageQ.refetch()}>
           <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
-        </button>
+        </Button>
       </div>
 
       {usageQ.isPending && (

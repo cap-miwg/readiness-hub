@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import type { MyProgressMember, MyProgressResponse } from '@shared/contracts'
 import { ApiError, APP_NAME_FALLBACK, useMe, useMeta } from '../api/client'
 import { BUILD_VERSION } from '../components/Layout'
-import { Banner, Figure, Panel, Spinner, VerdictMark } from '../components/ui'
+import { Banner, Figure, LinkButton, Panel, Spinner, VerdictMark } from '../components/ui'
 import { CHANGELOG_URL, WHATS_NEW } from '../features/home/changelog'
 import {
   bandWordOf,
@@ -50,7 +50,8 @@ function HomeSection({
   const labelId = `home-${id}-label`
   return (
     <Panel as="section" aria-labelledby={labelId} data-testid={testid}>
-      <div className="mb-4 flex items-baseline gap-3">
+      <div className="-mx-5 -mt-5 mb-5 flex items-center gap-2.5 rounded-t-xl border-b border-headerBorder bg-headerTint px-5 py-3 sm:-mx-6 sm:-mt-6 sm:px-6">
+        <span aria-hidden className="h-3.5 w-[3px] shrink-0 rounded-full bg-symbol" />
         <p id={labelId} className="kicker text-ink">
           {label}
         </p>
@@ -228,7 +229,7 @@ export default function Home() {
 
   return (
     <div className="space-y-4">
-      <Panel as="section" aria-label="Greeting" data-testid="home-greeting">
+      <Panel as="section" aria-label="Greeting" data-testid="home-greeting" className="overflow-hidden border-t-2 border-t-symbol">
         <p className="kicker tnum text-ink2">{kickerLine}</p>
         <h1 className="mt-2 font-display text-[32px] font-semibold leading-tight text-ink max-sm:text-[26px]">
           {greeting}
@@ -281,13 +282,13 @@ export default function Home() {
         testid="home-unit"
         link={
           unitOrgid !== null ? (
-            <Link
+            <LinkButton
+              variant="outline"
               to={{ pathname: '/unit', search: unitSearch }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-symbol bg-symbol-20 px-3 py-1.5 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
               data-testid="home-hero-unit"
             >
               Open Unit Overview
-            </Link>
+            </LinkButton>
           ) : undefined
         }
       >

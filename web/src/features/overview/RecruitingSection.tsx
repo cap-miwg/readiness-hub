@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import type { StrengthPoint } from '@shared/contracts'
 import { EmptyState, VerdictMark } from '../../components/ui'
 import type { OrgStats } from './useOverviewData'
@@ -116,6 +117,7 @@ export function RecruitingSection({
         </>
       )}
 
+      <div className={clsx('lg:items-start', series.length > 1 && 'lg:grid lg:grid-cols-2 lg:gap-8')}>
       <FactLedger>
         <FactRow label="Recruiting rate">
           {recruiting !== null
@@ -158,7 +160,12 @@ export function RecruitingSection({
         )}
       </FactLedger>
 
-      {series.length > 1 && <StrengthChart series={series} delta={strengthDelta12mo} />}
+        {series.length > 1 && (
+          <div className="mt-6 lg:mt-0">
+            <StrengthChart series={series} delta={strengthDelta12mo} />
+          </div>
+        )}
+      </div>
 
       {sustainability !== null && sustainability.focusArea.score < 70 && (
         <p className="max-w-[62ch] text-[13px] text-ink2">

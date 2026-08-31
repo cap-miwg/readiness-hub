@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { Building2, ChevronRight } from 'lucide-react'
 import type {
   CadetsResponse,
@@ -13,9 +13,11 @@ import type { ParticipationResponse } from '@shared/participationContracts'
 import type { LogisticsResponse } from '@shared/logisticsContracts'
 import {
   Banner,
+  Button,
   EmptyState,
   FindingRow,
   FindingsList,
+  LinkButton,
   Panel,
   Spinner,
   VerdictMark,
@@ -175,9 +177,6 @@ function Masthead({
 
 const CLEAR_REASON_MAX = 500
 
-const GHOST_CONTROL =
-  'rounded-md border border-hairline bg-paper px-2.5 py-1 text-sm font-medium text-ink transition-colors hover:border-muted disabled:opacity-50'
-
 /** "5 Sep 2026" from an ISO timestamp; NaN falls back to the raw string. */
 function clearedWhen(iso: string): string {
   const d = new Date(iso)
@@ -223,15 +222,15 @@ function ClearedFindings({
                 Cleared by {f.ack.actorName}
                 {f.ack.reason !== '' ? `: ${f.ack.reason}` : ''} ({clearedWhen(f.ack.createdAt)})
               </span>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 data-testid={`finding-restore-${f.id}`}
                 onClick={() => unack.mutate({ findingId: f.id })}
                 disabled={unack.isPending}
-                className={GHOST_CONTROL}
               >
                 Restore
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -310,21 +309,18 @@ function NeedsAttention({
                 index={f.rank}
                 action={
                   <span className="inline-flex items-center gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       data-testid={`finding-clear-${f.id}`}
                       onClick={() => (openId === f.id ? cancel() : startClear(f.id))}
-                      className={GHOST_CONTROL}
                     >
                       {openId === f.id ? 'Cancel' : 'Clear'}
-                    </button>
-                    <Link
-                      to={f.href}
-                      className="inline-flex items-center gap-1 rounded-md border border-symbol bg-symbol-20 px-2.5 py-1 text-sm font-semibold text-symbol transition-colors hover:bg-symbol hover:text-paper"
-                    >
+                    </Button>
+                    <LinkButton variant="outline" size="sm" to={f.href}>
                       {f.actionLabel}
                       <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                    </Link>
+                    </LinkButton>
                   </span>
                 }
                 footer={
@@ -352,18 +348,17 @@ function NeedsAttention({
                         </p>
                       )}
                       <div className="mt-2 flex items-center justify-end gap-2">
-                        <button type="button" onClick={cancel} className={GHOST_CONTROL}>
+                        <Button variant="secondary" size="sm" onClick={cancel}>
                           Cancel
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="primary"
                           data-testid="finding-clear-submit"
                           onClick={() => submit(f)}
                           disabled={reason.trim() === '' || ack.isPending}
-                          className="inline-flex items-center gap-2 rounded-md bg-symbol px-3 py-1.5 text-sm font-semibold text-paper transition-colors hover:opacity-90 disabled:opacity-50"
                         >
                           {ack.isPending ? 'Clearing...' : 'Clear finding'}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ) : undefined
@@ -464,7 +459,7 @@ function OverviewBody({
 
   return (
     <div className="space-y-4">
-      <Panel>
+      <Panel className="overflow-hidden border-t-2 border-t-symbol">
         <Masthead overview={overview} findings={findingsQ.data} />
       </Panel>
 
@@ -472,14 +467,14 @@ function OverviewBody({
         <Banner
           kind="info"
           action={
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setDescendants(true)}
               data-testid="enable-subunits-button"
-              className="rounded-md bg-symbol px-3 py-1.5 text-xs font-semibold text-paper hover:bg-symbol/90"
             >
               Include Sub-Units
-            </button>
+            </Button>
           }
         >
           This is a command headquarters with few members of its own. Include sub-units to see
@@ -821,13 +816,9 @@ export default function UnitOverview() {
             Could not load the unit overview from {overviewPath(orgid, descendants)}:{' '}
             {overviewQ.error.message}
           </Banner>
-          <button
-            type="button"
-            onClick={() => void overviewQ.refetch()}
-            className="rounded-md border border-hairline bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-muted"
-          >
+          <Button variant="secondary" size="lg" onClick={() => void overviewQ.refetch()}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
 

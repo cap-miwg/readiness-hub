@@ -18,7 +18,7 @@ import type { OrgChartResponse, MemberProfileResponse, OrgTreeNode } from '@shar
 type OrgChartNode = NonNullable<OrgChartResponse['orgchart']>
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useFlagParam, useOrgScope } from '../lib/urlState'
-import { Badge, Banner, EmptyState, Modal, PageHeader, Spinner } from '../components/ui'
+import { Badge, Banner, Button, EmptyState, Modal, PageHeader, Spinner } from '../components/ui'
 import { downloadDataUrl } from '../features/reports/download'
 import { loadPdfLibs } from '../features/reports/exportPdf'
 import { slugify } from '../features/reports/format'
@@ -30,9 +30,6 @@ import { slugify } from '../features/reports/format'
  * neutral bordered chip (a vacancy is a fact, not a verdict); command-chain
  * emphasis comes from type weight, never color.
  */
-
-const QUIET_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted disabled:opacity-50'
 
 // Command chain node ids (v1 ComponentsOrgNode.html:18-22, adapted to the v2
 // compute ids where the root is 'commander' rather than 'root').
@@ -374,7 +371,7 @@ function PositionMembers({
             type="button"
             data-testid={`orgchart-list-member-${m.capid}`}
             onClick={() => onMemberClick(m.capid as number)}
-            className="py-0.5 text-left text-sm text-ink underline-offset-2 hover:underline"
+            className="py-0.5 text-left text-sm text-symbol underline-offset-2 hover:underline"
             title="View profile"
           >
             {m.display}
@@ -790,12 +787,12 @@ export default function OrgChart() {
             />
             <span>Command Chain Only</span>
           </label>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="hidden lg:inline-flex"
             data-testid="orgchart-expand-all"
             onClick={toggleExpandAll}
             disabled={root === null}
-            className={clsx(QUIET_BUTTON, 'hidden lg:inline-flex')}
           >
             {fullyExpanded ? (
               <ChevronUp className="h-3 w-3" aria-hidden />
@@ -803,26 +800,25 @@ export default function OrgChart() {
               <ChevronDown className="h-3 w-3" aria-hidden />
             )}
             {fullyExpanded ? 'Collapse All' : 'Expand All'}
-          </button>
+          </Button>
           <div className="hidden h-6 w-px bg-hairline lg:block" aria-hidden />
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="hidden lg:inline-flex"
             data-testid="orgchart-export-png"
             onClick={() => void onExportPng()}
             disabled={root === null || exportingPng}
-            className={clsx(QUIET_BUTTON, 'hidden lg:inline-flex')}
           >
             {exportingPng ? <Spinner /> : <Image className="h-4 w-4" aria-hidden />} PNG
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
             data-testid="orgchart-export-pdf"
             onClick={() => void onExportPdf()}
             disabled={root === null || exportingPdf}
-            className={QUIET_BUTTON}
           >
             {exportingPdf ? <Spinner /> : <FileDown className="h-4 w-4" aria-hidden />} PDF
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -851,9 +847,9 @@ export default function OrgChart() {
         <Banner
           kind="error"
           action={
-            <button type="button" onClick={() => void chartQ.refetch()} className={QUIET_BUTTON}>
+            <Button variant="secondary" onClick={() => void chartQ.refetch()}>
               <RefreshCw className="h-3 w-3" aria-hidden /> Retry
-            </button>
+            </Button>
           }
         >
           Could not load the org chart ({chartQ.error.status || 'network'}): {chartQ.error.message}

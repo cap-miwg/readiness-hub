@@ -9,12 +9,15 @@ export default {
     extend: {
       colors: {
         paper: 'var(--paper)',
+        headerTint: 'var(--header-tint)',
         canvas: 'var(--canvas)',
         sunken: 'var(--sunken)',
+        well: 'var(--well)',
         ink: 'var(--ink)',
         ink2: 'var(--ink-2)',
         hairline: 'var(--hairline)',
         edge: 'var(--edge)',
+        headerBorder: 'var(--header-border)',
         muted: 'var(--muted)',
         symbol: {
           DEFAULT: 'var(--cap-symbol-blue)',

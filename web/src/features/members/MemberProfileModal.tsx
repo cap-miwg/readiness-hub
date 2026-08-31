@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import type { MemberProfileResponse, SeniorLevelId } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
-import { Badge, Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
+import { Badge, Banner, Button, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
 import LevelDetailModal from './LevelDetailModal'
 import EsSkillTreeModal from './EsSkillTreeModal'
 import RequirementBar from './RequirementBar'
@@ -183,7 +183,7 @@ function SeniorEtSection({
               type="button"
               data-testid={`profile-level-card-${meta.id}`}
               onClick={() => onLevelClick(meta.id)}
-              className="rounded-md border border-hairline p-3 text-left transition-shadow hover:shadow-panel focus-visible:outline-none"
+              className="rounded-md border border-hairline bg-sunken p-3 text-left transition-shadow hover:shadow-panel focus-visible:outline-none"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -392,7 +392,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
   return (
     <Section icon={Star} title="Cadet Program">
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-md border border-hairline p-3">
+        <div className="rounded-md border border-hairline bg-sunken p-3">
           <div className="kicker text-ink">Current</div>
           <div className="mt-1 font-display text-lg font-semibold leading-tight text-ink">
             {cadet.rank ?? 'No rank'}
@@ -405,7 +405,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
           </div>
           <div className="tnum mt-1 text-xs text-ink2">Phase {cadet.phase || '0'}</div>
         </div>
-        <div className="rounded-md border border-hairline p-3">
+        <div className="rounded-md border border-hairline bg-sunken p-3">
           <div className="kicker text-ink">Next</div>
           <div className="mt-1 font-display text-lg font-semibold leading-tight text-ink">
             {cadet.nextAchievement !== null
@@ -423,7 +423,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
       </div>
 
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-md border border-hairline p-3" data-testid="cadet-tig">
+        <div className="rounded-md border border-hairline bg-sunken p-3" data-testid="cadet-tig">
           <div className="flex items-center justify-between">
             <span className="kicker text-ink">Time in Grade</span>
             {cadet.timeInGrade.isEligible && (
@@ -439,7 +439,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
             Eligible on: {fmtDate(cadet.timeInGrade.eligibleOn)}
           </div>
         </div>
-        <div className="rounded-md border border-hairline p-3" data-testid="cadet-hfz">
+        <div className="rounded-md border border-hairline bg-sunken p-3" data-testid="cadet-hfz">
           <div className="flex items-center justify-between">
             <span className="kicker inline-flex items-center gap-1 text-ink">
               <HeartPulse className="h-3.5 w-3.5 text-ink2" aria-hidden /> HFZ
@@ -503,7 +503,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
       )}
 
       {showOpportunity && opportunity !== null && (
-        <div className="mb-3 rounded-md border border-hairline p-3">
+        <div className="mb-3 rounded-md border border-hairline bg-sunken p-3">
           <div className="flex items-center gap-1.5 font-display text-sm font-semibold text-ink">
             <Star className="h-4 w-4 text-ink2" aria-hidden /> Honor Credit Opportunity
           </div>
@@ -619,14 +619,15 @@ function EsSection({
                   {q.functionalArea ?? 'General'}
                   {q.expiration !== null && <span> · Expires {fmtDate(q.expiration)}</span>}
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   data-testid={`es-skill-tree-open-${q.achvId}`}
                   onClick={() => onOpenTree(q.achvId, q.name)}
-                  className="mt-0.5 font-display text-[11px] font-semibold text-symbol hover:underline focus-visible:outline-none"
+                  className="mt-1 w-fit"
                 >
                   View skill tree
-                </button>
+                </Button>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">
                 <EsStatusMark status={q.status} />

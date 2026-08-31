@@ -99,9 +99,9 @@ export default function LevelDetailModal({
   const groups = detail?.groups ?? []
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="lg" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
       <div data-testid="level-detail-modal" className="space-y-4">
-        <div className="border-b border-hairline pb-4">
+        <div className="rounded-lg bg-sunken p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="kicker text-ink2">Level status</span>
             <StatusMark status={status} />
@@ -147,7 +147,7 @@ export default function LevelDetailModal({
                     {g.completedCount} / {g.required}
                   </span>
                 </div>
-                <div>
+                <div className="sm:grid sm:grid-cols-2 sm:gap-x-8">
                   {g.tasks.length === 0 ? (
                     <p className="py-2 text-xs text-ink2">No tasks listed for this group.</p>
                   ) : (

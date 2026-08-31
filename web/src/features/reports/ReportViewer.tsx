@@ -4,7 +4,7 @@ import { Download, FileDown, FileX, RefreshCw, X } from 'lucide-react'
 import type { ReportMeta, ReportResult } from '@shared/reportContracts'
 import { ApiError, apiFetch } from '../../api/client'
 import { formatExtractDay } from '../../components/dates'
-import { Badge, Banner, Card, DataTable, EmptyState, Spinner, type Column } from '../../components/ui'
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Spinner, type Column } from '../../components/ui'
 import { exportReportCsv } from './exportCsv'
 import { exportReportPdf } from './exportPdf'
 import { formatCell, reportIcon } from './format'
@@ -100,22 +100,22 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
               >
                 {result.rows.length} rows
               </span>
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 data-testid="report-export-csv"
                 onClick={() => exportReportCsv(report, result)}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-symbol hover:underline"
               >
                 <Download className="h-4 w-4" aria-hidden /> CSV
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 data-testid="report-export-pdf"
                 onClick={() => void exportReportPdf(report, result)}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-symbol hover:underline"
               >
                 <FileDown className="h-4 w-4" aria-hidden /> PDF
-              </button>
+              </Button>
             </>
           )}
           <button

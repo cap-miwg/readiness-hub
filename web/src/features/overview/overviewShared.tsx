@@ -106,8 +106,31 @@ export function FactRow({ label, children, testid }: FactRowProps) {
   )
 }
 
-export function FactLedger({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx('max-w-[720px]', className)}>{children}</div>
+/**
+ * A fact ledger. Single column by default; `columns={2}` flows the FactRow
+ * children into two columns from the sm breakpoint up, so dense ledgers use
+ * the width instead of packing left and leaving a right gutter.
+ */
+export function FactLedger({
+  children,
+  className,
+  columns = 1,
+}: {
+  children: ReactNode
+  className?: string
+  columns?: 1 | 2
+}) {
+  return (
+    <div
+      className={clsx(
+        'max-w-[820px]',
+        columns === 2 && 'sm:grid sm:grid-cols-2 sm:gap-x-10 lg:gap-x-14',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
 }
 
 // --- Score lead ---

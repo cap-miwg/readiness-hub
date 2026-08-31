@@ -6,7 +6,10 @@ import {
   useState,
   type ReactNode,
   type HTMLAttributes,
+  type ButtonHTMLAttributes,
+  type AnchorHTMLAttributes,
 } from 'react'
+import { Link, type LinkProps } from 'react-router-dom'
 import clsx from 'clsx'
 import {
   ArrowDown,
@@ -418,8 +421,11 @@ export function Card({ title, actions, padded = true, className, children, ...re
   return (
     <div className={clsx('rounded-xl border border-edge bg-paper shadow-panel', className)} {...rest}>
       {(title !== undefined || actions !== undefined) && (
-        <div className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3.5">
-          <h3 className="font-display text-base font-semibold text-ink">{title}</h3>
+        <div className="flex items-center justify-between gap-3 rounded-t-xl border-b border-headerBorder bg-headerTint px-5 py-3">
+          <h3 className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
+            <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
+            {title}
+          </h3>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
       )}
@@ -442,7 +448,7 @@ export function StatTile({ label, value, icon: Icon, sublabel, onClick }: StatTi
   const body = (
     <>
       {Icon && (
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-hairline text-ink2">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-symbol-20 text-symbol">
           <Icon className="h-5 w-5" aria-hidden />
         </div>
       )}
@@ -586,32 +592,119 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
   if (!open) return null
   return (
     <div className={clsx('fixed inset-0 flex items-center justify-center p-4', elevated ? 'z-[110]' : 'z-[100]')}>
-      <div className="absolute inset-0 bg-ink/40" aria-hidden onMouseDown={onClose} />
+      <div className="absolute inset-0 bg-ink/55" aria-hidden onMouseDown={onClose} />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
         className={clsx(
-          'relative flex max-h-[90vh] w-full flex-col rounded-xl border border-edge bg-paper shadow-raised outline-none',
+          'relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-edge border-t-2 border-t-symbol bg-paper shadow-raised outline-none',
           modalSize[size],
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
-          <h2 className="font-display text-lg font-semibold text-ink">{title}</h2>
+        <div className="flex items-center justify-between gap-3 border-b border-headerBorder bg-headerTint px-5 py-3.5">
+          <h2 className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
+            <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
+            {title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded p-1 text-ink2 hover:bg-gray20 hover:text-ink"
+            className="rounded p-1 text-ink2 hover:bg-well hover:text-ink"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        <div className="overflow-y-auto px-4 py-4">{children}</div>
-        {footer && <div className="border-t border-hairline px-4 py-3">{footer}</div>}
+        <div className="overflow-y-auto bg-well px-4 py-4">{children}</div>
+        {footer && <div className="border-t border-headerBorder bg-sunken px-5 py-3">{footer}</div>}
       </div>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Buttons and link-buttons (the one control system)
+// ---------------------------------------------------------------------------
+
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger'
+export type ButtonSize = 'sm' | 'md' | 'lg'
+
+const BUTTON_BASE =
+  'inline-flex items-center justify-center gap-1.5 rounded-md font-semibold transition-colors focus-visible:outline-none disabled:opacity-50'
+
+const buttonSizeClass: Record<ButtonSize, string> = {
+  sm: 'px-2.5 py-1 text-xs',
+  md: 'px-3 py-1.5 text-sm',
+  lg: 'px-4 py-2 text-sm',
+}
+
+/*
+ * One control language for the whole product (owner ask, design revision
+ * 2026-08-30). Primary is reserved for true form/submit CTAs. Secondary is the
+ * quiet cancel/refresh control. Outline is the clickable nav/action look:
+ * white fill, Symbol-Blue border, blue text, a GENTLE tint on hover (never a
+ * solid-blue flip). Danger is the destructive outline. Genuine inline text
+ * links stay plain 'text-symbol hover:underline' and never route through here.
+ */
+const buttonVariantClass: Record<ButtonVariant, string> = {
+  primary: 'bg-symbol text-paper hover:bg-symbol/90',
+  secondary: 'border border-hairline bg-paper font-medium text-ink hover:border-muted',
+  outline: 'border border-symbol bg-paper text-symbol hover:bg-symbol-20',
+  danger: 'border border-scarlet bg-paper font-medium text-scarlet hover:bg-scarlet-20',
+}
+
+export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md'): string {
+  return clsx(BUTTON_BASE, buttonVariantClass[variant], buttonSizeClass[size])
+}
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant
+  size?: ButtonSize
+}
+
+/** A real <button>; defaults to type="button" and the primary variant. */
+export function Button({ variant = 'primary', size = 'md', type, className, ...rest }: ButtonProps) {
+  return (
+    <button type={type ?? 'button'} className={clsx(buttonClass(variant, size), className)} {...rest} />
+  )
+}
+
+export interface LinkButtonProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+  variant?: ButtonVariant
+  size?: ButtonSize
+  /** react-router destination; renders a <Link>. */
+  to?: LinkProps['to']
+  /** Plain anchor destination; renders an <a>. */
+  href?: string
+}
+
+/**
+ * A link that wears a button. Renders a react-router <Link> when `to` is given,
+ * otherwise a plain <a>. Defaults to the outline variant (the nav/action look).
+ */
+export function LinkButton({
+  variant = 'outline',
+  size = 'md',
+  to,
+  href,
+  className,
+  children,
+  ...rest
+}: LinkButtonProps) {
+  const cls = clsx(buttonClass(variant, size), className)
+  if (to !== undefined) {
+    return (
+      <Link to={to} className={cls} {...rest}>
+        {children}
+      </Link>
+    )
+  }
+  return (
+    <a href={href} className={cls} {...rest}>
+      {children}
+    </a>
   )
 }
 
@@ -865,7 +958,7 @@ export function DataTable<T>({
                   sort?.key === col.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
                 }
                 className={clsx(
-                  'kicker border-b border-hairline px-3 py-2.5 text-ink2',
+                  'kicker border-b border-headerBorder px-3 py-2.5 text-ink2',
                   colAlign(col),
                   col.headerClassName,
                 )}

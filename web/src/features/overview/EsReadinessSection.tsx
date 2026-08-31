@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { VehicleRow, VehicleSummary } from '@shared/logisticsContracts'
-import { InfoDot, VerdictMark, type VerdictKind } from '../../components/ui'
+import { Button, InfoDot, VerdictMark, type VerdictKind } from '../../components/ui'
 import type { EsAnalysis } from './useOverviewData'
 import { ratingLabel } from './esShared'
 import { FactLedger, FactRow, FiguresStrip, ScoreLead, plural } from './overviewShared'
@@ -134,18 +134,22 @@ export function EsReadinessSection({
 
   return (
     <div className="space-y-6" data-testid="es-readiness-section">
-      {/* The capability sentence always leads. The score never outranks it. */}
-      <p className="max-w-[56ch] text-[19px] font-medium leading-normal text-ink">
-        {es.quickSummary}
-      </p>
+      {/* The capability sentence leads; the big score sits to its right at lg,
+          so the width carries them side by side instead of stacked left. */}
+      <div className="lg:grid lg:grid-cols-[1fr_auto] lg:gap-8">
+        <p className="max-w-[56ch] text-[19px] font-medium leading-normal text-ink">
+          {es.quickSummary}
+        </p>
 
-      <ScoreLead
-        score={es.readinessScore}
-        outOf={100}
-        band={ratingLabel[es.readinessRating]}
-        method="Weighted composite of the five component scores below, each already on a 0 to 100 scale: teams 35, qualification health 25, evaluators 15, resilience 15, pipeline 10. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication."
-        testid="es-readiness-score"
-      />
+        <ScoreLead
+          className="mt-4 lg:mt-0 lg:justify-end"
+          score={es.readinessScore}
+          outOf={100}
+          band={ratingLabel[es.readinessRating]}
+          method="Weighted composite of the five component scores below, each already on a 0 to 100 scale: teams 35, qualification health 25, evaluators 15, resilience 15, pipeline 10. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication."
+          testid="es-readiness-score"
+        />
+      </div>
 
       {/* Each component is already 0 to 100; the /100 and the weight in each
           InfoDot make clear they are inputs to the composite, not additive. */}
@@ -187,7 +191,7 @@ export function EsReadinessSection({
 
       <div>
         <p className="kicker text-ink">Team capability</p>
-        <FactLedger className="mt-1">
+        <FactLedger className="mt-1" columns={2}>
           <TeamRow name={es.teams.fieldOps.name} gaps={es.teams.fieldOps.gaps}>
             {`${es.teams.fieldOps.groundTeamsFieldable} ground, ${es.teams.fieldOps.udfTeamsFieldable} UDF ${plural(es.teams.fieldOps.udfTeamsFieldable, 'team')} fieldable (${es.teams.fieldOps.positionCounts.GTL} GTL, ${gtm} GTM, ${es.teams.fieldOps.positionCounts.UDF} UDF)`}
           </TeamRow>
@@ -210,7 +214,7 @@ export function EsReadinessSection({
         <AssignedVehicles vehicles={vehicles} summary={vehicleSummary} />
       )}
 
-      <FactLedger>
+      <FactLedger columns={2}>
         <FactRow
           label={
             <span className="inline-flex items-center gap-1.5">
@@ -291,14 +295,15 @@ export function EsReadinessSection({
         evaluator status in eServices.
       </p>
 
-      <button
-        type="button"
+      <Button
+        variant="outline"
+        size="sm"
         onClick={() => setDeepDiveOpen(true)}
         data-testid="es-deep-dive-button"
-        className="text-sm font-medium text-symbol hover:underline"
+        className="w-fit"
       >
         Open the ES deep dive
-      </button>
+      </Button>
 
       <EsDeepDiveModal es={es} open={deepDiveOpen} onClose={() => setDeepDiveOpen(false)} />
     </div>

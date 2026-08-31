@@ -5,7 +5,7 @@ import clsx from 'clsx'
 import type { ReportMeta, ReportsListResponse } from '@shared/reportContracts'
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useListParam, useOrgScope, useStringParam } from '../lib/urlState'
-import { Banner, EmptyState, PageHeader, Panel, Spinner } from '../components/ui'
+import { Banner, Button, EmptyState, PageHeader, Panel, Spinner } from '../components/ui'
 import ReportViewer from '../features/reports/ReportViewer'
 import { formatTagLabel, reportIcon } from '../features/reports/format'
 
@@ -15,9 +15,6 @@ import { formatTagLabel, reportIcon } from '../features/reports/format'
  * ignored: category is never a color), one search input plus the tag pill
  * row (AND semantics, v1 parity), and the selected report's viewer below.
  */
-
-const QUIET_BUTTON =
-  'inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted'
 
 function useReportsList() {
   return useQuery<ReportsListResponse, ApiError>({
@@ -147,11 +144,11 @@ export default function Reports() {
                 : `${filtered.length} of ${reports.length}`}
             </span>
           )}
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="ml-auto"
             data-testid="report-catalog-toggle"
             onClick={() => setCatalogCollapsed(v => !v)}
-            className={clsx(QUIET_BUTTON, 'ml-auto')}
           >
             {catalogCollapsed ? (
               <ChevronDown className="h-4 w-4" aria-hidden />
@@ -159,7 +156,7 @@ export default function Reports() {
               <ChevronUp className="h-4 w-4" aria-hidden />
             )}
             {catalogCollapsed ? 'Show catalog' : 'Collapse'}
-          </button>
+          </Button>
         </div>
 
         {!catalogCollapsed && (
@@ -229,9 +226,9 @@ export default function Reports() {
                 <Banner
                   kind="error"
                   action={
-                    <button type="button" onClick={() => void listQ.refetch()} className={QUIET_BUTTON}>
+                    <Button variant="secondary" onClick={() => void listQ.refetch()}>
                       <RefreshCw className="h-3 w-3" aria-hidden /> Retry
-                    </button>
+                    </Button>
                   }
                 >
                   Could not load the report catalog from /api/reports (
@@ -263,16 +260,15 @@ export default function Reports() {
                     message="Clear the search or adjust the tags to see more of the catalog."
                     diagnostic={`q=${query ?? ''} tags=${tagFilter.join(',')} matched 0 of ${reports.length} reports`}
                     action={
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
                         onClick={() => {
                           setTagFilter([])
                           setQuery(null)
                         }}
-                        className={QUIET_BUTTON}
                       >
                         Clear search and tags
-                      </button>
+                      </Button>
                     }
                   />
                 </div>

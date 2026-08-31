@@ -132,15 +132,18 @@ export function Section({
         aria-expanded={open}
         aria-controls={bodyId}
         className={clsx(
-          'flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-sunken',
-          open && 'border-b border-hairline',
+          'flex w-full items-center gap-3 rounded-t-xl bg-headerTint px-5 py-4 text-left transition-colors hover:bg-sunken',
+          open && 'border-b border-headerBorder',
         )}
       >
         <ChevronRight
           aria-hidden
-          className={clsx('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-90')}
+          className={clsx('h-4 w-4 shrink-0 text-symbol transition-transform', open && 'rotate-90')}
         />
-        <span className="font-display text-base font-semibold text-ink">{title}</span>
+        <span className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
+          <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
+          {title}
+        </span>
         {status !== undefined && (
           <span className="tnum ml-auto flex shrink-0 items-center gap-2 text-sm text-ink">
             {status}

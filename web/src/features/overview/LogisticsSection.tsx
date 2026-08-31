@@ -168,7 +168,7 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
         />
       )}
 
-      <FactLedger>
+      <FactLedger columns={2}>
         <FactRow label="Equipment">
           {eq.total > 0
             ? `${eq.total} ${plural(eq.total, 'asset')} on record · ${eq.issuedCount} issued to members`
@@ -191,7 +191,7 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
       {logistics.property.length > 0 && (
         <div>
           <p className="kicker text-ink">Property</p>
-          <FactLedger className="mt-1">
+          <FactLedger className="mt-1" columns={2}>
             {logistics.property.map((p, i) => (
               <FactRow key={i} label={p.propCode ?? 'No code'}>
                 {[p.propType, [p.city, p.state].filter(Boolean).join(', ')]

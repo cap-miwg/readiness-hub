@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import type { FeedbackCategory, FeedbackResponse } from '@shared/contracts'
 import { ApiError, submitFeedback } from '../../api/client'
-import { Banner, Modal, Spinner } from '../../components/ui'
+import { Banner, Button, Modal, Spinner } from '../../components/ui'
 
 /** Server caps (server/src/api/feedback.ts feedbackSchema; contracts.ts). */
 export const FEEDBACK_TITLE_MAX = 200
@@ -76,35 +76,24 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
       footer={
         result === null ? (
           <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={close}
-              data-testid="feedback-cancel"
-              className="rounded-md border border-hairline px-3 py-1.5 text-sm font-semibold text-ink hover:border-muted"
-            >
+            <Button variant="secondary" onClick={close} data-testid="feedback-cancel">
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
               onClick={() => void onSubmit()}
               disabled={!canSubmit}
               data-testid="feedback-submit"
-              className="inline-flex items-center gap-2 rounded-md bg-symbol px-3 py-1.5 text-sm font-semibold text-paper hover:opacity-90 disabled:opacity-50"
             >
               {submitting && <Spinner className="text-paper" />}
               {submitting ? 'Sending...' : 'Send feedback'}
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="flex items-center justify-end">
-            <button
-              type="button"
-              onClick={close}
-              data-testid="feedback-done"
-              className="rounded-md bg-symbol px-3 py-1.5 text-sm font-semibold text-paper hover:opacity-90"
-            >
+            <Button variant="primary" onClick={close} data-testid="feedback-done">
               Done
-            </button>
+            </Button>
           </div>
         )
       }

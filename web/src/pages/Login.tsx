@@ -11,7 +11,7 @@ import {
   type DevUser,
 } from '../api/client'
 import BrandMark from '../components/BrandMark'
-import { Badge, Banner, Card, Spinner } from '../components/ui'
+import { Badge, Banner, Button, Card, LinkButton, Spinner } from '../components/ui'
 
 /**
  * Maps the ?error= code the auth callback redirects with to a readable
@@ -131,25 +131,28 @@ export default function Login() {
                 Could not reach the server to determine sign-in options. Check that the app service
                 is running, then try again.
               </Banner>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-full"
                 onClick={() => setProbeAttempt(n => n + 1)}
-                className="w-full rounded-md border border-hairline px-4 py-2 text-sm font-semibold text-ink hover:border-muted"
               >
                 Try again
-              </button>
+              </Button>
             </div>
           )}
 
           {probe.state === 'google' && !meQ.isPending && (
             <div className="space-y-4 py-2 text-center">
-              <a
+              <LinkButton
+                variant="primary"
+                size="lg"
                 href="/auth/login"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-symbol px-4 py-2.5 font-display font-semibold text-paper transition-opacity hover:opacity-90"
+                className="w-full gap-2 py-2.5 font-display"
               >
                 <LogIn className="h-5 w-5" aria-hidden />
                 Continue with Google
-              </a>
+              </LinkButton>
               <p className="text-xs text-ink2">
                 Access is limited to this deployment's allowed Google Workspace domains (for
                 example, your wing's cap.gov domain). Personal Gmail accounts cannot sign in. If
@@ -213,15 +216,15 @@ export default function Login() {
                     placeholder="CAPID or full email"
                     className="min-w-0 flex-1 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink placeholder:text-ink2 focus:border-symbol focus:outline-none disabled:opacity-50"
                   />
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    className="shrink-0"
                     data-testid="dev-login-member-submit"
                     disabled={pendingEmail !== null || memberInput.trim() === ''}
                     onClick={() => void onPreviewMember()}
-                    className="shrink-0 rounded-md bg-symbol px-4 py-1.5 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     Sign in
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

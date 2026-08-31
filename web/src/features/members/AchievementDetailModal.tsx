@@ -49,7 +49,7 @@ export default function AchievementDetailModal({
   const groups = detail !== undefined ? groupCadetRequirements(detail.requirements) : []
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="lg" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
       <div data-testid="cadet-achievement-modal" className="space-y-4">
         {q.isPending && open ? (
           <div className="flex justify-center py-8">
@@ -61,7 +61,7 @@ export default function AchievementDetailModal({
           <p className="text-sm text-ink2">No requirement detail is available for this achievement.</p>
         ) : (
           <>
-            <div className="border-b border-hairline pb-4">
+            <div className="rounded-lg bg-sunken p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="kicker text-ink2">
                   {detail.rank !== null ? `${detail.rank} · ` : ''}
@@ -88,7 +88,7 @@ export default function AchievementDetailModal({
                         {group.reqs.filter(r => r.completed).length} / {group.reqs.length}
                       </span>
                     </div>
-                    <div>
+                    <div className="sm:grid sm:grid-cols-2 sm:gap-x-8">
                       {group.reqs.map(req => (
                         <div
                           key={req.key}
