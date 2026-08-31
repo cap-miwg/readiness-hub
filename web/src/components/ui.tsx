@@ -316,6 +316,28 @@ const findingChip: Record<FindingCategory, { word: string; className: string }> 
   plan: { word: 'Plan', className: 'text-symbol' },
 }
 
+/**
+ * The category chip (glyph + word) at the head of a finding: fixed-width so a
+ * column of findings aligns. Shared by FindingRow and the Respond modal so both
+ * carry identical verdict styling. Aria-hidden glyph is paired with a word.
+ */
+export function FindingChip({ category, className }: { category: FindingCategory; className?: string }) {
+  const chip = findingChip[category]
+  return (
+    <span
+      className={clsx(
+        'inline-flex w-[5.25rem] shrink-0 items-baseline gap-1.5 font-display text-[13px] font-semibold uppercase tracking-[0.06em]',
+        chip.className,
+        className,
+      )}
+    >
+      <VerdictGlyph kind={category} />
+      <span className="sr-only">{VERDICT_SR[category]} </span>
+      {chip.word}
+    </span>
+  )
+}
+
 export interface FindingRowProps {
   category: FindingCategory
   /** Optional rank index rendered before the chip. */
@@ -332,7 +354,6 @@ export interface FindingRowProps {
 }
 
 export function FindingRow({ category, index, children, action, footer }: FindingRowProps) {
-  const chip = findingChip[category]
   return (
     <li className="border-b border-hairline py-3.5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-nowrap">
@@ -341,16 +362,7 @@ export function FindingRow({ category, index, children, action, footer }: Findin
             {index}
           </span>
         )}
-        <span
-          className={clsx(
-            'inline-flex w-[5.25rem] shrink-0 items-baseline gap-1.5 font-display text-[13px] font-semibold uppercase tracking-[0.06em]',
-            chip.className,
-          )}
-        >
-          <VerdictGlyph kind={category} />
-          <span className="sr-only">{VERDICT_SR[category]} </span>
-          {chip.word}
-        </span>
+        <FindingChip category={category} />
         <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
         {action !== undefined && (
           <span className="shrink-0 whitespace-nowrap text-sm sm:ml-auto">{action}</span>
