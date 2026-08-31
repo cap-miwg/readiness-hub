@@ -26,6 +26,7 @@ import {
   type JsonRequirementStatus,
   type JsonSeniorDuty,
   type JsonSeniorTrack,
+  type LogisticsAssetSlice,
   type OrgInfo,
   type PlConfigSlice,
   type ReportData,
@@ -592,6 +593,84 @@ export async function loadReportData(
       createdAt: r.created_at,
       cleared: r.cleared,
     }))
+  }
+
+  if (need.has('logistics')) {
+    // Read-only ORMS view (shares the tables api/logistics.ts serves), scoped
+    // by owning orgid. One flat asset list; the generator labels and sorts it.
+    // Vehicles carry a CAP vehicle number (cap_id), never a member CAPID, and
+    // no issued-to CAPID is selected, so the slice is PII-free.
+    const [vehRes, eqRes, propRes] = await Promise.all([
+      pool.query<{
+        orgid: number
+        cap_id: string | null
+        veh_type: string | null
+        yr_mfgr: string | null
+        make: string | null
+        roadable: boolean | null
+      }>(
+        `SELECT DISTINCT ON (cap_id) orgid, cap_id, veh_type, yr_mfgr, make, roadable
+         FROM vehicles WHERE orgid = ANY($1::int[]) ORDER BY cap_id`,
+        scopeParam,
+      ),
+      pool.query<{
+        orgid: number
+        assetcd: string | null
+        noun: string | null
+        make: string | null
+        model: string | null
+        status: string | null
+      }>(
+        `SELECT orgid, assetcd, noun, make, model, status
+         FROM equipment WHERE orgid = ANY($1::int[]) ORDER BY noun, assetcd`,
+        scopeParam,
+      ),
+      pool.query<{
+        orgid: number
+        prop_code: string | null
+        prop_type: string | null
+        city: string | null
+        state: string | null
+      }>(
+        `SELECT orgid, prop_code, prop_type, city, state
+         FROM property WHERE orgid = ANY($1::int[]) ORDER BY prop_type, prop_code`,
+        scopeParam,
+      ),
+    ])
+    const assets: LogisticsAssetSlice[] = []
+    for (const v of vehRes.rows) {
+      assets.push({
+        orgid: v.orgid,
+        kind: 'vehicle',
+        assetId: v.cap_id ?? '',
+        label: v.veh_type ?? v.make ?? '',
+        detail: v.yr_mfgr ?? '',
+        status: v.roadable === true ? 'Roadable' : v.roadable === false ? 'Not roadable' : 'Unknown',
+      })
+    }
+    for (const e of eqRes.rows) {
+      const makeModel = [e.make, e.model].filter(s => s !== null && s !== '').join(' ')
+      assets.push({
+        orgid: e.orgid,
+        kind: 'equipment',
+        assetId: e.assetcd ?? '',
+        label: e.noun ?? '',
+        detail: makeModel,
+        status: (e.status ?? '').trim(),
+      })
+    }
+    for (const p of propRes.rows) {
+      const loc = [p.city, p.state].filter(s => s !== null && s !== '').join(', ')
+      assets.push({
+        orgid: p.orgid,
+        kind: 'property',
+        assetId: p.prop_code ?? '',
+        label: p.prop_type ?? '',
+        detail: '',
+        status: loc,
+      })
+    }
+    data.logistics = assets
   }
 
   if (need.has('cac')) {

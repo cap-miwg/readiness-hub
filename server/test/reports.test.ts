@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { listReportMeta, REPORTS_BY_ID, REPORT_DEFINITIONS } from '../src/reports/catalog.js'
 import {
   generateApproachingAgeMilestoneReport,
+  generateLogisticsReport,
   generateMembershipLapseReport,
   generateNearPromotionReport,
   generatePromotionEligibilityReport,
@@ -37,14 +38,15 @@ const EXPECTED_IDS = [
   'quiet-members',
   'cac-representatives',
   'finding-acks',
+  'logistics-property',
 ]
 
 describe('report catalog', () => {
-  it('carries all 20 v1 reports plus the v2 participation and cleared-findings reports with unique ids', () => {
+  it('carries all 20 v1 reports plus the v2 participation, cleared-findings, and logistics reports with unique ids', () => {
     const metas = listReportMeta()
-    expect(metas).toHaveLength(23)
+    expect(metas).toHaveLength(24)
     const ids = metas.map(m => m.id)
-    expect(new Set(ids).size).toBe(23)
+    expect(new Set(ids).size).toBe(24)
     expect(ids.slice().sort()).toEqual(EXPECTED_IDS.slice().sort())
     for (const id of EXPECTED_IDS) expect(REPORTS_BY_ID.has(id)).toBe(true)
   })
@@ -352,5 +354,56 @@ describe('TLC compliance views', () => {
     expect(row['unit']).toBe('GLR-MI-205')
     expect(row['qualified']).toBe(1)
     expect(row['compliance']).toBe('Needs TLC')
+  })
+})
+
+describe('generateLogisticsReport: the Logistics and Property inventory', () => {
+  const orgs = new Map([
+    [
+      205,
+      {
+        orgid: 205,
+        region: 'GLR',
+        wing: 'MI',
+        unit: '205',
+        nextLevel: null,
+        name: 'Alpha',
+        type: 'SQUADRON',
+        scope: '',
+      },
+    ],
+  ])
+
+  it('renders one row per asset with unit, category, and status, vehicles first', () => {
+    const data = emptyReportData({
+      orgid: 205,
+      orgs,
+      logistics: [
+        { orgid: 205, kind: 'equipment', assetId: 'E-2', label: 'Radio', detail: 'Motorola XPR', status: 'Serviceable' },
+        { orgid: 205, kind: 'vehicle', assetId: 'V-1', label: 'Van', detail: '2019', status: 'Roadable' },
+        { orgid: 205, kind: 'property', assetId: 'P-3', label: 'Building', detail: '', status: 'Lansing, MI' },
+      ],
+    })
+    const result = generateLogisticsReport(data)
+    expect(result.columns.map(c => c.key)).toEqual([
+      'unit',
+      'category',
+      'assetId',
+      'name',
+      'detail',
+      'status',
+    ])
+    expect(result.rows).toHaveLength(3)
+    // Vehicles sort ahead of equipment, equipment ahead of property.
+    expect(result.rows.map(r => r['category'])).toEqual(['Vehicle', 'Equipment', 'Property'])
+    const veh = result.rows[0]
+    expect(veh?.['unit']).toBe('GLR-MI-205')
+    expect(veh?.['assetId']).toBe('V-1')
+    expect(veh?.['name']).toBe('Van')
+    expect(veh?.['detail']).toBe('2019')
+    expect(veh?.['status']).toBe('Roadable')
+    expect(result.meta?.['vehicleCount']).toBe(1)
+    expect(result.meta?.['equipmentCount']).toBe(1)
+    expect(result.meta?.['propertyCount']).toBe(1)
   })
 })

@@ -47,6 +47,7 @@ import {
 import type {
   DutySlice,
   JsonOrgStatsMetrics,
+  LogisticsAssetSlice,
   OrgInfo,
   ReportData,
   ReportMember,
@@ -2386,4 +2387,50 @@ export function generateFindingAcksReport(data: ReportData): ReportResult {
       scope: a.descendants ? 'Sub-units' : 'Self',
     }))
   return finish(data, columns, rows, data.findingAcks.length, { clearedTotal: rows.length })
+}
+
+// --- Logistics and Property (V2 module: read-only ORMS view, api/logistics.ts) ---
+
+const LOGISTICS_KIND_LABEL: Record<LogisticsAssetSlice['kind'], string> = {
+  vehicle: 'Vehicle',
+  equipment: 'Equipment',
+  property: 'Property',
+}
+const LOGISTICS_KIND_ORDER: Record<LogisticsAssetSlice['kind'], number> = {
+  vehicle: 0,
+  equipment: 1,
+  property: 2,
+}
+
+export function generateLogisticsReport(data: ReportData): ReportResult {
+  const columns = [
+    col('unit', 'Unit'),
+    col('category', 'Category'),
+    col('assetId', 'Asset'),
+    col('name', 'Type / Name'),
+    col('detail', 'Detail'),
+    col('status', 'Status'),
+  ]
+  const rows: Row[] = [...data.logistics]
+    .sort((a, b) => {
+      const ko = LOGISTICS_KIND_ORDER[a.kind] - LOGISTICS_KIND_ORDER[b.kind]
+      if (ko !== 0) return ko
+      const un = unitDisplayName(data.orgs, a.orgid).localeCompare(unitDisplayName(data.orgs, b.orgid))
+      if (un !== 0) return un
+      return a.assetId.localeCompare(b.assetId, undefined, { numeric: true })
+    })
+    .map(a => ({
+      orgid: a.orgid,
+      unit: unitDisplayName(data.orgs, a.orgid),
+      category: LOGISTICS_KIND_LABEL[a.kind],
+      assetId: a.assetId,
+      name: a.label,
+      detail: a.detail,
+      status: a.status,
+    }))
+  return finish(data, columns, rows, data.logistics.length, {
+    vehicleCount: data.logistics.filter(a => a.kind === 'vehicle').length,
+    equipmentCount: data.logistics.filter(a => a.kind === 'equipment').length,
+    propertyCount: data.logistics.filter(a => a.kind === 'property').length,
+  })
 }

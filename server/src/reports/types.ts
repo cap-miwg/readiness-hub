@@ -229,6 +229,26 @@ export interface FindingAckSlice {
   cleared: boolean
 }
 
+/**
+ * One logistics asset (vehicle, equipment, or property) for the Logistics and
+ * Property report. Read-only view over the ORMS mirror tables (api/logistics.ts
+ * is the system of record's read endpoint). No member PII: vehicles carry a CAP
+ * vehicle number, not a member CAPID; equipment/property carry asset codes only,
+ * and the issued-to CAPID never leaves SQL.
+ */
+export interface LogisticsAssetSlice {
+  orgid: number
+  kind: 'vehicle' | 'equipment' | 'property'
+  /** CAP vehicle number, equipment asset code, or property code. Never a member CAPID. */
+  assetId: string
+  /** Vehicle type, equipment noun, or property type. */
+  label: string
+  /** Model year (vehicle) or make/model (equipment); '' when unknown. */
+  detail: string
+  /** Roadable text (vehicle), status/condition (equipment), or location (property). */
+  status: string
+}
+
 /** What a report definition asks the loader to fetch. */
 export type ReportDataNeed =
   | 'memberLevelProgress'
@@ -251,6 +271,7 @@ export type ReportDataNeed =
   | 'cac'
   | 'participation'
   | 'findingAcks'
+  | 'logistics'
 
 export interface ReportData {
   asOf: Date
@@ -282,6 +303,7 @@ export interface ReportData {
   plConfig: PlConfigSlice | null
   participation: ParticipationSlice
   findingAcks: FindingAckSlice[]
+  logistics: LogisticsAssetSlice[]
 }
 
 /** Empty scaffold for tests and for defaulting unloaded slices. */
@@ -313,6 +335,7 @@ export function emptyReportData(over: Partial<ReportData> = {}): ReportData {
     plConfig: null,
     participation: { units: [], quietMembers: null },
     findingAcks: [],
+    logistics: [],
     ...over,
   }
 }

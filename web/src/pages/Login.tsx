@@ -54,6 +54,7 @@ export default function Login() {
   const [probeAttempt, setProbeAttempt] = useState(0)
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const [devError, setDevError] = useState<string | null>(null)
+  const [memberInput, setMemberInput] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -84,6 +85,22 @@ export default function Login() {
       setDevError(err instanceof Error ? err.message : 'Sign-in failed')
       setPendingEmail(null)
     }
+  }
+
+  // Dev-only "preview as a member": send the typed email as-is, or, when the
+  // input is a bare CAPID number, append the workspace domain the app already
+  // knows (the quick-pick users' domain; My Progress resolves on the CAPID
+  // local part, so the exact domain does not affect matching).
+  const onPreviewMember = async () => {
+    const raw = memberInput.trim()
+    if (raw === '') {
+      setDevError('Enter a member email or CAPID.')
+      return
+    }
+    const domain =
+      (probe.state === 'dev' ? probe.users[0]?.email.split('@')[1] : undefined) ?? 'example.org'
+    const email = /^\d{1,9}$/.test(raw) ? `${raw}@${domain}` : raw
+    await onDevLogin(email)
   }
 
   return (
@@ -176,6 +193,37 @@ export default function Login() {
                   ))}
                 </ul>
               )}
+
+              <div className="space-y-2 border-t border-hairline pt-3">
+                <label htmlFor="dev-preview-member" className="block text-xs font-semibold text-ink">
+                  Preview as a member
+                </label>
+                <p className="text-xs text-ink2">
+                  Dev only: enter a member's CAPID or email to sign in as them and preview their My
+                  Progress on real data.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    id="dev-preview-member"
+                    data-testid="dev-login-member-input"
+                    type="text"
+                    value={memberInput}
+                    onChange={e => setMemberInput(e.target.value)}
+                    disabled={pendingEmail !== null}
+                    placeholder="CAPID or full email"
+                    className="min-w-0 flex-1 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink placeholder:text-ink2 focus:border-symbol focus:outline-none disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    data-testid="dev-login-member-submit"
+                    disabled={pendingEmail !== null || memberInput.trim() === ''}
+                    onClick={() => void onPreviewMember()}
+                    className="shrink-0 rounded-md bg-symbol px-4 py-1.5 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    Sign in
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </Card>

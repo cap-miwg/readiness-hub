@@ -16,6 +16,7 @@ import {
   generateCadetProtectionReport,
   generateDiscrepanciesReport,
   generateFindingAcksReport,
+  generateLogisticsReport,
   generateEncampmentReport,
   generateMembershipLapseReport,
   generateMostNeededTraining,
@@ -341,6 +342,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     },
     needs: ['findingAcks'],
     generate: generateFindingAcksReport,
+  },
+  {
+    meta: {
+      id: 'logistics-property',
+      title: 'Logistics and Property',
+      description:
+        'Every vehicle, equipment item, and property record in scope with its unit, type, and status (read-only view of the ORMS data)',
+      icon: 'List',
+      accent: 'blue',
+      tags: ['readiness'],
+    },
+    needs: ['logistics'],
+    generate: generateLogisticsReport,
   },
 ]
 
