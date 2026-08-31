@@ -104,39 +104,110 @@ function flattenChart(
   return out
 }
 
+// Browser <canvas> has a per-dimension pixel cap (~16384px on most engines);
+// past it toDataURL() yields an empty canvas. Wide Wing trees hit this.
+const MAX_CANVAS_PX = 16384
+
+interface ChartImage {
+  dataUrl: string
+  width: number
+  height: number
+}
+
+/**
+ * Capture the full-width chart CONTENT node, never the overflow-auto scroll
+ * container (which clips everything past the viewport to blank white, the
+ * reported export bug). Scale is clamped so a very wide tree cannot blow past
+ * the canvas cap and produce an empty image.
+ */
+async function captureChartCanvas(node: HTMLElement): Promise<HTMLCanvasElement> {
+  const html2canvas = (await import('html2canvas')).default
+  const w = node.scrollWidth
+  const h = node.scrollHeight
+  const scale = Math.max(1, Math.min(2, MAX_CANVAS_PX / Math.max(w, h)))
+  return html2canvas(node, {
+    backgroundColor: '#ffffff',
+    scale,
+    width: w,
+    height: h,
+    windowWidth: w,
+    windowHeight: h,
+  })
+}
+
 async function exportChartPdf(
   root: OrgChartNode,
   orgName: string,
   descendants: boolean,
   hideVacant: boolean,
   commandChainOnly: boolean,
+  image: ChartImage | null,
 ): Promise<void> {
   const rows = flattenChart(root, hideVacant, commandChainOnly)
   const { jsPDF, autoTable } = await loadPdfLibs()
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-  let y = 15
-  doc.setFontSize(16)
-  doc.setFont('helvetica', 'bold')
-  doc.text('Organizational Chart', doc.internal.pageSize.getWidth() / 2, y, { align: 'center' })
-  y += 8
-  doc.setFontSize(10)
-  doc.setFont('helvetica', 'normal')
-  doc.text(`Unit: ${orgName}${descendants ? ' (including sub-units)' : ''}`, 15, y)
-  y += 5
+  // Landscape so a wide tree image fits page width; scale-to-fit one page
+  // (tiling deferred, see report). The flat table is kept as a data page.
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  const pageW = doc.internal.pageSize.getWidth()
+  const pageH = doc.internal.pageSize.getHeight()
+  const margin = 12
+
   const filters: string[] = []
   if (hideVacant) filters.push('vacant positions hidden')
   if (commandChainOnly) filters.push('command chain only')
-  doc.text(`Filters: ${filters.length > 0 ? filters.join(', ') : 'none'}`, 15, y)
-  y += 5
-  doc.text(`Generated: ${new Date().toLocaleString()}`, 15, y)
+  const filterText = filters.length > 0 ? filters.join(', ') : 'none'
+  const generated = new Date().toLocaleString()
+
+  const heading = (title: string): number => {
+    let y = 14
+    doc.setFontSize(16)
+    doc.setFont('helvetica', 'bold')
+    doc.text(title, pageW / 2, y, { align: 'center' })
+    y += 7
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'normal')
+    doc.text(`Unit: ${orgName}${descendants ? ' (including sub-units)' : ''}`, margin, y)
+    y += 5
+    doc.text(`Filters: ${filterText}`, margin, y)
+    y += 5
+    doc.text(`Generated: ${generated}`, margin, y)
+    return y + 6
+  }
+
+  // Page 1: the visual chart image, scaled to fit one landscape page.
+  const y = heading('Organizational Chart')
+  if (image) {
+    const availW = pageW - margin * 2
+    const availH = pageH - y - margin
+    const ratio = image.width / image.height
+    let drawW = availW
+    let drawH = drawW / ratio
+    if (drawH > availH) {
+      drawH = availH
+      drawW = drawH * ratio
+    }
+    doc.addImage(image.dataUrl, 'PNG', (pageW - drawW) / 2, y, drawW, drawH)
+  } else {
+    doc.setFont('helvetica', 'italic')
+    doc.setFontSize(10)
+    doc.text(
+      'Visual chart unavailable (the desktop chart is hidden at this screen size). The position data follows.',
+      margin,
+      y + 6,
+    )
+  }
+
+  // Page 2: the flat indented position table, kept as the text/data export.
+  doc.addPage('a4', 'landscape')
+  const tableY = heading('Organizational Chart (position data)')
   autoTable(doc, {
-    startY: y + 8,
+    startY: tableY,
     head: [['Position', 'Chain', 'Members', 'Status']],
     body: rows.map(r => [' '.repeat(r.depth * 3) + r.title, r.chain, r.members, r.status]),
     styles: { fontSize: 8, cellPadding: 2 },
     // Symbol Blue #001871, the one chromatic voice (design plan section 3).
     headStyles: { fillColor: [0, 24, 113], textColor: 255, fontStyle: 'bold', fontSize: 8 },
-    margin: { left: 15, right: 15 },
+    margin: { left: margin, right: margin },
     theme: 'grid',
   })
   doc.save(`${slugify(orgName)}-org-chart-${new Date().toISOString().slice(0, 10)}.pdf`)
@@ -176,16 +247,16 @@ function ChartNode({
     <div className="mx-2 my-1 flex flex-col items-center">
       <div
         data-testid={`orgchart-node-${node.id}`}
-        className="relative z-10 mb-3 w-56 rounded-md border border-hairline bg-paper"
+        className="relative z-10 mb-3 w-56 overflow-hidden rounded-md border border-hairline bg-paper"
       >
         <div
-          className="flex items-center justify-center gap-1 border-b border-hairline px-3 py-2 text-center"
+          className="flex items-center justify-center gap-1 border-b border-hairline bg-gray20 px-3 py-2 text-center"
           title={node.title}
         >
           <span
             className={clsx(
               'kicker flex-1 whitespace-normal text-center leading-tight',
-              isChain ? 'font-bold text-ink' : 'text-ink2',
+              isChain ? 'font-bold text-ink' : 'text-ink',
             )}
           >
             {node.title}
@@ -240,14 +311,14 @@ function ChartNode({
 
       {hasChildren && !isCollapsed && (
         <div className="relative flex w-full flex-col items-center">
-          <div className="h-4 w-px bg-hairline" />
+          <div className="h-4 w-px bg-edge" />
           <div className="relative flex items-start justify-center gap-2">
             {children.length > 1 && (
-              <div className="absolute left-0 right-0 top-0 h-px w-full bg-hairline" />
+              <div className="absolute left-0 right-0 top-0 h-px w-full bg-edge" />
             )}
             {children.map(child => (
               <div key={child.id} className="relative flex flex-col items-center">
-                {children.length > 1 && <div className="h-4 w-px bg-hairline" />}
+                {children.length > 1 && <div className="h-4 w-px bg-edge" />}
                 <ChartNode
                   node={child}
                   hideVacant={hideVacant}
@@ -557,7 +628,11 @@ export default function OrgChart() {
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [exportingPng, setExportingPng] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
+  // canvasRef is the overflow-auto scroll container; contentRef is the inner
+  // full-width node that is actually captured for export (Deliverable 1).
   const canvasRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
 
   const chartQ = useQuery<OrgChartResponse, ApiError>({
     queryKey: ['orgchart', orgid, scope.descendants],
@@ -595,20 +670,38 @@ export default function OrgChart() {
     setExpanded(fullyExpanded ? new Set() : new Set(allIds))
   }
 
+  // The desktop canvas is display:none below lg, so its content node then has
+  // no layout box and would capture as a blank image. Detect that up front.
+  const chartCapturable = () => {
+    const node = contentRef.current
+    return node !== null && node.scrollWidth > 0 && node.offsetParent !== null
+  }
+
+  const captureChart = async (): Promise<HTMLCanvasElement | null> => {
+    const node = contentRef.current
+    if (node === null || !chartCapturable()) return null
+    // Fully expand first so the capture is the whole tree, not a collapsed view.
+    if (!fullyExpanded) {
+      setExpanded(new Set(allIds))
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+    }
+    return captureChartCanvas(node)
+  }
+
   const onExportPng = async () => {
-    const el = canvasRef.current
-    if (!el) return
     setExportError(null)
+    if (!chartCapturable()) {
+      setExportError(
+        'The chart image needs the desktop chart, which is hidden on narrow screens. Widen the window (or use a larger display) and try again.',
+      )
+      return
+    }
     setExportingPng(true)
     try {
-      const html2canvas = (await import('html2canvas')).default
-      const canvas = await html2canvas(el, {
-        backgroundColor: '#ffffff',
-        scale: 2,
-        width: el.scrollWidth,
-        height: el.scrollHeight,
-        windowWidth: el.scrollWidth,
-      })
+      const canvas = await captureChart()
+      if (canvas === null) throw new Error('chart node was not available to capture')
       downloadDataUrl(
         canvas.toDataURL('image/png'),
         `${slugify(displayOrgName)}-org-chart-${new Date().toISOString().slice(0, 10)}.png`,
@@ -621,6 +714,46 @@ export default function OrgChart() {
       setExportingPng(false)
     }
   }
+
+  const onExportPdf = async () => {
+    if (root === null) return
+    setExportError(null)
+    setExportingPdf(true)
+    try {
+      let image: ChartImage | null = null
+      const canvas = await captureChart()
+      if (canvas !== null) {
+        image = {
+          dataUrl: canvas.toDataURL('image/png'),
+          width: canvas.width,
+          height: canvas.height,
+        }
+      }
+      await exportChartPdf(
+        root,
+        displayOrgName,
+        scope.descendants,
+        hideVacant,
+        commandChainOnly,
+        image,
+      )
+    } catch (err) {
+      setExportError(`PDF export failed: ${err instanceof Error ? err.message : String(err)}.`)
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
+  // Chart header band (Deliverable 3): captured into the PNG/PDF, so the image
+  // carries a title, filter summary, and generated date.
+  const filterParts = [hideVacant ? 'Vacant hidden' : 'Vacant shown']
+  if (commandChainOnly) filterParts.push('Command chain only')
+  const filterSummary = filterParts.join(' / ')
+  const generatedLabel = new Date().toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
 
   const allInViewVacant = root !== null && hideVacant && root.vacant
 
@@ -684,21 +817,11 @@ export default function OrgChart() {
           <button
             type="button"
             data-testid="orgchart-export-pdf"
-            onClick={() => {
-              if (root) {
-                void exportChartPdf(
-                  root,
-                  displayOrgName,
-                  scope.descendants,
-                  hideVacant,
-                  commandChainOnly,
-                )
-              }
-            }}
-            disabled={root === null}
+            onClick={() => void onExportPdf()}
+            disabled={root === null || exportingPdf}
             className={QUIET_BUTTON}
           >
-            <FileDown className="h-4 w-4" aria-hidden /> PDF
+            {exportingPdf ? <Spinner /> : <FileDown className="h-4 w-4" aria-hidden />} PDF
           </button>
         </div>
       </div>
@@ -762,7 +885,21 @@ export default function OrgChart() {
             data-testid="orgchart-canvas"
             className="hidden min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:block lg:px-10"
           >
-            <div className="inline-block min-w-full">
+            <div ref={contentRef} className="inline-block min-w-full">
+              <div
+                data-testid="orgchart-header-band"
+                className="mb-6 rounded-md bg-symbol px-4 py-3 text-paper"
+              >
+                <div className="font-display text-lg font-semibold leading-tight">
+                  {displayOrgName}
+                  {scope.descendants ? ' (including sub-units)' : ''}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                  <span>{filterSummary}</span>
+                  <span aria-hidden>·</span>
+                  <span>Generated {generatedLabel}</span>
+                </div>
+              </div>
               <div className="flex flex-col items-center">
                 <ChartNode
                   node={root}
