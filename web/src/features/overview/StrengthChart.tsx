@@ -138,9 +138,18 @@ export function StrengthChart({
   // separate figure: named as such, and only shown beside the 12-month view.
   const yearAgoDelta =
     activePeriod === 12 && typeof delta === 'number' && delta !== windowDelta ? delta : null
+  // n counts monthly readings, not elapsed months: 12 readings run Aug 2025 to
+  // Jul 2026, which is 11 months between the endpoints, so a bare "over 12
+  // months" was one out. Naming the closing month makes n mean the window it
+  // actually describes (and the one the period chip selects) rather than a
+  // duration.
+  const spanLabel =
+    last !== undefined
+      ? `the ${n} ${n === 1 ? 'month' : 'months'} to ${formatMonthKey(last.month)}`
+      : `${n} months`
   const ariaLabel =
     first !== undefined && last !== undefined
-      ? `Total strength over ${n} months: ${first.total} in ${formatMonthKey(first.month)} to ${last.total} in ${formatMonthKey(last.month)}, a change of ${signed(windowDelta)}.`
+      ? `Total strength over ${spanLabel}: ${first.total} in ${formatMonthKey(first.month)} to ${last.total} in ${formatMonthKey(last.month)}, a change of ${signed(windowDelta)}.`
       : 'Total strength over time'
 
   return (
@@ -308,7 +317,7 @@ export function StrengthChart({
 
       {caption !== '' && (
         <div className="tnum mt-1 text-sm text-ink2">
-          {caption} <span className="text-ink">over {n} months</span>
+          {caption} <span className="text-ink">over {spanLabel}</span>
           {yearAgoDelta !== null && ` · net ${signed(yearAgoDelta)} against the same month a year ago`}
         </div>
       )}

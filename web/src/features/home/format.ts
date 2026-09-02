@@ -57,20 +57,59 @@ export function nextActionLead(sentence: string): string {
     )
 }
 
-/**
- * The "8 of 12 months" shape a checklist detail uses for a fractional
- * requirement. Anything else (a level name, a duty status) has no fraction.
- */
-export function fractionOf(
-  detail: string | null | undefined,
-): { current: number; required: number } | null {
-  if (detail === null || detail === undefined) return null
-  const m = /^(\d+)\s+of\s+(\d+)\b/.exec(detail.trim())
-  if (m === null) return null
-  const current = Number(m[1])
-  const required = Number(m[2])
-  if (!Number.isInteger(current) || !Number.isInteger(required) || required <= 0) return null
+export interface Fraction {
+  current: number
+  required: number
+}
+
+function fraction(current: number, required: number): Fraction | null {
+  if (!Number.isInteger(current) || !Number.isInteger(required)) return null
+  if (current < 0 || required <= 0) return null
   return { current: Math.min(current, required), required }
+}
+
+/**
+ * The fraction buried in a checklist detail, whichever phrasing the server
+ * reached for. Four shapes carry a real numerator and denominator:
+ *
+ *   "30 of 48 months"               senior time in grade, membership time
+ *                                   (api/myProgress.ts seniorShape)
+ *   "2/5 modules completed"         cadet leadership and aerospace modules
+ *                                   (domain/cadet.ts moduleCompletion)
+ *   "In Progress (21 / 48 months)"  senior duty requirement
+ *                                   (domain/senior.ts dutyStatusString)
+ *   "27 days (need 29 more days)"   cadet time in grade; states the remainder
+ *                                   rather than the total, so the denominator
+ *                                   is done + remaining (domain/cadet.ts)
+ *
+ * Everything else a detail can hold (a level name, "Passed", "Completed on
+ * 2026-08-20", "92% on 2026-03-14 (Written Test)", "No HFZ record found")
+ * carries no fraction and returns null, which leaves the row a plain
+ * check-or-empty line. The date shapes are ISO with dashes, so no date can be
+ * mistaken for a slash fraction.
+ */
+export function fractionOf(detail: string | null | undefined): Fraction | null {
+  if (detail === null || detail === undefined) return null
+  const s = detail.trim()
+
+  const of = /^(\d+)\s+of\s+(\d+)\b/.exec(s)
+  if (of !== null) return fraction(Number(of[1]), Number(of[2]))
+
+  const slash = /^(\d+)\s*\/\s*(\d+)\b/.exec(s)
+  if (slash !== null) return fraction(Number(slash[1]), Number(slash[2]))
+
+  const remaining = /^(\d+)\s+days?\s*\(\s*need\s+(\d+)\s+more\s+days?\s*\)/i.exec(s)
+  if (remaining !== null) {
+    const done = Number(remaining[1])
+    return fraction(done, done + Number(remaining[2]))
+  }
+
+  const parenthesised = /\(\s*(\d+)\s*\/\s*(\d+)\b/.exec(s)
+  if (parenthesised !== null) {
+    return fraction(Number(parenthesised[1]), Number(parenthesised[2]))
+  }
+
+  return null
 }
 
 /** "Friday 29 August 2026" for the greeting kicker. */

@@ -185,25 +185,57 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
       }
     }
     place()
+    // Is the trigger still painted? Its rect can sit inside the viewport and
+    // yet be clipped away by a scrolling ancestor (a modal body), so ask the
+    // browser what is actually on top at the glyph's centre. The tooltip is
+    // always offset 6px clear of the trigger, so it can never be its own hit.
+    const triggerVisible = () => {
+      const btn = btnRef.current
+      if (!btn) return false
+      const b = btn.getBoundingClientRect()
+      if (b.bottom <= 0 || b.top >= window.innerHeight) return false
+      if (b.right <= 0 || b.left >= window.innerWidth) return false
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+      return hit !== null && btn.contains(hit)
+    }
+    // Scroll REPOSITIONS rather than dismisses: InfoDot is now used inside
+    // Modal, whose body is a scroll container, so closing on any capture-phase
+    // scroll made a long tooltip impossible to read there. Only when the
+    // trigger itself has scrolled out of sight is there nothing left to anchor
+    // to, and then the tooltip goes with it.
+    const follow = () => {
+      if (!triggerVisible()) {
+        setOpen(false)
+        return
+      }
+      place()
+    }
     const onDown = (e: MouseEvent) => {
       const t = e.target
       if (!(t instanceof Node)) return
       if (btnRef.current?.contains(t) || tipRef.current?.contains(t)) return
       setOpen(false)
     }
+    // Escape belongs to the top-most transient layer. Modal listens for it on
+    // `document` too, and its stopPropagation() cannot stop a sibling listener
+    // bound to the same node, so one Escape would close the tooltip AND the
+    // modal under it. Consuming the event on the CAPTURE phase (before it can
+    // reach any bubble-phase handler) keeps the layers in order: the first
+    // Escape closes the tooltip, a second closes the modal.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      e.stopImmediatePropagation()
+      setOpen(false)
     }
-    const reposition = () => setOpen(false)
     document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    window.addEventListener('resize', reposition)
-    window.addEventListener('scroll', reposition, true)
+    document.addEventListener('keydown', onKey, true)
+    window.addEventListener('resize', follow)
+    window.addEventListener('scroll', follow, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', reposition)
-      window.removeEventListener('scroll', reposition, true)
+      document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('resize', follow)
+      window.removeEventListener('scroll', follow, true)
     }
   }, [open])
 
@@ -907,7 +939,10 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
         aria-expanded={open}
         aria-haspopup="menu"
         className={clsx(
-          'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
+          // Same touch floor as the kit's compact Button (`max-sm:min-h-11`):
+          // on a phone this trigger is the only way into the category filter,
+          // so it cannot sit at its 34px desktop metrics.
+          'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors max-sm:min-h-11',
           selected.length > 0
             ? 'border-symbol text-symbol'
             : 'border-hairline bg-paper text-ink hover:border-muted',
@@ -955,7 +990,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
                   role="menuitemcheckbox"
                   aria-checked={checked}
                   onClick={() => toggle(opt.value)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray20"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray20 max-sm:min-h-11"
                 >
                   <span
                     className={clsx(
@@ -978,7 +1013,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="w-full rounded px-2 py-1 text-left text-xs font-semibold text-symbol hover:bg-gray20"
+                className="flex w-full items-center rounded px-2 py-1 text-left text-xs font-semibold text-symbol hover:bg-gray20 max-sm:min-h-11"
               >
                 Clear selection
               </button>
@@ -1335,6 +1370,13 @@ export function Banner({
   )
 }
 
+/*
+ * Where a bar only redraws a figure the prose beside it already states ("1 of
+ * 3 requirements met", "30 of 48 months"), it is decorative: the caller hides
+ * the whole subtree with aria-hidden rather than naming it, so a screen reader
+ * hears the sentence once instead of the sentence plus a bare "33%". See
+ * QuietBar in pages/Home.tsx, which is the pattern for that case.
+ */
 export function ProgressBar({
   value,
   max = 100,
@@ -1345,6 +1387,7 @@ export function ProgressBar({
   max?: number
   /** Accepted for API compatibility; the fill is always Symbol Blue on gray. */
   accent?: Tone
+  /** Visible caption; renders the figure again as a right-aligned percentage. */
   label?: ReactNode
   className?: string
 }) {

@@ -130,7 +130,14 @@ export default function UnitSelector({
   }
 
   return (
-    <div ref={rootRef} className="relative">
+    /* min-w-0 on the root and on the trigger is what keeps the top bar inside
+       a 390px viewport. Without it the trigger's automatic minimum size is
+       its nowrap text, so the header flex row could not shrink it and the
+       overflow landed on the account button at the far right, 25px past the
+       edge. Now the deficit is absorbed here instead: "+ sub-units" carries a
+       far higher shrink factor than the charter, so the hint abbreviates
+       first and the charter (the identity of the scope) survives. */
+    <div ref={rootRef} className="relative min-w-0">
       <button
         ref={buttonRef}
         type="button"
@@ -138,13 +145,13 @@ export default function UnitSelector({
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="flex max-w-[320px] items-center gap-2 rounded-md border border-hairline px-2.5 py-1.5 text-[13px] text-ink hover:border-muted disabled:text-ink2"
+        className="flex min-w-0 max-w-[320px] items-center gap-2 rounded-md border border-hairline px-2.5 py-1.5 text-[13px] text-ink hover:border-muted disabled:text-ink2 max-lg:min-h-11"
       >
-        <span className="tnum whitespace-nowrap font-display font-semibold">{chipText}</span>
+        <span className="tnum truncate font-display font-semibold">{chipText}</span>
         {selected !== null && selected.charter !== '' && (
           <span className="hidden max-w-[180px] truncate lg:inline">{selected.name}</span>
         )}
-        {descendants && <span className="whitespace-nowrap text-ink2">+ sub-units</span>}
+        {descendants && <span className="shrink-[99] truncate text-ink2">+ sub-units</span>}
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
       </button>
 
@@ -164,7 +171,7 @@ export default function UnitSelector({
                 type="button"
                 onClick={close}
                 aria-label="Close"
-                className="rounded-md p-2 text-ink2 hover:bg-gray20"
+                className="flex h-11 w-11 items-center justify-center rounded-md text-ink2 hover:bg-gray20"
               >
                 <X className="h-5 w-5" aria-hidden />
               </button>

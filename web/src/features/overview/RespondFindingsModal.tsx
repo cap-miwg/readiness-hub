@@ -28,6 +28,14 @@ function handledWhen(iso: string): string {
  * Its own ack mutation instance so pending/error state is per finding. On
  * success useAckFinding invalidates the findings query; the refetch moves this
  * row out of `findings` and into `clearedFindings`, so it re-renders below.
+ *
+ * The head of the row deliberately mirrors the shared `FindingRow` class for
+ * class, so a finding reads the same here as on the unit page. It cannot BE
+ * `FindingRow` today: that component hard-codes its own `<li>` chrome
+ * (`border-b border-hairline py-3.5`) with no override hook, while an open
+ * finding in this modal is a raised card (`rounded-lg border bg-paper p-4`)
+ * in a spaced list. Give `FindingRow` a `className` escape hatch and this
+ * should collapse into it.
  */
 function OpenFinding({
   finding,
@@ -49,19 +57,24 @@ function OpenFinding({
 
   return (
     <li className="rounded-lg border border-hairline bg-paper p-4">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-nowrap">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 sm:flex-nowrap">
         <FindingChip category={finding.category} />
         <span className="min-w-0 flex-1 text-base text-ink">{finding.text}</span>
+        {/* Below sm the action drops onto its own full-width line, exactly as in
+            FindingRow. `basis-full` is what does it: the sentence is flex-1
+            (basis 0), so it never grows enough to push anything off line one,
+            and a merely `shrink-0` action stayed beside it and took the row's
+            whole width, leaving the finding text ~47px, about one word per
+            line. A basis of 100% cannot share a line, so it wraps and the
+            sentence keeps the first line to itself. From sm up `basis-auto`
+            plus `ml-auto` restores the single right-aligned row. */}
         {finding.href !== '' && (
-          <LinkButton
-            variant="outline"
-            size="sm"
-            to={finding.href}
-            className="shrink-0 whitespace-nowrap sm:ml-auto"
-          >
-            {finding.actionLabel}
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-          </LinkButton>
+          <span className="basis-full shrink-0 whitespace-nowrap sm:basis-auto sm:ml-auto">
+            <LinkButton variant="outline" size="sm" to={finding.href}>
+              {finding.actionLabel}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </LinkButton>
+          </span>
         )}
       </div>
       <div className="mt-3 sm:pl-[6.5rem]">
@@ -122,7 +135,12 @@ function HandledFinding({
       <span className="min-w-0 flex-1 text-sm text-ink2 line-through decoration-muted">
         {finding.text}
       </span>
-      <span className="text-xs text-muted">
+      {/* Same starvation as the open row, one step further down the list: the
+          attribution defaults to a max-content basis, so a short one sits
+          beside the flex-1 (basis 0) sentence and squeezes it to a word per
+          line. `basis-full` drops it under the sentence on phones; `basis-auto`
+          from sm up is the default, so the wide row is untouched. */}
+      <span className="basis-full text-xs text-muted sm:basis-auto">
         Handled by {finding.ack.actorName}
         {finding.ack.reason !== '' ? `: ${finding.ack.reason}` : ''} ({handledWhen(finding.ack.createdAt)})
       </span>

@@ -168,7 +168,7 @@ export default function AsOfChip({ meta, pending, nowMs, compact = false, classN
           aria-haspopup="dialog"
           aria-label={`About the data. ${sr}${label}`}
           data-testid="as-of-chip-compact"
-          className="flex h-10 w-8 items-center justify-center"
+          className="flex h-11 w-11 items-center justify-center"
         >
           {glyph}
         </button>
@@ -186,7 +186,10 @@ export default function AsOfChip({ meta, pending, nowMs, compact = false, classN
         aria-haspopup="dialog"
         data-testid="as-of-chip"
         className={clsx(
-          'tnum flex items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs',
+          // max-lg keeps the desktop bar chip at its quiet 26px while the same
+          // control clears the 44px touch floor wherever it renders below lg
+          // (the mobile nav drawer).
+          'tnum flex items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs max-lg:min-h-11',
           state === 'failed'
             ? 'border-scarlet text-scarlet'
             : state === 'aging'

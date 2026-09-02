@@ -98,16 +98,30 @@ function FactRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** The fractional echo under a checklist row: length is the magnitude, never hue. */
-function FillBar({ current, required }: { current: number; required: number }) {
-  const pct = Math.min(100, Math.max(0, (current / required) * 100))
+/**
+ * The kit's one bar, used as a quiet echo: length is the magnitude, never hue.
+ *
+ * It is decorative here in the strict sense. The aggregate bar restates the
+ * "N of M requirements met" line directly above it, and a row bar restates that
+ * row's own detail ("30 of 48 months"), so every figure a bar draws is already
+ * in text beside it. The kit's ProgressBar takes no accessible name, so left in
+ * the accessibility tree each one would announce as a bare unnamed percentage
+ * after the sentence that already said it; hiding the subtree drops the
+ * duplicate rather than the fact.
+ */
+function QuietBar({
+  value,
+  max,
+  className,
+}: {
+  value: number
+  max: number
+  className?: string
+}) {
   return (
-    <span
-      aria-hidden
-      className="mt-1.5 block h-1 w-full max-w-[18rem] overflow-hidden rounded-full bg-gray20"
-    >
-      <span className="block h-full rounded-full bg-symbol" style={{ width: `${pct}%` }} />
-    </span>
+    <div aria-hidden className={className}>
+      <ProgressBar value={value} max={max} />
+    </div>
   )
 }
 
@@ -175,14 +189,22 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
               {met} of {checklist.length} requirements met
             </p>
           </div>
-          <ProgressBar value={met} max={checklist.length} className="mt-2" />
+          <QuietBar value={met} max={checklist.length} className="mt-2" />
           <ul className="mt-1.5 sm:grid sm:grid-cols-2 sm:gap-x-10">
             {checklist.map((item, i) => {
+              // Only a pending row earns a bar: a met one already carries a
+              // check, and a full bar beside it would say the same thing twice.
               const fraction = item.done ? null : fractionOf(item.detail)
               return (
                 <li
                   key={`${i}-${item.label}`}
-                  className="flex items-start gap-3 border-b border-hairline py-2.5 text-sm last:border-b-0"
+                  // The rule divides rows, so it hangs off the TOP of a row and
+                  // the first row goes without: at sm the list is two columns,
+                  // where "the last item" is only the right-hand cell, so a
+                  // bottom rule left the final left-hand cell with a hairline
+                  // under it and its neighbour with none. The first row is
+                  // always the first one or two items whatever the count is.
+                  className="flex items-start gap-3 border-t border-hairline py-2.5 text-sm first:border-t-0 sm:[&:nth-child(2)]:border-t-0"
                 >
                   <span className="flex w-4 shrink-0 justify-center pt-0.5" aria-hidden>
                     {item.done ? (
@@ -195,7 +217,11 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
                   <div className="min-w-0 flex-1 text-ink">
                     {item.label}
                     {fraction !== null && (
-                      <FillBar current={fraction.current} required={fraction.required} />
+                      <QuietBar
+                        value={fraction.current}
+                        max={fraction.required}
+                        className="mt-1.5 max-w-[18rem]"
+                      />
                     )}
                   </div>
                   <span

@@ -186,6 +186,9 @@ export default function Reports() {
                   className="w-full rounded-md border border-hairline bg-paper py-2 pl-8 pr-3 text-sm text-ink placeholder:text-muted focus:border-symbol focus:outline-none"
                 />
               </div>
+              {/* Clearing the categories lives inside FilterMenu's popover
+                  ("Clear selection"), the same control Seniors and Cadets
+                  use. No second clear affordance out here. */}
               {tagOptions.length > 0 && (
                 <span data-testid="report-tag-filter">
                   <FilterMenu
@@ -195,16 +198,6 @@ export default function Reports() {
                     onChange={setTagFilter}
                   />
                 </span>
-              )}
-              {tagFilter.length > 0 && (
-                <button
-                  type="button"
-                  data-testid="report-tags-clear"
-                  onClick={() => setTagFilter([])}
-                  className="tnum text-sm font-medium text-symbol hover:underline"
-                >
-                  Clear categories ({tagFilter.length})
-                </button>
               )}
             </div>
 
@@ -292,7 +285,12 @@ export default function Reports() {
 
       {selected && (
         <div ref={viewerRef} className="scroll-mt-16">
+          {/* Keyed on the report id so switching reports gets a fresh viewer:
+              the export confirmation and the export error belong to one
+              report, and without this they survive the switch and read as if
+              the newly opened report had been exported (or had failed). */}
           <ReportViewer
+            key={selected.id}
             report={selected}
             orgid={orgid}
             descendants={scope.descendants}

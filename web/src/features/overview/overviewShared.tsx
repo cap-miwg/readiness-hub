@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { Figure } from '../../components/ui'
+import { fmtDate as fmtMemberDate } from '../members/shared'
 
 /*
  * Shared Unit Overview grammar (docs/design/mockups/quiet-authority/
@@ -130,16 +131,37 @@ export interface ProportionSegment {
 }
 
 /*
- * A four-step magnitude ramp, darkest first: two Symbol-Blue identity steps
- * then two neutral steps for the categories that are not operational strength.
- * Every step clears 3:1 against paper except the quietest silver, which only
- * ever carries a "none" state, and none of them sits at the gray20 track's
- * lightness (a fill that matched the track read as an empty bar). Scarlet and
+ * A four-step magnitude ramp: two Symbol-Blue identity steps for the
+ * operational categories (seniors/cadets, active/in-training) then two neutral
+ * steps for the categories that are not operational strength. Scarlet and
  * AF-Yellow stay verdicts, never magnitude.
+ *
+ * `symbolSoft` cannot be spelled as an opacity modifier on `bg-symbol`.
+ * Tailwind only applies those to a colour declared in the `<alpha-value>`
+ * channel form, and `--cap-symbol-blue` is a bare hex (tailwind.config.js), so
+ * `bg-symbol` carrying a 55 percent suffix compiled to no CSS whatsoever: the
+ * slice rendered fully transparent and the largest category on the bar (605 of
+ * 1262 wing members) read as empty track, with a blank hole for its LegendDot.
+ * It is mixed explicitly instead, still from two brand tokens and still Symbol
+ * Blue.
+ *
+ * Resolved fills, and the smallest perceptual gap each one has to any slice
+ * that can sit beside it or to the gray20 track behind it (CIEDE2000 / WCAG,
+ * computed from the token hexes in index.css, not eyeballed):
+ *   symbol     #001871  navy         track dE 79.6 (13.1:1); vs symbolSoft 29.3
+ *   symbolSoft #6674AA  60% navy     track dE 38.1 ( 3.8:1); worst neighbour
+ *                                    mutedDeep dE 20.9, muted dE 24.0,
+ *                                    scarlet dE 38.4
+ *   mutedDeep  #454B54  slate        track dE 52.9 ( 7.5:1); vs muted dE 34.9
+ *   muted      #9EA2A2  silver       track dE 19.0 ( 2.2:1)
+ * 60/40 is the mix that maximises that worst-case gap; every step now clears
+ * dE 19, so no slice can be mistaken for the empty track again. (For scale:
+ * the two token tints that look like plausible soft-blues, --cap-symbol-blue-20
+ * and --edge, sit at dE 10.2 and 12.5 from the track and would repeat the bug.)
  */
 const SEG_FILL: Record<ProportionSegment['tone'], string> = {
   symbol: 'bg-symbol',
-  symbolSoft: 'bg-symbol/55',
+  symbolSoft: 'bg-[color:color-mix(in_srgb,var(--cap-symbol-blue)_60%,var(--paper))]',
   mutedDeep: 'bg-ink2',
   muted: 'bg-muted',
   scarlet: 'bg-scarlet',
@@ -381,11 +403,21 @@ export function fmtRate(rate: number | null): string {
   return rate === null ? '--' : `${Math.round(rate * 100)}%`
 }
 
-export function fmtDate(iso: string | null): string {
-  if (iso === null) return '--'
-  const d = new Date(`${iso}T00:00:00`)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+/**
+ * One date voice across the app. This used to be a second implementation that
+ * hardcoded 'en-GB' and parsed `${iso}T00:00:00`, so the same field rendered
+ * two ways on adjacent screens ("nearest 15 Sept 2026" on Unit Overview vs
+ * "Sep 15, 2026" on the Cadets roster for tigCompleteOn) and a full timestamp
+ * fell through to the raw string verbatim, because "2026-05-14T04:00:00.000Z"
+ * + "T00:00:00" is not a parseable date. It now delegates to the member
+ * surfaces' formatter, which reads the calendar components out of either shape
+ * so no timezone can slip the day. Only the empty placeholder stays local: the
+ * overview ledger says "--" (fmtRate above, formatMonthKey in components/
+ * dates.ts), the member surfaces say "-".
+ */
+export function fmtDate(iso: string | null | undefined): string {
+  if (iso === null || iso === undefined) return '--'
+  return fmtMemberDate(iso)
 }
 
 export function plural(n: number, singular: string, pluralForm?: string): string {

@@ -7,11 +7,10 @@ import { APP_NAME_FALLBACK, logout, useMeta, useOrgs } from '../api/client'
 import FeedbackModal from '../features/feedback/FeedbackModal'
 import { orgScopeSearch, useOrgScope } from '../lib/urlState'
 import AsOfChip, { chipStateOf } from './AsOfChip'
-import { formatExtractDay } from './dates'
 import BrandMark from './BrandMark'
 import UnitSelector from './UnitSelector'
 import { flattenOrgTree } from './charter'
-import { Badge, Banner, VerdictGlyph } from './ui'
+import { Badge, Banner } from './ui'
 
 /*
  * The Quiet Authority shell (V2-DESIGN-PLAN.md section 4): one white 56px
@@ -80,14 +79,17 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
     'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium text-ink hover:bg-gray20'
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative shrink-0">
+      {/* Law 2: a 32px roundel on the desktop bar, a 44px hit area on every
+          layout that ships the hamburger (below lg), so tablets clear the
+          touch floor too rather than only phones. */}
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Account menu"
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-symbol-20 font-display text-xs font-semibold text-symbol"
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-symbol-20 font-display text-xs font-semibold text-symbol max-lg:h-11 max-lg:w-11 max-lg:text-sm"
       >
         {initialsOf(me.name, me.email)}
       </button>
@@ -187,6 +189,11 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
   const scopeSearch = orgScopeSearch(scope)
   const drawerItems = me.role === 'admin' ? [...NAV_ITEMS, ADMIN_ITEM] : [...NAV_ITEMS]
   const chipState = meta !== undefined ? chipStateOf(meta, nowMs) : null
+  // Below sm the bar is width-critical (see the header comments): a neutral
+  // data-age dot moves into the drawer, a verdict stays on the bar and buys
+  // its room from the brand mark, because on a 390px header an alert outranks
+  // a logo.
+  const chipVerdict = chipState === 'failed' || chipState === 'aging'
 
   const onLogout = async () => {
     setSigningOut(true)
@@ -208,18 +215,27 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
             aria-expanded={navOpen}
             aria-controls="nav-drawer"
             aria-label="Menu"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-gray20 lg:hidden"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink hover:bg-gray20 lg:hidden"
           >
             {navOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
           </button>
 
+          {/* Phones cannot carry the full lockup: the mounted mark renders
+              135px wide at h-7, which left the wordmark truncated to noise
+              and pushed the account button 25px off a 390px viewport. Below
+              sm the mark alone stands in for the brand, capped so it never
+              crowds the scope + account cluster, and it yields entirely when
+              the data-age chip is carrying a verdict. The link's aria-label
+              still announces the app name either way. */}
           <NavLink
             to={{ pathname: '/', search: scopeSearch }}
             className="flex min-w-0 items-center gap-2.5"
             aria-label={`${appName} home`}
           >
-            <BrandMark />
-            <span className="truncate font-display text-base font-bold text-ink">{appName}</span>
+            <BrandMark className={clsx('max-sm:max-w-[88px]', chipVerdict && 'max-sm:hidden')} />
+            <span className="truncate font-display text-base font-bold text-ink max-sm:hidden">
+              {appName}
+            </span>
           </NavLink>
 
           <nav aria-label="Primary" className="hidden self-stretch lg:ml-2 lg:flex">
@@ -253,11 +269,17 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
               onDescendantsChange={setDescendants}
             />
             {/* Below lg the chip collapses to its dot (tap = same popover);
-                the full line stays available in the drawer. */}
+                the full line stays available in the drawer. Below sm a 44px
+                dot no longer fits beside a 44px scope control and a 44px
+                account button, so on phones the chip moves into the drawer,
+                which already prints the whole data-age line. The one
+                exception is a verdict: aging or failed keeps its AF-yellow /
+                scarlet mark on the bar, because a verdict the user has to
+                open a drawer to find is not a verdict. */}
             <div className="hidden lg:block">
               <AsOfChip meta={meta} pending={metaQ.isPending} nowMs={nowMs} />
             </div>
-            <div className="lg:hidden">
+            <div className={clsx('lg:hidden', !chipVerdict && 'max-sm:hidden')}>
               <AsOfChip meta={meta} pending={metaQ.isPending} nowMs={nowMs} compact />
             </div>
             <UserMenu
@@ -295,30 +317,11 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
               <div className="truncate text-xs text-ink2">
                 {me.email} ({me.role})
               </div>
-              {chipState !== null && meta?.downloadDate && (
-                <div
-                  className={clsx(
-                    'tnum mt-1 flex items-center gap-1.5 text-xs',
-                    chipState === 'failed' ? 'text-scarlet' : 'text-ink2',
-                  )}
-                >
-                  {chipState === 'failed' && (
-                    <>
-                      <VerdictGlyph kind="action" />
-                      <span className="sr-only">Alert: the last data ingest failed. </span>
-                    </>
-                  )}
-                  {chipState === 'aging' && (
-                    <>
-                      <VerdictGlyph kind="watch" />
-                      <span className="sr-only">Warning: data may be stale. </span>
-                    </>
-                  )}
-                  {chipState === 'failed'
-                    ? `Ingest failed · data as of ${formatExtractDay(meta.downloadDate)}`
-                    : `Data as of ${formatExtractDay(meta.downloadDate)}${chipState === 'aging' ? ' · aging' : ''}`}
-                </div>
-              )}
+              {/* The real chip, not a static echo of it: the drawer is where
+                  the data-age line lives below lg, so it carries the same
+                  control the desktop bar does and "About the data" stays one
+                  tap away on a phone. */}
+              <AsOfChip meta={meta} pending={metaQ.isPending} nowMs={nowMs} className="mt-2" />
             </div>
 
             <div className="mt-2 flex flex-col">

@@ -138,6 +138,16 @@ function flattenChart(
 // past it toDataURL() yields an empty canvas. Wide Wing trees hit this.
 const MAX_CANVAS_PX = 16384
 
+// The export-only copy of the title band, mounted inside the captured node.
+const EXPORT_BAND_SELECTOR = '[data-testid="orgchart-export-band"]'
+
+/** Resolve after React has had two frames to commit a pending state change. */
+function afterNextPaint(): Promise<void> {
+  return new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  )
+}
+
 interface ChartImage {
   dataUrl: string
   width: number
@@ -241,6 +251,44 @@ async function exportChartPdf(
     theme: 'grid',
   })
   doc.save(`${slugify(orgName)}-org-chart-${new Date().toISOString().slice(0, 10)}.pdf`)
+}
+
+/**
+ * The chart's title band: unit name, active filters, generated date.
+ *
+ * Rendered twice, never at the same time in the same place. The live copy sits
+ * ABOVE the horizontally scrolled canvas so it always reads at the window's
+ * left edge (inside the canvas it is a child of the 37,000px-wide content node,
+ * so a Wing tree recentred on the root parks its text at x = -17,750). The
+ * export copy is mounted inside the captured content node only while a PNG/PDF
+ * capture is running, so the exported image still carries the title.
+ */
+function ChartHeaderBand({
+  testId,
+  className,
+  title,
+  filterSummary,
+  generatedLabel,
+}: {
+  testId: string
+  className?: string
+  title: string
+  filterSummary: string
+  generatedLabel: string
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className={clsx('rounded-md bg-symbol px-4 py-3 text-paper', className)}
+    >
+      <div className="font-display text-lg font-semibold leading-tight">{title}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+        <span>{filterSummary}</span>
+        <span aria-hidden>·</span>
+        <span>Generated {generatedLabel}</span>
+      </div>
+    </div>
+  )
 }
 
 /** Vacancy is a fact, not a verdict: a quiet bordered chip, no color. */
@@ -557,7 +605,10 @@ export default function OrgChart() {
   const [exportingPdf, setExportingPdf] = useState(false)
   const [fitWidth, setFitWidth] = useState(false)
   const [fitBox, setFitBox] = useState<{ width: number; height: number; scale: number } | null>(null)
-  const [overflow, setOverflow] = useState({ left: false, right: false })
+  const [overflow, setOverflow] = useState({ left: false, right: false, visiblePct: 100 })
+  // True only for the duration of a PNG/PDF capture: it mounts the title band
+  // inside the captured content node (see ChartHeaderBand).
+  const [capturing, setCapturing] = useState(false)
   // canvasRef is the overflow-auto scroll container; contentRef is the inner
   // full-width node that is actually captured for export (Deliverable 1);
   // treeRef is the tree itself, measured at natural size for Fit to Width.
@@ -608,7 +659,18 @@ export default function OrgChart() {
     const max = canvas.scrollWidth - canvas.clientWidth
     const left = canvas.scrollLeft > 4
     const right = max - canvas.scrollLeft > 4
-    setOverflow(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+    // How much of the tree's width the window shows. This is a layout fact, not
+    // a scroll position, so it stays constant while scrolling and the guard
+    // below keeps a 37,000px tree from re-rendering on every scroll frame.
+    const visiblePct =
+      canvas.scrollWidth > 0
+        ? Math.max(1, Math.min(100, Math.round((canvas.clientWidth / canvas.scrollWidth) * 100)))
+        : 100
+    setOverflow(prev =>
+      prev.left === left && prev.right === right && prev.visiblePct === visiblePct
+        ? prev
+        : { left, right, visiblePct },
+    )
   }, [])
 
   const centerOnRoot = useCallback(() => {
@@ -701,17 +763,21 @@ export default function OrgChart() {
     if (node === null || !chartCapturable()) return null
     // Fully expand first so the capture is the whole tree, not a collapsed
     // view, and drop back to natural size so the export is never the shrunken
-    // fitted rendering.
+    // fitted rendering. `capturing` mounts the title band inside this node so
+    // the image keeps its heading now that the live band lives outside it.
     if (!fullyExpanded) setExpanded(new Set(allIds))
     if (fitWidth) setFitWidth(false)
-    if (!fullyExpanded || fitWidth) {
-      await new Promise<void>(resolve =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      )
+    setCapturing(true)
+    await afterNextPaint()
+    // Do not photograph the node until the band has actually landed in it, or
+    // the export would silently lose its heading.
+    for (let i = 0; i < 3 && node.querySelector(EXPORT_BAND_SELECTOR) === null; i += 1) {
+      await afterNextPaint()
     }
     try {
       return await captureChartCanvas(node)
     } finally {
+      setCapturing(false)
       if (fitWidth) setFitWidth(true)
     }
   }
@@ -770,8 +836,8 @@ export default function OrgChart() {
     }
   }
 
-  // Chart header band (Deliverable 3): captured into the PNG/PDF, so the image
-  // carries a title, filter summary, and generated date.
+  // Chart header band (Deliverable 3): title, filter summary, generated date,
+  // shown above the canvas and re-mounted inside it for the PNG/PDF capture.
   const filterParts = [hideVacant ? 'Vacant hidden' : 'Vacant shown']
   if (commandChainOnly) filterParts.push('Command chain only')
   const filterSummary = filterParts.join(' / ')
@@ -780,6 +846,19 @@ export default function OrgChart() {
     month: 'short',
     year: 'numeric',
   })
+  const bandTitle = `${displayOrgName}${scope.descendants ? ' (including sub-units)' : ''}`
+
+  // A Wing tree is ~27x the window's width, and the canvas is as tall as the
+  // tree, so neither the native horizontal scrollbar (at y 6,560) nor an
+  // edge-centred arrow (at y 3,548) is ever on screen. State the hidden extent
+  // in words and pin the controls under the app header instead.
+  const overflowing = overflow.left || overflow.right
+  const hiddenDirection =
+    overflow.left && overflow.right
+      ? 'More positions continue to the left and right.'
+      : overflow.right
+        ? 'More positions continue to the right.'
+        : 'More positions continue to the left.'
 
   const allInViewVacant = root !== null && hideVacant && root.vacant
 
@@ -914,6 +993,49 @@ export default function OrgChart() {
       {root && !allInViewVacant && (
         <>
           <div className="relative hidden lg:block">
+            <ChartHeaderBand
+              testId="orgchart-header-band"
+              className="mb-3"
+              title={bandTitle}
+              filterSummary={filterSummary}
+              generatedLabel={generatedLabel}
+            />
+
+            {overflowing && (
+              <div
+                data-testid="orgchart-overflow-bar"
+                // 60px is the app header (3px accent + h-14 + 1px hairline), so
+                // this bar parks directly under it and stays on screen for the
+                // whole height of the canvas.
+                className="sticky top-[60px] z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-paper py-2"
+              >
+                <p className="min-w-0 flex-1 text-xs text-ink">
+                  <span className="font-semibold">
+                    About {overflow.visiblePct}% of this chart fits the window.
+                  </span>{' '}
+                  <span className="text-ink2">{hiddenDirection}</span>
+                </p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    variant="outline"
+                    data-testid="orgchart-scroll-left"
+                    onClick={() => scrollCanvas(-1)}
+                    disabled={!overflow.left}
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden /> Scroll left
+                  </Button>
+                  <Button
+                    variant="outline"
+                    data-testid="orgchart-scroll-right"
+                    onClick={() => scrollCanvas(1)}
+                    disabled={!overflow.right}
+                  >
+                    Scroll right <ChevronRight className="h-4 w-4" aria-hidden />
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div
               ref={canvasRef}
               data-testid="orgchart-canvas"
@@ -921,20 +1043,17 @@ export default function OrgChart() {
               className="min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:px-10"
             >
               <div ref={contentRef} className="inline-block min-w-full">
-                <div
-                  data-testid="orgchart-header-band"
-                  className="mb-6 rounded-md bg-symbol px-4 py-3 text-paper"
-                >
-                  <div className="font-display text-lg font-semibold leading-tight">
-                    {displayOrgName}
-                    {scope.descendants ? ' (including sub-units)' : ''}
+                {capturing && (
+                  <div aria-hidden>
+                    <ChartHeaderBand
+                      testId="orgchart-export-band"
+                      className="mb-6"
+                      title={bandTitle}
+                      filterSummary={filterSummary}
+                      generatedLabel={generatedLabel}
+                    />
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                    <span>{filterSummary}</span>
-                    <span aria-hidden>·</span>
-                    <span>Generated {generatedLabel}</span>
-                  </div>
-                </div>
+                )}
                 <div
                   className={clsx(fitScale < 1 && 'overflow-hidden')}
                   style={
@@ -965,26 +1084,6 @@ export default function OrgChart() {
                 </div>
               </div>
             </div>
-            {overflow.left && (
-              <button
-                type="button"
-                onClick={() => scrollCanvas(-1)}
-                aria-label="Scroll the chart left"
-                className="absolute left-3 top-1/2 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-paper text-ink2 shadow-raised transition-colors hover:text-ink"
-              >
-                <ChevronLeft className="h-5 w-5" aria-hidden />
-              </button>
-            )}
-            {overflow.right && (
-              <button
-                type="button"
-                onClick={() => scrollCanvas(1)}
-                aria-label="Scroll the chart right"
-                className="absolute right-3 top-1/2 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-paper text-ink2 shadow-raised transition-colors hover:text-ink"
-              >
-                <ChevronRight className="h-5 w-5" aria-hidden />
-              </button>
-            )}
           </div>
 
           <MobilePositionList

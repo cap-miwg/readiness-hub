@@ -81,9 +81,10 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
   }
 
   // The PDF stack is lazy-loaded and the table is rendered client-side, so
-  // this is the one action here that can run well past 400ms.
+  // this is the one action here that can run well past 400ms. Re-entry is
+  // guarded here rather than with the `disabled` attribute: see the button.
   const onExportPdf = async () => {
-    if (!result) return
+    if (!result || pdfBusy) return
     setExportError(null)
     setPdfBusy(true)
     try {
@@ -145,12 +146,21 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
               <Button variant="outline" size="sm" data-testid="report-export-csv" onClick={onExportCsv}>
                 <Download className="h-4 w-4" aria-hidden /> CSV
               </Button>
+              {/* Busy is announced, never enforced by the `disabled`
+                  attribute: Chrome blurs a disabled element, so disabling the
+                  focused button mid-export drops the keyboard operator onto
+                  <body> and leaves them there (WCAG 2.4.3). aria-disabled +
+                  aria-busy carry the same semantics while the button keeps
+                  focus; the handler's `if (pdfBusy) return` stops the second
+                  generation the disabled state used to stop. */}
               <Button
                 variant="outline"
                 size="sm"
                 data-testid="report-export-pdf"
                 onClick={() => void onExportPdf()}
-                disabled={pdfBusy}
+                aria-disabled={pdfBusy || undefined}
+                aria-busy={pdfBusy || undefined}
+                className="aria-disabled:opacity-50"
               >
                 {pdfBusy ? (
                   <>
