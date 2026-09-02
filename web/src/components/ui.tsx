@@ -159,6 +159,17 @@ interface InfoDotTipPos {
   bottom?: number
 }
 
+/**
+ * Exactly ONE InfoDot tooltip is open at a time, tracked here the way `modalStack`
+ * below tracks open modals. Outside-dismissal used to be `mousedown`-only, and
+ * keyboard activation (focus, then Enter) fires `click` with no `mousedown`, so
+ * opening a second tooltip from the keyboard left the first one open: two
+ * tooltips, both aria-expanded, and one Escape press each to clear them, because
+ * the Escape handler below deliberately consumes the event for a single layer.
+ * The slot holder is evicted by whoever opens next, whatever opened it.
+ */
+let openInfoDot: (() => void) | null = null
+
 export function InfoDot({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<InfoDotTipPos | null>(null)
@@ -167,6 +178,11 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
 
   useEffect(() => {
     if (!open) return
+    // Claim the single-open slot and close whichever tooltip held it.
+    const release = () => setOpen(false)
+    const previous = openInfoDot
+    openInfoDot = release
+    if (previous) previous()
     const place = () => {
       const b = btnRef.current?.getBoundingClientRect()
       if (!b) return
@@ -210,11 +226,17 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
       }
       place()
     }
+    const outside = (t: EventTarget | null) =>
+      t instanceof Node && !btnRef.current?.contains(t) && !tipRef.current?.contains(t)
     const onDown = (e: MouseEvent) => {
-      const t = e.target
-      if (!(t instanceof Node)) return
-      if (btnRef.current?.contains(t) || tipRef.current?.contains(t)) return
-      setOpen(false)
+      if (outside(e.target)) setOpen(false)
+    }
+    // The keyboard counterpart to `onDown`: a pointer user dismisses by pressing
+    // somewhere else, a keyboard user dismisses by moving focus somewhere else.
+    // Without this the tooltip outlived its own trigger's focus, which is how a
+    // second one could be opened on top of it.
+    const onFocusIn = (e: FocusEvent) => {
+      if (outside(e.target)) setOpen(false)
     }
     // Escape belongs to the top-most transient layer. Modal listens for it on
     // `document` too, and its stopPropagation() cannot stop a sibling listener
@@ -228,11 +250,14 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
       setOpen(false)
     }
     document.addEventListener('mousedown', onDown)
+    document.addEventListener('focusin', onFocusIn)
     document.addEventListener('keydown', onKey, true)
     window.addEventListener('resize', follow)
     window.addEventListener('scroll', follow, true)
     return () => {
+      if (openInfoDot === release) openInfoDot = null
       document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', follow)
       window.removeEventListener('scroll', follow, true)
@@ -755,7 +780,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="flex items-center justify-center rounded p-1 text-ink2 hover:bg-sunken hover:text-ink max-sm:h-11 max-sm:w-11"
+              className="flex items-center justify-center rounded p-1 text-ink2 hover:bg-sunken hover:text-ink max-lg:h-11 max-lg:w-11"
             >
               <X className="h-5 w-5" aria-hidden />
             </button>
@@ -784,10 +809,15 @@ export type ButtonSize = 'sm' | 'md' | 'lg'
 const BUTTON_BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-md font-semibold transition-colors disabled:opacity-50'
 
-// Below sm a control is a thumb target before it is a label: the compact size
+// Below lg a control is a thumb target before it is a label: the compact size
 // keeps its dense desktop metrics but never falls under the 44px touch floor.
+// The breakpoint is `max-lg`, matching Layout's header controls and FilterMenu:
+// one rule, applied on every layout that ships the hamburger, so a tablet is
+// treated as the touch device it is instead of clearing the floor only on
+// phones. (`md`/`lg` never carried a floor at any width and still do not; that
+// is a kit-wide call, not one to make inside a breakpoint fix.)
 const buttonSizeClass: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-xs max-sm:min-h-11',
+  sm: 'px-2.5 py-1 text-xs max-lg:min-h-11',
   md: 'px-3 py-1.5 text-sm',
   lg: 'px-4 py-2 text-sm',
 }
@@ -939,10 +969,13 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
         aria-expanded={open}
         aria-haspopup="menu"
         className={clsx(
-          // Same touch floor as the kit's compact Button (`max-sm:min-h-11`):
-          // on a phone this trigger is the only way into the category filter,
-          // so it cannot sit at its 34px desktop metrics.
-          'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors max-sm:min-h-11',
+          // Same touch floor as the kit's compact Button (`max-lg:min-h-11`) and
+          // Layout's header controls: on any touch layout this trigger is the
+          // only way into the category filter, so it cannot sit at its 36.4px
+          // desktop metrics. `max-lg`, not `max-sm`, because the hamburger ships
+          // all the way to 1024px; at 640px the account button beside it was
+          // 44px while this one measured 36.4px.
+          'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors max-lg:min-h-11',
           selected.length > 0
             ? 'border-symbol text-symbol'
             : 'border-hairline bg-paper text-ink hover:border-muted',
@@ -990,7 +1023,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
                   role="menuitemcheckbox"
                   aria-checked={checked}
                   onClick={() => toggle(opt.value)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray20 max-sm:min-h-11"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray20 max-lg:min-h-11"
                 >
                   <span
                     className={clsx(
@@ -1013,7 +1046,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="flex w-full items-center rounded px-2 py-1 text-left text-xs font-semibold text-symbol hover:bg-gray20 max-sm:min-h-11"
+                className="flex w-full items-center rounded px-2 py-1 text-left text-xs font-semibold text-symbol hover:bg-gray20 max-lg:min-h-11"
               >
                 Clear selection
               </button>
@@ -1024,7 +1057,9 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
               type="button"
               onClick={() => setOpen(false)}
               data-testid="filter-menu-done"
-              className="w-full rounded-md bg-symbol px-3 py-2 text-sm font-semibold text-paper hover:bg-symbol/90"
+              // Sheet-only control (the wrapper is `md:hidden`), so it exists
+              // only on touch layouts and takes the 44px floor unconditionally.
+              className="min-h-11 w-full rounded-md bg-symbol px-3 py-2 text-sm font-semibold text-paper hover:bg-symbol/90"
             >
               Done
             </button>
@@ -1428,7 +1463,14 @@ export function PageHeader({
         <h1 className="font-display text-[28px] font-semibold leading-tight text-ink">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-ink2">{subtitle}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {/* `min-w-0`: without it this wrapper keeps its content's intrinsic width,
+          and an actions slot wider than the phone (Admin's 529px tablist) drags
+          the whole page into horizontal scroll. Worse, the tablist's own
+          `max-w-full` then resolves against 529px, so its `overflow-x-auto`
+          never engages and the off-screen tabs are unreachable. With the floor
+          at zero the wrapper shrinks to the line (358px at a 390 viewport) and
+          the tablist scrolls inside it. */}
+      {actions && <div className="flex min-w-0 items-center gap-2">{actions}</div>}
     </div>
   )
 }

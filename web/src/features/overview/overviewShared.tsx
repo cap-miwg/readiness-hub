@@ -125,7 +125,7 @@ export function ScoreMeter({
 
 export interface ProportionSegment {
   value: number
-  tone: 'symbol' | 'symbolSoft' | 'mutedDeep' | 'muted' | 'scarlet' | 'watch'
+  tone: 'symbol' | 'symbolSoft' | 'mutedDeep' | 'muted' | 'scarlet'
   /** For the accessible label only; the visible legend is rendered by the caller. */
   label?: string
 }
@@ -133,39 +133,58 @@ export interface ProportionSegment {
 /*
  * A four-step magnitude ramp: two Symbol-Blue identity steps for the
  * operational categories (seniors/cadets, active/in-training) then two neutral
- * steps for the categories that are not operational strength. Scarlet and
- * AF-Yellow stay verdicts, never magnitude.
+ * steps for the categories that are not operational strength. Scarlet stays a
+ * verdict, never magnitude, and AF-Yellow is not on this ramp at all: a
+ * `watch` step existed here with no caller, and at 1.28:1 against the track it
+ * could not have been used without failing the contrast bar below.
  *
- * `symbolSoft` cannot be spelled as an opacity modifier on `bg-symbol`.
- * Tailwind only applies those to a colour declared in the `<alpha-value>`
- * channel form, and `--cap-symbol-blue` is a bare hex (tailwind.config.js), so
- * `bg-symbol` carrying a 55 percent suffix compiled to no CSS whatsoever: the
- * slice rendered fully transparent and the largest category on the bar (605 of
- * 1262 wing members) read as empty track, with a blank hole for its LegendDot.
- * It is mixed explicitly instead, still from two brand tokens and still Symbol
- * Blue.
+ * The two mixed steps are spelled as an explicit `color-mix`, not as an opacity
+ * modifier on their base token. Tailwind only applies those to a colour declared
+ * in the `<alpha-value>` channel form, and the brand tokens are bare hexes
+ * (tailwind.config.js), so `bg-symbol` carrying a 55 percent suffix compiled to
+ * no CSS whatsoever: the slice rendered fully transparent and the largest
+ * category on the bar (605 of 1262 wing members) read as empty track, with a
+ * blank hole for its LegendDot. A mix is opaque, and each one still draws both
+ * of its ends from brand tokens and keeps its own hue.
  *
- * Resolved fills, and the smallest perceptual gap each one has to any slice
- * that can sit beside it or to the gray20 track behind it (CIEDE2000 / WCAG,
- * computed from the token hexes in index.css, not eyeballed):
- *   symbol     #001871  navy         track dE 79.6 (13.1:1); vs symbolSoft 29.3
- *   symbolSoft #6674AA  60% navy     track dE 38.1 ( 3.8:1); worst neighbour
- *                                    mutedDeep dE 20.9, muted dE 24.0,
- *                                    scarlet dE 38.4
- *   mutedDeep  #454B54  slate        track dE 52.9 ( 7.5:1); vs muted dE 34.9
- *   muted      #9EA2A2  silver       track dE 19.0 ( 2.2:1)
- * 60/40 is the mix that maximises that worst-case gap; every step now clears
- * dE 19, so no slice can be mistaken for the empty track again. (For scale:
- * the two token tints that look like plausible soft-blues, --cap-symbol-blue-20
- * and --edge, sit at dE 10.2 and 12.5 from the track and would repeat the bug.)
+ * Two bars have to clear at once, because a slice has two jobs. Identification,
+ * so a reader can match a slice to its LegendDot: CIEDE2000 >= 19 to every
+ * other step and to the gray20 track. Visibility, so a one percent sliver
+ * registers as a mark at all: WCAG 1.4.11 non-text contrast >= 3:1 against that
+ * track. `muted` used to be plain `bg-muted` (#9EA2A2) on the assumption that
+ * it only ever painted a "none" state. It does not: it is the patron slice in
+ * RecruitingSection (18 real members, about 1.4 percent of the bar) and its
+ * LegendDot, and at 2.20:1 that sliver was effectively invisible on the track.
+ * It is darkened along its own silver-gray axis, so no new hue enters.
+ *
+ * Resolved fills, contrast against the gray20 track, and the smallest
+ * perceptual gap each one has to any other step or to the track (computed from
+ * the token hexes in index.css, not eyeballed):
+ *   symbol     #001871  navy          13.08:1  worst gap mutedDeep  dE 20.3
+ *   symbolSoft #6674AA  60% navy       3.84:1  worst gap muted      dE 19.0
+ *   mutedDeep  #454B54  slate          7.50:1  worst gap symbol     dE 20.3
+ *   muted      #84888A  82% silver     3.04:1  worst gap symbolSoft dE 19.0
+ *   scarlet    #BA0C2F  verdict        5.63:1  worst gap mutedDeep  dE 32.2
+ * Track gaps are the widest of all (muted, the nearest, is dE 27.1 from it),
+ * so no slice can be mistaken for empty track. The LegendDot swatch also sits
+ * on paper rather than on the track, where muted goes 2.58:1 to 3.56:1.
+ *
+ * 82 percent is the only mix on the silver-to-ink axis that satisfies both
+ * bars, and the window is genuinely that narrow: 81 percent leaves only dE 18.8
+ * to symbolSoft, 83 percent drops to 2.98:1. Every brand neutral is slightly
+ * cool, so darkening a gray walks it toward symbolSoft while the contrast floor
+ * pushes from the other side. If this pair ever needs slack, the lever is
+ * symbolSoft's mix ratio (62 percent opens the pair to dE 19.8 / 3.14:1), never
+ * a warmer hue mixed into the gray. (For scale: the two token tints that look
+ * like plausible soft-blues, --cap-symbol-blue-20 and --edge, sit at dE 10.2
+ * and 12.5 from the track and would repeat the transparent-slice bug.)
  */
 const SEG_FILL: Record<ProportionSegment['tone'], string> = {
   symbol: 'bg-symbol',
   symbolSoft: 'bg-[color:color-mix(in_srgb,var(--cap-symbol-blue)_60%,var(--paper))]',
   mutedDeep: 'bg-ink2',
-  muted: 'bg-muted',
+  muted: 'bg-[color:color-mix(in_srgb,var(--cap-silver-gray)_82%,var(--ink))]',
   scarlet: 'bg-scarlet',
-  watch: 'bg-afyellow',
 }
 
 /** A single stacked bar showing how a total splits (seniors/cadets, active/

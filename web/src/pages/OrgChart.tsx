@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Crosshair,
   FileDown,
   Image,
   Network,
@@ -616,6 +617,12 @@ export default function OrgChart() {
   const contentRef = useRef<HTMLDivElement>(null)
   const treeRef = useRef<HTMLDivElement>(null)
   const rootBoxRef = useRef<HTMLDivElement>(null)
+  // Whether the root box was on screen the last time the canvas was measured:
+  // on scroll, or right after a centring. Expanding a node relays the tree out
+  // before any effect can run, so this ref is the only record of where the root
+  // stood *before* the change, which is what tells "this expansion pushed the
+  // root off screen" apart from "the reader had already scrolled away from it".
+  const rootWasInViewRef = useRef(true)
 
   const chartQ = useQuery<OrgChartResponse, ApiError>({
     queryKey: ['orgchart', orgid, scope.descendants],
@@ -641,6 +648,18 @@ export default function OrgChart() {
   const displayOrgName = orgName ?? (orgid !== null ? `Org ${orgid}` : 'Unit')
 
   const fullyExpanded = allIds.length > 0 && expanded.size >= allIds.length
+  // Expand all / Collapse all rebuild the geometry of the whole tree, so
+  // whatever the reader had scrolled out to is gone either way. Treat them as
+  // view resets: clear the "reader is off reading a branch" anchor so the
+  // effect below always puts the root back under the eye afterwards.
+  const onExpandAll = () => {
+    rootWasInViewRef.current = true
+    setExpanded(new Set(allIds))
+  }
+  const onCollapseAll = () => {
+    rootWasInViewRef.current = true
+    setExpanded(new Set())
+  }
   const toggleNode = (id: string) => {
     setExpanded(prev => {
       const next = new Set(prev)
@@ -685,6 +704,38 @@ export default function OrgChart() {
     canvas.scrollLeft = Math.max(0, Math.min(max, center - canvas.clientWidth / 2))
   }, [])
 
+  // Horizontal only: the root sits at the top of the tree, so the axis that
+  // hides it is the one the centring controls. Half the box has to be inside
+  // the canvas viewport to count as visible, so a sliver still reads as gone.
+  const rootInView = useCallback(() => {
+    const canvas = canvasRef.current
+    const box = rootBoxRef.current
+    if (canvas === null || box === null) return true
+    const canvasRect = canvas.getBoundingClientRect()
+    const boxRect = box.getBoundingClientRect()
+    if (boxRect.width === 0) return true
+    const shown =
+      Math.min(boxRect.right, canvasRect.right) - Math.max(boxRect.left, canvasRect.left)
+    return shown >= boxRect.width / 2
+  }, [])
+
+  const syncRootInView = useCallback(() => {
+    rootWasInViewRef.current = rootInView()
+  }, [rootInView])
+
+  const onCanvasScroll = useCallback(() => {
+    updateOverflow()
+    syncRootInView()
+  }, [syncRootInView, updateOverflow])
+
+  // The manual counterpart to the automatic centring, and the only way back
+  // from a branch 17,000px out once the reader has chosen to go there.
+  const recenter = useCallback(() => {
+    centerOnRoot()
+    updateOverflow()
+    syncRootInView()
+  }, [centerOnRoot, syncRootInView, updateOverflow])
+
   const scrollCanvas = (direction: -1 | 1) => {
     const canvas = canvasRef.current
     if (canvas === null) return
@@ -717,13 +768,40 @@ export default function OrgChart() {
       inner = requestAnimationFrame(() => {
         centerOnRoot()
         updateOverflow()
+        syncRootInView()
       })
     })
     return () => {
       cancelAnimationFrame(outer)
       cancelAnimationFrame(inner)
     }
-  }, [root, hideVacant, commandChainOnly, fitWidth, centerOnRoot, updateOverflow])
+  }, [root, hideVacant, commandChainOnly, fitWidth, centerOnRoot, syncRootInView, updateOverflow])
+
+  // Expanding and collapsing changes the tree's width, which moves the root:
+  // "Expand all" on a Wing tree takes the canvas from 1,352px to ~37,000px and
+  // leaves the commander ~18,500px to the left of a viewport still sitting at
+  // scrollLeft 0, which is the blank-canvas failure the centring above exists
+  // to prevent. Recentre when that happens, and only then: chasing the root on
+  // every toggle would yank a reader who has deliberately scrolled out to a far
+  // branch back to the top the moment they opened a node there.
+  useEffect(() => {
+    if (root === null) return
+    const wasInView = rootWasInViewRef.current
+    let inner = 0
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        if (wasInView && !rootInView()) {
+          centerOnRoot()
+          updateOverflow()
+        }
+        syncRootInView()
+      })
+    })
+    return () => {
+      cancelAnimationFrame(outer)
+      cancelAnimationFrame(inner)
+    }
+  }, [expanded, root, centerOnRoot, rootInView, syncRootInView, updateOverflow])
 
   useEffect(() => {
     if (!fitWidth) {
@@ -913,8 +991,8 @@ export default function OrgChart() {
           </label>
           <ExpandCollapseAllControl
             className="hidden lg:inline-flex"
-            onExpandAll={() => setExpanded(new Set(allIds))}
-            onCollapseAll={() => setExpanded(new Set())}
+            onExpandAll={onExpandAll}
+            onCollapseAll={onCollapseAll}
             disabled={root === null}
           />
           <div className="hidden h-6 w-px bg-hairline lg:block" aria-hidden />
@@ -1024,6 +1102,9 @@ export default function OrgChart() {
                   >
                     <ChevronLeft className="h-4 w-4" aria-hidden /> Scroll left
                   </Button>
+                  <Button variant="outline" data-testid="orgchart-recenter" onClick={recenter}>
+                    <Crosshair className="h-4 w-4" aria-hidden /> Recenter
+                  </Button>
                   <Button
                     variant="outline"
                     data-testid="orgchart-scroll-right"
@@ -1039,7 +1120,7 @@ export default function OrgChart() {
             <div
               ref={canvasRef}
               data-testid="orgchart-canvas"
-              onScroll={updateOverflow}
+              onScroll={onCanvasScroll}
               className="min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:px-10"
             >
               <div ref={contentRef} className="inline-block min-w-full">

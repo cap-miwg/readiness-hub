@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Megaphone, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Announcement, AnnouncementInput } from '@shared/contracts'
 import type { ApiError } from '../../api/client'
+import { formatStampDate } from '../../components/dates'
 import { Badge, Banner, Button, Card, EmptyState, Modal, Spinner } from '../../components/ui'
 import {
   useAdminAnnouncements,
@@ -28,17 +29,18 @@ function errorText(err: ApiError): string {
   return `${err.status ? `HTTP ${err.status}: ` : ''}${err.message}`
 }
 
-/** "5 Sep 2026" from an ISO yyyy-mm-dd day; parsed at UTC noon to dodge TZ drift. */
-function shortDay(iso: string): string {
-  const d = new Date(`${iso}T12:00:00Z`)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
+/*
+ * "Sep 5, 2026". `startsAt`/`endsAt` are yyyy-mm-dd display-window days, which
+ * formatStampDate reads on the calendar they were written on (the job the local
+ * "T12:00:00Z at noon" parse used to do). This panel's own formatter hardcoded
+ * 'en-GB', which is the last hardcoded locale in the app and put "1 Sep 2026"
+ * beside the "Sep 5, 2026" every other surface speaks.
+ */
 function windowLabel(a: Announcement): string {
-  if (a.startsAt !== null && a.endsAt !== null) return `${shortDay(a.startsAt)} to ${shortDay(a.endsAt)}`
-  if (a.startsAt !== null) return `from ${shortDay(a.startsAt)}`
-  if (a.endsAt !== null) return `until ${shortDay(a.endsAt)}`
+  if (a.startsAt !== null && a.endsAt !== null)
+    return `${formatStampDate(a.startsAt)} to ${formatStampDate(a.endsAt)}`
+  if (a.startsAt !== null) return `from ${formatStampDate(a.startsAt)}`
+  if (a.endsAt !== null) return `until ${formatStampDate(a.endsAt)}`
   return 'no display window'
 }
 
@@ -232,7 +234,12 @@ function AnnouncementRow({
         <span aria-hidden className="text-muted">
           |
         </span>
-        <span>created {shortDay(a.createdAt.slice(0, 10))}</span>
+        {/* The whole timestamp, not `.slice(0, 10)`: creation is an instant, so
+            it reads on the viewer's clock, which is the same day Home shows for
+            this same field (`dayMonthShort` -> formatStampDay). Slicing to the
+            UTC date part made an announcement created at 02:00Z read "Sep 1"
+            here and "Aug 31" on Home. */}
+        <span>created {formatStampDate(a.createdAt)}</span>
         <span aria-hidden className="text-muted">
           |
         </span>

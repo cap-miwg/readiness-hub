@@ -1,7 +1,15 @@
+import { formatExtractDate, formatStampDateTime, formatStampDay } from '../../components/dates'
+
 /*
  * Pure display helpers for the Home platform page: greeting, date phrases,
- * cron humanizing, and band words. en-GB day-first dates match the approved
- * mockups (docs/design/mockups/quiet-authority/home.html).
+ * cron humanizing, and band words.
+ *
+ * Dates here used to hardcode 'en-GB', so Home printed "WEDNESDAY, 2
+ * SEPTEMBER 2026" and "28 August 2026" while the rosters, the ledgers and the
+ * data chip printed "Sep 15, 2026". The date functions below are now thin
+ * wrappers over components/dates.ts, which holds the one voice. Their names
+ * are kept because pages/Home.tsx imports them, so `fullDateLong` and
+ * `dateTimeShort` now describe their call site rather than their output.
  */
 
 // Common time-of-day greeting on the user's own clock (Home passes the
@@ -112,52 +120,50 @@ export function fractionOf(detail: string | null | undefined): Fraction | null {
   return null
 }
 
-/** "Friday 29 August 2026" for the greeting kicker. */
+/**
+ * "Wednesday, September 2, 2026" for the greeting kicker: the one editorial
+ * dateline in the app, so it spells the weekday and month out in full. It is
+ * still month-first in the viewer's locale, so it reads in the same order as
+ * every date under it.
+ */
 export function longDate(d: Date): string {
-  return d.toLocaleDateString('en-GB', {
+  return d.toLocaleDateString(undefined, {
     weekday: 'long',
-    day: 'numeric',
     month: 'long',
+    day: 'numeric',
     year: 'numeric',
   })
 }
 
-function parsed(iso: string): Date | null {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-/** "28 August" for the extract kicker phrase. */
-export function dayMonthLong(iso: string): string {
-  const d = parsed(iso)
-  return d === null ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
-}
-
-/** "26 Aug" for announcement and qualification dates. */
+/**
+ * "Aug 26" for the two in-year dates Home shows without a year: an
+ * announcement's timestamp and a qualification's expiry. The second is a
+ * date-only calendar value, which is why this goes through the shared helper
+ * rather than `new Date(iso)`: converting "2026-11-15" to the viewer's clock
+ * printed "expires Nov 14" here for the qualification the member profile
+ * calls "Expires Nov 15, 2026".
+ */
 export function dayMonthShort(iso: string): string {
-  const d = parsed(iso)
-  return d === null ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return formatStampDay(iso)
 }
 
-/** "28 August 2026" for the Current extract fact row. */
+/**
+ * "Aug 28, 2026" for the Current extract fact row. Rendered on the extract's
+ * own UTC calendar day, like every other extract date: read on the viewer's
+ * clock, a 2026-08-28T03:24Z extract said "27 August 2026" here while the
+ * chip in the bar above it said "28 Aug", from the same field.
+ */
 export function fullDateLong(iso: string): string {
-  const d = parsed(iso)
-  return d === null
-    ? iso
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+  return formatExtractDate(iso)
 }
 
-/** "29 Aug, 05:12" for the Ingested fact row. */
+/**
+ * "Aug 30, 2026, 03:19 PM" for the Ingested fact row: the same instant, in
+ * the same words, as the "Last ingest" row of the About the data popover,
+ * which reads this same meta.lastIngestAt.
+ */
 export function dateTimeShort(iso: string): string {
-  const d = parsed(iso)
-  return d === null
-    ? iso
-    : d.toLocaleString('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+  return formatStampDateTime(iso)
 }
 
 const DOW = [

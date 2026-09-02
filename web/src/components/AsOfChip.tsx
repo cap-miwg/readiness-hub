@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { Meta } from '../api/client'
-import { formatExtractDateTime, formatExtractDay } from './dates'
+import { formatExtractDateTime, formatExtractDay, formatStampDateTime } from './dates'
 import { VerdictGlyph } from './ui'
 
 /*
  * The data-age chip (V2-DESIGN-PLAN.md D10), a three-step ladder so red is
  * never the default:
- *   neutral - muted dot, "As of 28 Aug" in ink2. Provenance, not alarm.
+ *   neutral - muted dot, "As of Aug 28" in ink2. Provenance, not alarm.
  *   aging   - the ingest is older than the server's staleness threshold:
  *             AF Yellow WATCH glyph plus the visible word "aging".
  *   failed  - the last ingest run failed: scarlet, "Ingest failed".
  * Age is measured from lastIngestAt (when the pipeline last ran), never from
  * downloadDate: CAPWATCH generates extracts on its own clock, and an extract
  * a day older than the ingest that loaded it is normal, not a stall.
- * Extract dates render in UTC (components/dates.ts) so the calendar day
- * shown matches the day the extract carries.
+ * Every date here comes from components/dates.ts, which is what makes the
+ * three popover rows agree: the extract date renders on the UTC calendar so
+ * the day shown matches the day the extract carries, the run facts render on
+ * the viewer's clock, and both use the one month-first voice. This chip used
+ * to carry its own stamp formatter, so "Extract date" printed a day-first
+ * en-GB date one row above a month-first "Last ingest".
  */
 
 /** Fallback threshold until the server serves staleAfterHours (26h = one daily cycle plus slack). */
@@ -45,19 +49,6 @@ export function chipStateOf(meta: ChipMeta, nowMs: number): ChipState {
     }
   }
   return 'neutral'
-}
-
-/** Full local timestamp for run facts (last ingest, next expected). */
-function fullStamp(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function FactRow({ label, value }: { label: string; value: string }) {
@@ -138,13 +129,15 @@ export default function AsOfChip({ meta, pending, nowMs, compact = false, classN
         />
         <FactRow
           label="Last ingest"
-          value={meta.lastIngestAt ? fullStamp(meta.lastIngestAt) : 'Never'}
+          value={meta.lastIngestAt ? formatStampDateTime(meta.lastIngestAt) : 'Never'}
         />
         <FactRow
           label="Next expected"
           value={
             meta.lastIngestAt
-              ? fullStamp(new Date(new Date(meta.lastIngestAt).getTime() + 24 * 3_600_000).toISOString())
+              ? formatStampDateTime(
+                  new Date(new Date(meta.lastIngestAt).getTime() + 24 * 3_600_000).toISOString(),
+                )
               : 'After the first ingest'
           }
         />

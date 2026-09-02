@@ -2,13 +2,25 @@ import { useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Minus } from 'lucide-react'
 import type { AdoptionResponse, AdoptionUnitRow, AdoptionUserRow } from '@shared/contracts'
 import { DataTable, EmptyState, InfoDot, ProgressBar, type Column } from '../../components/ui'
-import { FiguresStrip } from './overviewShared'
+import { FiguresStrip, fmtDate } from './overviewShared'
 
 /*
  * Workspace Adoption, demoted per the plan (section 6): a collapsed,
  * neutral, admin-leaning section. Adoption is informational, not a verdict:
  * no scarlet bars, no color bands; the one meter is Symbol Blue on gray
  * (identity/interactive, not judgment).
+ *
+ * Dates go through the shared `fmtDate`, which is the same formatter the
+ * member surfaces use. `collectionDate` and `lastLoginDate` arrive as
+ * `YYYY-MM-DD` (server isoDate slices to 10), and printing them verbatim put
+ * 49 raw ISO stamps on one wing-scope Unit Overview render: one per unit row in
+ * the Collected column, plus the footer. That is machine output shown to a wing
+ * commander beside the "Sep 15, 2026" the rest of the page speaks, and the
+ * design review named it a trust bug. Sorting still runs off the raw
+ * ISO string, where lexicographic order is chronological order; only the
+ * rendered text changes. Each site keeps the placeholder it already had, since
+ * they mean different things: "--" is no value, "Never" is a real fact about
+ * an account, "unknown" is an admission that no unit row carried a date.
  */
 
 function parseRate(raw: string | null): number | null {
@@ -143,7 +155,7 @@ const unitColumns: readonly Column<AdoptionUnitRow>[] = [
   {
     key: 'collected',
     header: 'Collected',
-    render: u => <span className="tnum text-ink2">{u.collectionDate ?? '--'}</span>,
+    render: u => <span className="tnum text-ink2">{fmtDate(u.collectionDate)}</span>,
     sortValue: u => u.collectionDate,
   },
 ]
@@ -194,7 +206,11 @@ const userColumns: readonly Column<AdoptionUserRow>[] = [
   {
     key: 'lastLogin',
     header: 'Last Login',
-    render: u => <span className="tnum text-ink2">{u.lastLoginDate ?? 'Never'}</span>,
+    render: u => (
+      <span className="tnum text-ink2">
+        {u.lastLoginDate === null ? 'Never' : fmtDate(u.lastLoginDate)}
+      </span>
+    ),
     sortValue: u => u.lastLoginDate,
   },
 ]
@@ -314,7 +330,9 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
         </div>
       )}
 
-      <p className="tnum text-xs text-ink2">Data collected: {collectionDate ?? 'unknown'}</p>
+      <p className="tnum text-xs text-ink2">
+        Data collected: {collectionDate === null ? 'unknown' : fmtDate(collectionDate)}
+      </p>
     </div>
   )
 }

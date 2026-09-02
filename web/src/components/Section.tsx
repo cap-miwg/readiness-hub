@@ -133,7 +133,14 @@ export function Section({
         aria-expanded={open}
         aria-controls={bodyId}
         className={clsx(
-          'flex w-full items-center gap-3 rounded-t-xl bg-headerTint px-5 py-4 text-left transition-colors hover:bg-sunken',
+          // Wrapping header. On a phone the title and the status strip together
+          // want more than the 316px content box (Participation: 16 chevron +
+          // 112 title + 208 status + gaps = 360), and with a nowrap row the
+          // strip simply ran off the end: it measured right 397.1 at a 390
+          // viewport and the section's own `overflow-hidden` ate the tail, so
+          // "No alerts" rendered as "No ale" without ever showing as page
+          // scroll. Wrapping is inert above `sm`, where the row always fits.
+          'flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl bg-headerTint px-5 py-4 text-left transition-colors hover:bg-sunken',
           open && 'border-b border-headerBorder',
         )}
       >
@@ -141,12 +148,28 @@ export function Section({
           aria-hidden
           className={clsx('h-4 w-4 shrink-0 text-symbol transition-transform', open && 'rotate-90')}
         />
-        <span className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
+        {/* `flex-1` (basis 0, grow) so the title's own width never decides the
+            line break: at a phone width its intrinsic 290px would push it off
+            the chevron's row, leaving the chevron stranded alone. Sized from
+            zero it always sits beside the chevron and then grows into whatever
+            is left, which on a wide header is the same left-aligned text in the
+            same place. No `min-w-0`: the min-content floor is what keeps the
+            title inside its box instead of spilling under the status. */}
+        <span className="flex flex-1 items-center gap-2.5 font-display text-lg font-semibold text-ink">
           <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
           {title}
         </span>
         {status !== undefined && (
-          <span className="tnum ml-auto flex shrink-0 items-center gap-2 text-sm text-ink">
+          // Below `sm` the strip takes a row of its own (`basis-full`) and is
+          // right-aligned under the title, which is deterministic: no status,
+          // however long, can be clipped. It keeps its single-row position and
+          // metrics from `sm` up. `shrink-0` is gone and the strip may wrap
+          // internally so that a squeeze breaks it between its parts (score,
+          // state word, alert count) instead of mid-word. `ml-auto` now has no
+          // free space left to absorb (the title grew into it) and `justify-end`
+          // is what right-aligns the strip on its own row; it stays as the
+          // fallback statement of intent if the title's `flex-1` ever goes.
+          <span className="tnum ml-auto flex flex-wrap items-center justify-end gap-2 text-sm text-ink max-sm:basis-full">
             {status}
           </span>
         )}

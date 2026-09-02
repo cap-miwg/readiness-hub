@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { ClearedFinding, Finding } from '@shared/contracts'
+import { formatStampDate } from '../../components/dates'
 import { Button, FindingChip, LinkButton, Modal } from '../../components/ui'
 import { useAckFinding, useUnackFinding } from './useOverviewData'
 
@@ -15,13 +16,6 @@ import { useAckFinding, useUnackFinding } from './useOverviewData'
 
 /** Server cap mirrored from the finding ack path; keep in step with the API. */
 const RESPOND_REASON_MAX = 500
-
-/** "5 Sep 2026" from an ISO timestamp; NaN falls back to the raw string. */
-function handledWhen(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-}
 
 /**
  * One open finding: its category chip, sentence, deep link, and a reason box.
@@ -139,10 +133,17 @@ function HandledFinding({
           attribution defaults to a max-content basis, so a short one sits
           beside the flex-1 (basis 0) sentence and squeezes it to a word per
           line. `basis-full` drops it under the sentence on phones; `basis-auto`
-          from sm up is the default, so the wide row is untouched. */}
+          from sm up is the default, so the wide row is untouched.
+          The date is the shared one (components/dates.ts): an ack is a run
+          instant, so it reads on the viewer's clock, in the one month-first
+          voice. This file used to format it itself in en-GB, which would have
+          printed "30 Aug 2026" here beside the "Sep 15, 2026" the findings
+          above it and the unit page behind it show for the same kind of
+          date. */}
       <span className="basis-full text-xs text-muted sm:basis-auto">
         Handled by {finding.ack.actorName}
-        {finding.ack.reason !== '' ? `: ${finding.ack.reason}` : ''} ({handledWhen(finding.ack.createdAt)})
+        {finding.ack.reason !== '' ? `: ${finding.ack.reason}` : ''}{' '}
+        {`(${formatStampDate(finding.ack.createdAt)})`}
       </span>
       <Button
         variant="secondary"

@@ -75,8 +75,15 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
     }
   }, [open])
 
+  // The trigger below takes the 44px floor on every layout that ships the
+  // hamburger, but the menu it opens is the only route to Admin, Settings,
+  // feedback and sign-out on those layouts, so its rows have to clear the
+  // same floor or the fix stops at the roundel. py-1.5 on a 22.4px line box
+  // yields 34.4px, so below lg the rows take `max-lg:min-h-11`, the same
+  // idiom the sibling header controls use (UnitSelector, AsOfChip). Desktop
+  // keeps its 34px rows: min-height only applies under the breakpoint.
   const itemClass =
-    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium text-ink hover:bg-gray20'
+    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium text-ink hover:bg-gray20 max-lg:min-h-11'
 
   return (
     <div ref={rootRef} className="relative shrink-0">
@@ -226,13 +233,25 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
               sm the mark alone stands in for the brand, capped so it never
               crowds the scope + account cluster, and it yields entirely when
               the data-age chip is carrying a verdict. The link's aria-label
-              still announces the app name either way. */}
+              still announces the app name either way. The mark itself is a
+              28px graphic, which left "go home" as a 28px-tall target on the
+              layouts that enforce 44px everywhere else, so the link (not the
+              mark: scaling the logo would crowd the cluster the cap exists to
+              protect) takes the floor vertically below lg. It is height-only,
+              so the 390px bar keeps its width. When the chip carries a verdict
+              the whole link yields, not just the mark: hiding only the mark
+              left the wordmark also hidden below sm, so the anchor collapsed to
+              zero width while staying in the tab order, an invisible target a
+              keyboard user could land on but never see or click. */}
           <NavLink
             to={{ pathname: '/', search: scopeSearch }}
-            className="flex min-w-0 items-center gap-2.5"
+            className={clsx(
+              'flex min-w-0 items-center gap-2.5 max-lg:min-h-11',
+              chipVerdict && 'max-sm:hidden',
+            )}
             aria-label={`${appName} home`}
           >
-            <BrandMark className={clsx('max-sm:max-w-[88px]', chipVerdict && 'max-sm:hidden')} />
+            <BrandMark className="max-sm:max-w-[88px]" />
             <span className="truncate font-display text-base font-bold text-ink max-sm:hidden">
               {appName}
             </span>
