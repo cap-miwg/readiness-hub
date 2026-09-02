@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { LogOut, Menu, MessageSquare, RefreshCw, Settings, X } from 'lucide-react'
 import clsx from 'clsx'
@@ -56,16 +56,26 @@ interface UserMenuProps {
 function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
+  // The trigger advertises aria-haspopup="menu", so what opens must BE one:
+  // role="menu" over role="menuitem" rows, focus landing on the first item,
+  // Up/Down and Home/End moving between items, and Escape closing while
+  // handing focus back to the trigger instead of dropping it on <body>. This
+  // is the keyboard model FilterMenu's popover already follows.
   useEffect(() => {
     if (!open) return
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
         setOpen(false)
       }
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      triggerRef.current?.focus()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -74,6 +84,20 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    const at = items.findIndex(el => el === document.activeElement)
+    let next: number | null = null
+    if (e.key === 'ArrowDown') next = at < 0 || at === items.length - 1 ? 0 : at + 1
+    else if (e.key === 'ArrowUp') next = at <= 0 ? items.length - 1 : at - 1
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    if (next === null) return
+    e.preventDefault()
+    items[next]?.focus()
+  }
 
   // The trigger below takes the 44px floor on every layout that ships the
   // hamburger, but the menu it opens is the only route to Admin, Settings,
@@ -91,6 +115,7 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
           layout that ships the hamburger (below lg), so tablets clear the
           touch floor too rather than only phones. */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
@@ -110,19 +135,20 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
               {me.authMode === 'dev' && <Badge tone="amber">dev auth</Badge>}
             </div>
           </div>
-          <div className="mt-1">
+          <div ref={menuRef} role="menu" aria-label="Account" onKeyDown={onMenuKey} className="mt-1">
             {me.role === 'admin' && (
-              <NavLink to="/admin" onClick={() => setOpen(false)} className={itemClass}>
+              <NavLink to="/admin" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
                 <Settings className="h-4 w-4 text-ink2" aria-hidden />
                 Admin
               </NavLink>
             )}
-            <NavLink to="/settings" onClick={() => setOpen(false)} className={itemClass}>
+            <NavLink to="/settings" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
               <Settings className="h-4 w-4 text-ink2" aria-hidden />
               Settings
             </NavLink>
             <button
               type="button"
+              role="menuitem"
               data-testid="feedback-open"
               onClick={() => {
                 setOpen(false)
@@ -133,7 +159,13 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
               <MessageSquare className="h-4 w-4 text-ink2" aria-hidden />
               Send feedback
             </button>
-            <button type="button" onClick={onLogout} disabled={signingOut} className={clsx(itemClass, 'disabled:opacity-50')}>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={onLogout}
+              disabled={signingOut}
+              className={clsx(itemClass, 'disabled:opacity-50')}
+            >
               <LogOut className="h-4 w-4 text-ink2" aria-hidden />
               {signingOut ? 'Signing out...' : 'Sign out'}
             </button>

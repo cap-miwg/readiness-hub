@@ -861,6 +861,7 @@ export default function OrgChart() {
   }
 
   const onExportPng = async () => {
+    if (exportingPng) return
     setExportError(null)
     if (!chartCapturable()) {
       setExportError(
@@ -886,7 +887,7 @@ export default function OrgChart() {
   }
 
   const onExportPdf = async () => {
-    if (root === null) return
+    if (root === null || exportingPdf) return
     setExportError(null)
     setExportingPdf(true)
     try {
@@ -998,10 +999,12 @@ export default function OrgChart() {
           <div className="hidden h-6 w-px bg-hairline lg:block" aria-hidden />
           <Button
             variant="secondary"
-            className="hidden lg:inline-flex"
             data-testid="orgchart-export-png"
             onClick={() => void onExportPng()}
-            disabled={root === null || exportingPng}
+            disabled={root === null}
+            aria-disabled={exportingPng || undefined}
+            aria-busy={exportingPng || undefined}
+            className="hidden aria-disabled:opacity-50 lg:inline-flex"
           >
             {exportingPng ? <Spinner /> : <Image className="h-4 w-4" aria-hidden />} PNG
           </Button>
@@ -1009,7 +1012,10 @@ export default function OrgChart() {
             variant="secondary"
             data-testid="orgchart-export-pdf"
             onClick={() => void onExportPdf()}
-            disabled={root === null || exportingPdf}
+            disabled={root === null}
+            aria-disabled={exportingPdf || undefined}
+            aria-busy={exportingPdf || undefined}
+            className="aria-disabled:opacity-50"
           >
             {exportingPdf ? <Spinner /> : <FileDown className="h-4 w-4" aria-hidden />} PDF
           </Button>

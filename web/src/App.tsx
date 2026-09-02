@@ -54,9 +54,9 @@ function UnauthorizedRedirector() {
 
 function FullScreen({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper p-4">
+    <main className="flex min-h-screen items-center justify-center bg-paper p-4">
       <div className="w-full max-w-md text-center">{children}</div>
-    </div>
+    </main>
   )
 }
 

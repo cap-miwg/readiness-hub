@@ -9,7 +9,7 @@ import type {
   SeniorsResponse,
 } from '@shared/contracts'
 import { apiFetch, useOrgs, type ApiError } from '../api/client'
-import { useFlagParam, useListParam, useOrgScope, useStringParam } from '../lib/urlState'
+import { useFlagParam, useListParam, useOrgScope, useParamPatch, useStringParam } from '../lib/urlState'
 import {
   Banner,
   Button,
@@ -172,6 +172,7 @@ export default function Seniors() {
   const [levelComplete, setLevelComplete] = useStringParam('levelComplete')
   const [levelIncomplete, setLevelIncomplete] = useStringParam('levelIncomplete')
   const [promotable, setPromotable] = useFlagParam('promotable')
+  const patchParams = useParamPatch()
 
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
   const [levelModal, setLevelModal] = useState<{
@@ -242,43 +243,34 @@ export default function Seniors() {
   const [moreOpen, setMoreOpen] = useState(false)
   const moreVisible = moreOpen || moreFilterCount > 0
 
+  // One navigation for all ten keys. Ten sequential setters each computed
+  // from the render-time params, so only the last survived and "Reset all"
+  // from ?rank=Capt&promotable=1 left ?rank=Capt behind.
   const resetFilters = useCallback(() => {
-    setRankCategories([])
-    setRanks([])
-    setTrackLevels([])
-    setTracks([])
-    setFunctAreas([])
-    setDuties([])
-    setDutyAsst([])
-    setLevelComplete(null)
-    setLevelIncomplete(null)
-    setPromotable(false)
-  }, [
-    setRankCategories,
-    setRanks,
-    setTrackLevels,
-    setTracks,
-    setFunctAreas,
-    setDuties,
-    setDutyAsst,
-    setLevelComplete,
-    setLevelIncomplete,
-    setPromotable,
-  ])
+    patchParams({
+      rankCategory: null,
+      rank: null,
+      trackLevel: null,
+      track: null,
+      functArea: null,
+      duty: null,
+      dutyAsst: null,
+      levelComplete: null,
+      levelIncomplete: null,
+      promotable: null,
+    })
+  }, [patchParams])
 
+  // complete -> incomplete -> clear, each step as ONE update. The two-key
+  // step used to be two setters, and the second re-added the key the first
+  // had removed, leaving both filters in the URL and an empty roster.
   const cycleLevelFilter = useCallback(
     (id: SeniorLevelId) => {
-      if (levelComplete === id) {
-        setLevelComplete(null)
-        setLevelIncomplete(id)
-      } else if (levelIncomplete === id) {
-        setLevelIncomplete(null)
-      } else {
-        setLevelIncomplete(null)
-        setLevelComplete(id)
-      }
+      if (levelComplete === id) patchParams({ levelComplete: null, levelIncomplete: id })
+      else if (levelIncomplete === id) patchParams({ levelIncomplete: null })
+      else patchParams({ levelIncomplete: null, levelComplete: id })
     },
-    [levelComplete, levelIncomplete, setLevelComplete, setLevelIncomplete],
+    [levelComplete, levelIncomplete, patchParams],
   )
 
   const baseRows = baseQ.data?.rows

@@ -107,7 +107,9 @@ export default function LevelDetailModal({
             <span className="kicker text-ink2">Level status</span>
             <StatusMark status={status} />
           </div>
-          <ProgressBar className="mt-2" value={percent} />
+          {/* Decorative: the fraction or completion date printed beneath
+              states the figure, so the bar is hidden from assistive tech. */}
+          <ProgressBar className="mt-2" value={percent} decorative />
           {/* A completed level is done however many required tasks were logged
               against it, so the fraction gives way to the completion date. */}
           <div className="tnum mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-ink2">

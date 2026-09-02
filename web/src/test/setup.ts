@@ -9,8 +9,10 @@
  *   window.location.origin AFTER MSW has installed its interceptor, so the
  *   wrapper is outermost and MSW sees a URL it can match.
  * - jsdom gaps the kit touches: matchMedia, ResizeObserver, IntersectionObserver,
- *   scrollIntoView/scrollTo, and a silent canvas getContext (chart tests must
- *   mock react-chartjs-2; see TEST_PLAN.md, "jsdom limitations").
+ *   scrollIntoView/scrollBy/scrollTo, and a silent canvas getContext. The
+ *   charts (StrengthChart, Sparkline) are hand-drawn SVG and need no mock.
+ * - Document identity: `lang` and the title match web/index.html so the
+ *   page-level axe rules (html-has-lang, document-title) are meaningful.
  * - Per-test hygiene: unmount, reset handler overrides, clear localStorage
  *   (Section persistence keys), so tests never leak into one another.
  */
@@ -58,7 +60,14 @@ if (!('IntersectionObserver' in window)) {
 if (typeof Element.prototype.scrollIntoView !== 'function') {
   Element.prototype.scrollIntoView = () => undefined
 }
+if (typeof Element.prototype.scrollBy !== 'function') {
+  Element.prototype.scrollBy = () => undefined
+}
 Object.defineProperty(window, 'scrollTo', { value: () => undefined, writable: true, configurable: true })
+
+// What web/index.html ships; page-level axe checks html-has-lang and document-title.
+document.documentElement.lang = 'en'
+document.title = 'Readiness Hub'
 
 // vitest's jsdom environment does not always expose Web Storage on the global
 // window. Section persistence and the per-test reset below need it, so install
@@ -97,8 +106,8 @@ for (const name of ['localStorage', 'sessionStorage'] as const) {
 }
 
 // jsdom's canvas returns null and logs "not implemented"; return null quietly.
-// chart.js cannot draw into null, so tests that render StrengthChart or the
-// participation Sparkline must vi.mock('react-chartjs-2').
+// Nothing in the app draws to a canvas in tests (the charts are inline SVG);
+// this only silences the warning if a dependency probes for one.
 Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
   value: () => null,
   writable: true,

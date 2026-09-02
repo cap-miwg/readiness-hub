@@ -71,7 +71,8 @@ export default function AchievementDetailModal({
                   {detail.completed} of {detail.total} complete
                 </span>
               </div>
-              <ProgressBar className="mt-2" value={detail.completionPercent} />
+              {/* Decorative: "N of M complete" above it already states the figure. */}
+              <ProgressBar className="mt-2" value={detail.completionPercent} decorative />
             </div>
 
             {groups.length === 0 ? (

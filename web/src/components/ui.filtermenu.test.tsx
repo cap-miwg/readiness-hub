@@ -164,7 +164,15 @@ describe('FilterMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it.todo('returns focus to the trigger on Escape (audit R3: not implemented, focus is dropped to body)')
+  it('returns focus to the trigger on Escape instead of dropping it to body', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(trigger())
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger()).toHaveFocus()
+  })
 
   it('offers "Clear selection" only when something is selected, and it empties the selection', async () => {
     const user = userEvent.setup()

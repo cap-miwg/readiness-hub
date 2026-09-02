@@ -64,10 +64,7 @@ describe('AdoptionSection', () => {
     const user = userEvent.setup()
     const { container } = render(<AdoptionSection adoption={adoption} />)
     await user.click(screen.getByRole('button', { name: /Show member details/ }))
-    // aria-progressbar-name: the kit ProgressBar (ui.tsx) renders role="progressbar"
-    // with its visible caption as a sibling, not as aria-labelledby, so axe cannot
-    // name it. A source gap in the kit, not in this section; reported, not fixed here.
-    await expectNoA11yViolations(container, { disableRules: ['aria-progressbar-name'] })
+    await expectNoA11yViolations(container)
   })
 })
 

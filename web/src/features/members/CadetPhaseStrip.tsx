@@ -148,6 +148,7 @@ export default function CadetPhaseStrip({
           return (
             <span
               key={meta.phase}
+              role="img"
               className="flex flex-col items-center gap-0.5 px-1.5"
               title={aria}
               aria-label={aria}

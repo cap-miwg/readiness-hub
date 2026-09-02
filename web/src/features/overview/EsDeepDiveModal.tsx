@@ -195,6 +195,7 @@ function RosterTab({ es }: { es: EsAnalysis }) {
         <select
           value={position}
           onChange={e => setPosition(e.target.value)}
+          aria-label="Filter by position"
           data-testid="es-roster-position-filter"
           className="rounded-md border border-hairline bg-paper px-3 py-2 text-sm focus:border-symbol focus:outline-none"
         >
@@ -305,7 +306,7 @@ function QualificationsTab({ es }: { es: EsAnalysis }) {
         <p className="kicker text-ink">Members by position type</p>
         {groups.map(group => (
           <div key={group.name} className="border-t border-hairline pt-3">
-            <h5 className="font-display text-sm font-semibold text-ink">{group.name}</h5>
+            <h3 className="font-display text-sm font-semibold text-ink">{group.name}</h3>
             <div className="mt-2 grid grid-cols-4 gap-x-4 gap-y-3 md:grid-cols-6 lg:grid-cols-8">
               {group.counts.map(([code, count]) => (
                 <div key={code} data-testid={`es-position-${code}`}>
@@ -466,7 +467,7 @@ function PipelineTab({ es }: { es: EsAnalysis }) {
           {byPosition.map(([position, members]) => (
             <div key={position} className="border-t border-hairline pt-3">
               <div className="flex items-baseline justify-between gap-3">
-                <h5 className="font-display text-sm font-semibold text-ink">{position}</h5>
+                <h3 className="font-display text-sm font-semibold text-ink">{position}</h3>
                 <span className="tnum text-sm text-ink2">{members.length} training</span>
               </div>
               <div className="mt-1">

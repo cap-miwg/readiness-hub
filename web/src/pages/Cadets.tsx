@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { GraduationCap, Printer, Star } from 'lucide-react'
 import type { CadetRow, CadetsResponse, OrgTreeNode } from '@shared/contracts'
 import { apiFetch, useOrgs, type ApiError } from '../api/client'
-import { useFlagParam, useListParam, useOrgScope } from '../lib/urlState'
+import { useFlagParam, useListParam, useOrgScope, useParamPatch } from '../lib/urlState'
 import {
   Banner,
   DataTable,
@@ -161,6 +161,7 @@ export default function Cadets() {
   const [duties, setDuties] = useListParam('duty')
   const [phases, setPhases] = useListParam('phase')
   const [testNight, setTestNight] = useFlagParam('testNight')
+  const patchParams = useParamPatch()
 
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
 
@@ -180,12 +181,11 @@ export default function Cadets() {
 
   const activeFilterCount = states.length + ranks.length + duties.length + phases.length
 
+  // One navigation for all four keys: sequential setters each computed from
+  // the render-time params, so only the last one survived a "Reset all".
   const resetFilters = useCallback(() => {
-    setStates([])
-    setRanks([])
-    setDuties([])
-    setPhases([])
-  }, [setStates, setRanks, setDuties, setPhases])
+    patchParams({ state: null, rank: null, duty: null, phase: null })
+  }, [patchParams])
 
   const stateSetActive = useCallback(
     (target: readonly CadetState[]) =>

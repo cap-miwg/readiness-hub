@@ -107,7 +107,9 @@ describe('MemberProfileModal', () => {
     expect(l2p1).toHaveTextContent('3 of 8 required tasks')
     expect(l2p1).toHaveTextContent('In progress')
     expect(l2p1.textContent).not.toMatch(/Completed/)
-    expect(within(l2p1).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '38')
+    // The bar is decorative (aria-hidden) because the fraction above states the
+    // figure, so it is queried with hidden: true to read the value it draws.
+    expect(within(l2p1).getByRole('progressbar', { hidden: true })).toHaveAttribute('aria-valuenow', '38')
 
     // A never-started level with no task data says so rather than "0 of 0".
     expect(screen.getByTestId('profile-level-card-L3')).toHaveTextContent('No task data')
@@ -215,18 +217,26 @@ describe('MemberProfileModal', () => {
     expect(banner).toHaveTextContent('Member not found')
   })
 
-  // Source gap (not fixed here): the kit ProgressBar renders role="progressbar"
-  // with no accessible name, and the level cards / cadet Next card neither
-  // label it nor aria-hide it as Home's QuietBar does, so axe's
-  // aria-progressbar-name (WCAG 1.1.1, serious) fires on every card.
-  it.todo('level-card and next-achievement progress bars carry an accessible name or are aria-hidden (axe aria-progressbar-name)')
-
-  it('passes axe for the senior and the cadet sheet (aria-progressbar-name excluded, see the todo above)', async () => {
+  it('hides the level-card bars beside their task text and names the cadet Next bar', async () => {
     const senior = await openSenior()
-    await expectNoA11yViolations(senior.container, { disableRules: ['aria-progressbar-name'] })
+    // The level cards print "N of M required tasks" / "Completed <date>" under
+    // each bar, so the bars are decorative and out of the accessibility tree.
+    expect(within(senior.container).queryAllByRole('progressbar')).toHaveLength(0)
+    expect(within(senior.container).getAllByRole('progressbar', { hidden: true }).length).toBeGreaterThan(0)
     senior.unmount()
 
     const cadet = await openCadet()
-    await expectNoA11yViolations(cadet.container, { disableRules: ['aria-progressbar-name'] })
+    expect(
+      within(cadet.container).getByRole('progressbar', { name: 'Next achievement requirements progress' }),
+    ).toBeInTheDocument()
+  })
+
+  it('passes axe for the senior and the cadet sheet', async () => {
+    const senior = await openSenior()
+    await expectNoA11yViolations(senior.container)
+    senior.unmount()
+
+    const cadet = await openCadet()
+    await expectNoA11yViolations(cadet.container)
   })
 })

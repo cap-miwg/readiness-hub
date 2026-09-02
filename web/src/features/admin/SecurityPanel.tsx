@@ -18,7 +18,7 @@ export default function SecurityPanel() {
   }
 
   return (
-    <Card
+    <Card titleAs="h2"
       title={
         <span className="flex items-center gap-2">
           <ShieldAlert className="h-4 w-4 text-ink2" aria-hidden /> Sessions

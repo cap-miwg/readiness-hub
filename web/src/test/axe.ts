@@ -8,8 +8,12 @@
  *
  * Component mode (default) disables the rules that only make sense for a whole
  * page (landmarks, heading order, skip links) and color-contrast, which axe
- * cannot compute in jsdom (no layout, no real rendering). Page-mode keeps the
- * landmark rules on: `expectNoA11yViolations(container, { pageLevel: true })`.
+ * cannot compute in jsdom (no layout, no real rendering). Page mode keeps the
+ * landmark rules on AND runs against the document root rather than the
+ * container: `region`, `landmark-one-main`, `page-has-heading-one`, `bypass`,
+ * `html-has-lang` and `document-title` select `html:not(html *)`, so scoped to
+ * a container they silently never evaluate (a landmark-less page passed).
+ * `resultTypes: ['violations']` hides jsdom's geometry-driven `incomplete`s.
  */
 import axe, { type AxeResults, type Result, type RunOptions } from 'axe-core'
 import { expect } from 'vitest'
@@ -38,7 +42,8 @@ export async function runAxe(container: Element, opts: A11yOptions = {}): Promis
   ])
   const rules: NonNullable<RunOptions['rules']> = {}
   for (const id of disabled) rules[id] = { enabled: false }
-  return axe.run(container, { rules, resultTypes: ['violations'] })
+  const context = opts.pageLevel ? container.ownerDocument.documentElement : container
+  return axe.run(context, { rules, resultTypes: ['violations'] })
 }
 
 function describeViolation(v: Result): string {

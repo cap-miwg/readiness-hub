@@ -155,7 +155,7 @@ export default function Reports() {
 
       <Panel as="section" aria-label="Report catalog">
         <div className="flex items-baseline gap-3">
-          <p className="kicker text-ink">Report catalog</p>
+          <h2 className="kicker text-ink">Report catalog</h2>
           {listQ.data && (
             <span className="tnum text-sm text-ink2">
               {filtered.length === reports.length

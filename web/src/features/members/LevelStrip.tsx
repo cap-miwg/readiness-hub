@@ -111,6 +111,7 @@ export default function LevelStrip({ levelProgress, onLevelClick, capid }: Level
           return (
             <span
               key={meta.id}
+              role="img"
               className="flex flex-col items-center gap-0.5 px-1.5"
               title={`${aria}${taskText}`}
               aria-label={aria}

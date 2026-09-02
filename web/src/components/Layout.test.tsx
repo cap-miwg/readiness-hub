@@ -135,11 +135,18 @@ describe('Layout account menu', () => {
 
     await user.click(trigger)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    const admin = screen.getByRole('link', { name: 'Admin' })
-    const settings = screen.getByRole('link', { name: 'Settings' })
-    const feedback = screen.getByRole('button', { name: 'Send feedback' })
-    const signOut = screen.getByRole('button', { name: 'Sign out' })
+    const menu = screen.getByRole('menu', { name: 'Account' })
+    const admin = within(menu).getByRole('menuitem', { name: 'Admin' })
+    const settings = within(menu).getByRole('menuitem', { name: 'Settings' })
+    const feedback = within(menu).getByRole('menuitem', { name: 'Send feedback' })
+    const signOut = within(menu).getByRole('menuitem', { name: 'Sign out' })
     expect(admin).toHaveAttribute('href', '/admin')
+    // A menu button opens with focus on the first item, and Down/Up walk the items.
+    expect(admin).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(settings).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(signOut).toHaveFocus()
     for (const item of [admin, settings, feedback, signOut]) {
       expect(item.className).toMatch(/\bmax-lg:min-h-11\b/)
       expect(item.className).not.toMatch(/\bmax-sm:/)
@@ -147,15 +154,17 @@ describe('Layout account menu', () => {
     expect(screen.getByText(me.email)).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    // Escape hands focus back to the trigger rather than dropping it on <body>.
+    expect(trigger).toHaveFocus()
   })
 
   it('omits Admin for a viewer', async () => {
     const { user } = renderShell(meMember)
     await user.click(accountTrigger())
-    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument()
     expect(screen.getByText('viewer')).toBeInTheDocument()
   })
 

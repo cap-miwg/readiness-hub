@@ -216,7 +216,7 @@ describe('Reports: running a report', () => {
     await user.click(rowFor('promotion'))
 
     const viewer = await screen.findByTestId('report-viewer')
-    expect(within(viewer).getByRole('heading', { level: 3, name: 'Promotion Eligibility' })).toBeInTheDocument()
+    expect(within(viewer).getByRole('heading', { level: 2, name: 'Promotion Eligibility' })).toBeInTheDocument()
     expect(await screen.findByTestId('report-row-0')).toHaveTextContent('Capt Doe, Jane')
     expect(within(viewer).getByText('Monroe Composite Squadron')).toBeInTheDocument()
 
@@ -243,10 +243,10 @@ describe('Reports: running a report', () => {
     await user.click(screen.getByRole('button', { name: 'Expand all' }))
     await user.click(rowFor('training'))
 
-    await screen.findByRole('heading', { level: 3, name: 'Most Needed Training' })
+    await screen.findByRole('heading', { level: 2, name: 'Most Needed Training' })
     expect(screen.getByTestId('report-export-status')).toBeEmptyDOMElement()
     expect(await screen.findByTestId('report-row-0')).toHaveTextContent('Introduction to Safety')
-    expect(screen.queryByRole('heading', { level: 3, name: 'Promotion Eligibility' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Promotion Eligibility' })).not.toBeInTheDocument()
   })
 
   it('closing the viewer clears the selection and reopens the catalog', async () => {
@@ -284,9 +284,6 @@ describe('Reports: accessibility', () => {
   it('has no page-level axe violations with the catalog at rest', async () => {
     const { container } = renderReports()
     await catalogLoaded()
-    // heading-order: the catalog's category subheadings are h3 directly under
-    // the page h1 (the Panel kicker is a <p>), a known best-practice gap in
-    // the source, reported to the owner rather than fixed from a test.
-    await expectNoA11yViolations(container, { pageLevel: true, disableRules: ['heading-order'] })
+    await expectNoA11yViolations(container, { pageLevel: true })
   })
 })

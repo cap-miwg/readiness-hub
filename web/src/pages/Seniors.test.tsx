@@ -243,7 +243,7 @@ describe('Seniors page', () => {
    * test asserts the intended behaviour; `it.fails` turns red when it is
    * fixed, which is the cue to drop the marker.
    */
-  it.fails('KNOWN BUG: a second click on the same chip should switch from complete to incomplete (two stacked setSearchParams calls clobber each other)', async () => {
+  it('a second click on the same chip switches from complete to incomplete in one URL update', async () => {
     const { user } = renderSeniors()
     await rosterLoaded()
     const caption = screen.getByTestId('senior-level-chip-caption')
@@ -270,7 +270,7 @@ describe('Seniors page', () => {
    * `?rank=Capt&promotable=1`, "Reset all (2)" leaves `?rank=Capt`. Fix: one
    * setSearchParams call that deletes every filter key.
    */
-  it.fails('KNOWN BUG: "Reset all" should clear every active filter, not only the last one set', async () => {
+  it('"Reset all" clears every active filter in one URL update', async () => {
     const { user } = renderSeniors(`orgid=${SQUADRON_ORGID}&rank=Capt&promotable=1`)
     await rosterLoaded()
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)

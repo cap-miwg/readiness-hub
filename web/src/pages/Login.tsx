@@ -104,7 +104,7 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper p-4">
+    <main className="flex min-h-screen items-center justify-center bg-paper p-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex justify-center">
@@ -231,6 +231,6 @@ export default function Login() {
           )}
         </Card>
       </div>
-    </div>
+    </main>
   )
 }

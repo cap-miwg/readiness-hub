@@ -292,7 +292,7 @@ describe('Cadets page', () => {
    * setSearchParams call that deletes every filter key. `it.fails` turns red
    * once fixed, the cue to drop the marker.
    */
-  it.fails('KNOWN BUG: "Reset all" should clear every active filter, not only the last one set', async () => {
+  it('"Reset all" clears every active filter in one URL update', async () => {
     const { user } = renderCadets(`orgid=${SQUADRON_ORGID}&state=READY&phase=2`)
     await rosterLoaded()
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)

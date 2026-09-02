@@ -163,7 +163,7 @@ export default function SettingsPanel() {
   }
 
   return (
-    <Card title="Application Settings">
+    <Card titleAs="h2" title="Application Settings">
       <div className="space-y-6">
         <Banner kind="info">
           The unit picker exclusion applies immediately. Member type and exclusion effects on

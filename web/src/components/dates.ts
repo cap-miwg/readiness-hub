@@ -39,11 +39,15 @@ const UTC: Intl.DateTimeFormatOptions = { timeZone: 'UTC' }
 
 /**
  * The single formatting call in this module. An unparseable value renders
- * verbatim rather than as "Invalid Date", matching members/shared.ts.
+ * verbatim rather than as "Invalid Date", matching members/shared.ts; when the
+ * caller parsed an augmented form of the input, `verbatim` is the original so
+ * the augmentation never leaks. The formatters are typed on string, but a
+ * runtime null or empty value renders nothing rather than the 1970 epoch.
  */
-function render(iso: string, opts: Intl.DateTimeFormatOptions): string {
+function render(iso: string, opts: Intl.DateTimeFormatOptions, verbatim: string = iso): string {
+  if (typeof iso !== 'string' || iso === '') return ''
   const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
+  if (Number.isNaN(d.getTime())) return verbatim
   return d.toLocaleString(undefined, opts)
 }
 
@@ -75,7 +79,9 @@ const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
  * "expires 14 Nov" while the member profile called it "Expires Nov 15, 2026".
  */
 function stamp(iso: string, opts: Intl.DateTimeFormatOptions): string {
-  return ISO_DATE_ONLY.test(iso) ? render(`${iso}T00:00:00Z`, { ...opts, ...UTC }) : render(iso, opts)
+  // A calendar-shaped but impossible date ("2026-13-45") comes back verbatim,
+  // not as the augmented string the parse rejected.
+  return ISO_DATE_ONLY.test(iso) ? render(`${iso}T00:00:00Z`, { ...opts, ...UTC }, iso) : render(iso, opts)
 }
 
 /** "Aug 26" where the year is context (an in-year kicker or chip). */

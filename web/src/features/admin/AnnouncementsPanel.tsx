@@ -325,7 +325,7 @@ export default function AnnouncementsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card title="New announcement">
+      <Card titleAs="h2" title="New announcement">
         {editing === null ? (
           <AnnouncementForm
             key="create"

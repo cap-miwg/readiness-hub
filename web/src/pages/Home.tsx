@@ -118,11 +118,7 @@ function QuietBar({
   max: number
   className?: string
 }) {
-  return (
-    <div aria-hidden className={className}>
-      <ProgressBar value={value} max={max} />
-    </div>
-  )
+  return <ProgressBar value={value} max={max} decorative className={className} />
 }
 
 /** Matched My Progress body: sentence, figures, watch marks, checklist. */

@@ -182,11 +182,18 @@ describe('empty, unparseable and null input', () => {
     }
   })
 
-  // dates.ts stamp() appends "T00:00:00Z" to a yyyy-mm-dd value before render(),
-  // and render() echoes ITS argument on failure, so an impossible calendar date
-  // comes back as "2026-13-45T00:00:00Z" instead of verbatim. Fix: have stamp()
-  // return the original `iso` when the augmented parse fails.
-  it.todo('formatStampDay and formatStampDate return a calendar-shaped but impossible date verbatim')
+  it('formatStampDay and formatStampDate return a calendar-shaped but impossible date verbatim', () => {
+    // stamp() parses a yyyy-mm-dd value as `${iso}T00:00:00Z`; when that parse
+    // fails the ORIGINAL input comes back, never the augmented string.
+    for (const fn of [formatStampDay, formatStampDate]) {
+      expect(fn('2026-13-45')).toBe('2026-13-45')
+    }
+  })
+
+  it.each(cases)('%s renders nothing for a runtime null or undefined, never the 1970 epoch', (_name, fn) => {
+    expect(fn(null as unknown as string)).toBe('')
+    expect(fn(undefined as unknown as string)).toBe('')
+  })
 
   it('rejects null at the type level: callers guard nullable fields before they reach the voice', () => {
     const typeOnly = (): void => {

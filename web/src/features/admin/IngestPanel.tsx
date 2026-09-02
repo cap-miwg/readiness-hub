@@ -121,7 +121,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card
+        <Card titleAs="h2"
           title={
             <span className="flex items-center gap-2">
               <FileArchive className="h-4 w-4 text-ink2" aria-hidden /> CAPWATCH Zip Upload
@@ -133,13 +133,16 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
               Upload a CAPWATCH extract zip (up to 250 MB). The dataset swaps in atomically after
               compute succeeds; a failed run leaves the current data untouched.
             </p>
-            <input
-              type="file"
-              accept=".zip,application/zip"
-              data-testid="ingest-zip-input"
-              onChange={e => setZipFile(e.target.files?.[0] ?? null)}
-              className={FILE_INPUT}
-            />
+            <label className="kicker block text-ink">
+              CAPWATCH extract zip
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                data-testid="ingest-zip-input"
+                onChange={e => setZipFile(e.target.files?.[0] ?? null)}
+                className={FILE_INPUT}
+              />
+            </label>
             <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
@@ -171,7 +174,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
         </Card>
 
         <div className="space-y-4">
-          <Card
+          <Card titleAs="h2"
             title={
               <span className="flex items-center gap-2">
                 <CloudDownload className="h-4 w-4 text-ink2" aria-hidden /> eServices Fetch
@@ -201,7 +204,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
             </div>
           </Card>
 
-          <Card
+          <Card titleAs="h2"
             title={
               <span className="flex items-center gap-2">
                 <FileSpreadsheet className="h-4 w-4 text-ink2" aria-hidden /> Google Adoption CSVs

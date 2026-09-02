@@ -28,11 +28,10 @@
  * not covered, and rules that need geometry (scrollable-region-focusable) can
  * only pass here.
  *
- * GENUINE DEFECTS are not papered over by disabling a rule. Each is pinned by
- * `expectPageDefectsOnly`: the run must report exactly the documented rule on
- * the documented elements and nothing else, so any new violation still fails
- * the test, and fixing the defect fails the pin (drop the entry and the state
- * goes back to `expectPageClean`). The catalog is `DEFECT` below.
+ * Every state below is expected CLEAN. The first run of this sweep pinned five
+ * genuine defects (unnamed progress bars, an unlabeled select and file input,
+ * heading-order skips, a landmark-less Login) rather than disabling rules; all
+ * five were then fixed in source, and a regression in any of them fails here.
  */
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +46,7 @@ import OrgChart from '../pages/OrgChart'
 import Reports from '../pages/Reports'
 import Seniors from '../pages/Seniors'
 import UnitOverview from '../pages/UnitOverview'
-import { expectNoA11yViolations, formatViolations, runAxe } from './axe'
+import { expectNoA11yViolations } from './axe'
 import { me as meDev, myProgressUnmatched, SQUADRON_ORGID, WING_ORGID } from './fixtures'
 import {
   A11Y_NOW_ISO,
@@ -62,105 +61,18 @@ import {
 import { http, HttpResponse, server } from './msw'
 import { renderWithProviders } from './render'
 
-// Defensive, per TEST_PLAN.md "jsdom limitations": nothing on these pages
-// imports react-chartjs-2 (the charts are hand-drawn SVG), and the PDF stack
-// is lazy-imported only when an export runs, which the sweep never triggers.
-vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null }))
+// The PDF stack is lazy-imported only when an export runs, which the sweep
+// never triggers; mocked so an accidental import can never touch the DOM.
 vi.mock('html2canvas', () => ({ default: vi.fn() }))
 vi.mock('jspdf', () => ({ jsPDF: vi.fn() }))
 vi.mock('jspdf-autotable', () => ({ default: vi.fn() }))
 
-// Home's What's New panel is baked from `../../../../CHANGELOG.md?raw`. That
-// file sits above the Vite workspace root (web/), and vitest.config.ts does not
-// widen `server.fs.allow`, so Vite denies the import and Home cannot mount in
-// any test. The panel's content is not under test here, so the module is
-// replaced with three representative entries. (Infra gap: reported.)
-vi.mock('../features/home/changelog', () => ({
-  CHANGELOG_URL: 'https://github.com/cap-miwg/readiness-hub/blob/main/CHANGELOG.md',
-  WHATS_NEW_CAP: 3,
-  WHATS_NEW_AREA_CAP: 2,
-  parseChangelog: () => [],
-  WHATS_NEW: [
-    { version: '2.0.0', area: 'Home', text: 'Home is now your page: My Progress and My Unit.' },
-    { version: '2.0.0', area: 'Unit Overview', text: 'A ranked Needs Attention queue leads the page.' },
-    { version: '2.0.0', area: 'Unit Overview', text: 'Clear or annotate a finding with a reason.' },
-  ],
-}))
 
 // Whole pages with every section expanded are large DOMs; axe needs a few
 // seconds per run in jsdom.
 vi.setConfig({ testTimeout: 30_000 })
 
 // --- Known defects (each pinned exactly where it shows) ---------------------
-
-interface KnownViolation {
-  /** axe rule id. */
-  rule: string
-  /** Every reported node's CSS target must match this. */
-  target: RegExp
-  /**
-   * Exact node count; a fix or a regression both change it. Omitted only
-   * where axe's own collapsing decides how many nodes stand for one defect.
-   */
-  nodes?: number
-  /** What the fix looks like, for the reviewer. */
-  fix: string
-}
-
-const DEFECT = {
-  /**
-   * components/ui.tsx ProgressBar renders role="progressbar" with no
-   * accessible name (WCAG 1.1.1 / 4.1.2, serious). Its `label` prop draws a
-   * visible caption but never associates it. Home hides its bars with
-   * aria-hidden (QuietBar) for exactly this reason; the member profile, the
-   * level and achievement detail modals and the Workspace Adoption section do
-   * not.
-   */
-  progressbarName: (nodes: number): KnownViolation => ({
-    rule: 'aria-progressbar-name',
-    target: /role="progressbar"/,
-    nodes,
-    fix: 'ProgressBar: aria-labelledby the visible label when `label` is set, otherwise take an aria-label prop; or aria-hide bars that only restate adjacent text (Home QuietBar pattern)',
-  }),
-  /** A heading level skipped after the page h1 (best-practice, moderate). */
-  headingSkip: (target: RegExp, nodes = 1): KnownViolation => ({
-    rule: 'heading-order',
-    target,
-    nodes,
-    fix: 'render the panel title one level below the nearest heading above it (Card/PanelHeader default to h3 under a page h1; the ES deep-dive tabs use h5 under the dialog h2; the Reports catalog group kicker is an h3 under the page h1)',
-  }),
-  /** EsDeepDiveModal roster tab: <select data-testid="es-roster-position-filter"> has no label (WCAG 4.1.2, critical). */
-  esRosterSelect: {
-    rule: 'select-name',
-    target: /select|es-roster-position-filter/,
-    nodes: 1,
-    fix: 'give the position <select> an aria-label ("Filter by position") or a visible <label>',
-  } satisfies KnownViolation,
-  /** IngestPanel: the CAPWATCH zip <input type="file"> has no label; the two adoption CSV inputs are wrapped in labels (WCAG 4.1.2, critical). */
-  ingestZipLabel: {
-    rule: 'label',
-    target: /input\[accept="\.zip,application\/zip"\]|ingest-zip-input/,
-    nodes: 1,
-    fix: 'wrap the zip file input in a <label> like the adoption CSV inputs, or add aria-label="CAPWATCH extract zip"',
-  } satisfies KnownViolation,
-  /**
-   * Login renders outside Layout and has no landmark at all (best-practice,
-   * moderate). In Google mode every node is regionless, so axe collapses the
-   * report to the page root (`body > div`, one node). With the ?error= alert
-   * and the dev-mode banner present (live regions, which the rule accepts as
-   * regions), the collapse stops at the card and the report lands on the
-   * brand/title block above it and on the "Preview as a member" label, hint
-   * and input; how many of those axe lists is its own heuristic (three in a
-   * direct axe.run, four here), so that state pins the rule and the allowed
-   * elements without an exact count.
-   */
-  loginNoLandmark: (target: RegExp, nodes?: number): KnownViolation => ({
-    rule: 'region',
-    target,
-    nodes,
-    fix: 'wrap the Login page content in <main> (the RequireAuth full-screen states share the gap)',
-  }),
-}
 
 // --- Helpers ---------------------------------------------------------------
 
@@ -173,33 +85,10 @@ async function expectPageClean() {
   await expectNoA11yViolations(document.documentElement, { pageLevel: true })
 }
 
-/**
- * The page reports exactly the documented defects: no other rule may fire
- * (that is a regression), and each documented rule must still fire on the
- * documented elements (otherwise it was fixed and the pin must go).
- */
-async function expectPageDefectsOnly(known: readonly KnownViolation[]) {
-  const results = await runAxe(document.documentElement, { pageLevel: true })
-  const unknown = results.violations.filter(v => !known.some(k => k.rule === v.id))
-  expect(unknown, formatViolations({ ...results, violations: unknown })).toEqual([])
-  for (const k of known) {
-    const v = results.violations.find(x => x.id === k.rule)
-    expect(
-      v,
-      `documented ${k.rule} defect no longer reported: if it was fixed (${k.fix}), remove this pin`,
-    ).toBeDefined()
-    if (v === undefined) continue
-    for (const n of v.nodes) {
-      expect(n.target.join(' '), `${k.rule} reported on an undocumented element`).toMatch(k.target)
-    }
-    if (k.nodes !== undefined) expect(v.nodes.length, `${k.rule} node count`).toBe(k.nodes)
-  }
-}
-
 /** Interactive controls a screen reader would announce; skips hidden subtrees. */
 function visibleControls(root: ParentNode = document.body): HTMLElement[] {
   const all = root.querySelectorAll<HTMLElement>(
-    'button, a[href], [role="button"], [role="link"], [role="tab"], [role="option"], [role="menuitemcheckbox"]',
+    'button, a[href], [role="button"], [role="link"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemcheckbox"]',
   )
   return [...all].filter(el => el.closest('[hidden], [aria-hidden="true"]') === null)
 }
@@ -305,21 +194,17 @@ async function renderOverviewExpanded(route: string) {
   return r
 }
 
-// The Workspace Adoption section's one ProgressBar is on every expanded
-// overview state below.
-const OVERVIEW_DEFECTS = [DEFECT.progressbarName(1)]
-
 describe('Unit Overview', () => {
   it('squadron self scope, every section expanded', async () => {
     await renderOverviewExpanded(`/unit?orgid=${SQUADRON_ORGID}`)
-    await expectPageDefectsOnly(OVERVIEW_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
   })
 
   it('wing aggregate scope (comparison table), every section expanded', async () => {
     await renderOverviewExpanded(`/unit?orgid=${WING_ORGID}&descendants=1`)
     await screen.findByTestId('comparison-table')
-    await expectPageDefectsOnly(OVERVIEW_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -335,7 +220,7 @@ describe('Unit Overview', () => {
     expect(screen.getByTestId('respond-findings-modal')).toBeInTheDocument()
     expect(screen.getByTestId('respond-findings-handled-list')).toBeInTheDocument()
     expectEveryDialogNamed()
-    await expectPageDefectsOnly(OVERVIEW_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
 
     await user.keyboard('{Escape}')
@@ -355,7 +240,7 @@ describe('Unit Overview', () => {
     expect(screen.getByTestId('es-deep-dive-modal')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
     expectEveryDialogNamed()
-    await expectPageDefectsOnly(OVERVIEW_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
 
     await user.keyboard('{Escape}')
@@ -364,18 +249,18 @@ describe('Unit Overview', () => {
   })
 
   it.each([
-    { tab: 'ES Roster', known: [...OVERVIEW_DEFECTS, DEFECT.esRosterSelect] },
-    { tab: 'Qualifications', known: [...OVERVIEW_DEFECTS, DEFECT.headingSkip(/h5$/)] },
-    { tab: 'Expirations', known: OVERVIEW_DEFECTS },
-    { tab: 'Pipeline', known: [...OVERVIEW_DEFECTS, DEFECT.headingSkip(/h5$/)] },
-    { tab: 'Insights', known: OVERVIEW_DEFECTS },
-  ])('ES deep dive, $tab tab', async ({ tab, known }) => {
+    { tab: 'ES Roster' },
+    { tab: 'Qualifications' },
+    { tab: 'Expirations' },
+    { tab: 'Pipeline' },
+    { tab: 'Insights' },
+  ])('ES deep dive, $tab tab', async ({ tab }) => {
     const { user } = await renderOverviewExpanded(`/unit?orgid=${SQUADRON_ORGID}`)
     await user.click(screen.getByTestId('es-deep-dive-button'))
     await screen.findByRole('dialog')
     await user.click(screen.getByRole('tab', { name: tab }))
     expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
-    await expectPageDefectsOnly(known)
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -406,7 +291,6 @@ async function walkRosterKeyboardPath(
   rowTestId: string,
   expectedDialogName: string,
   loadedMarker: () => Promise<unknown>,
-  knownWithProfileOpen: readonly KnownViolation[],
 ) {
   const lastHeader = screen.getByRole('button', { name: 'ES' })
   lastHeader.focus()
@@ -421,18 +305,13 @@ async function walkRosterKeyboardPath(
   await loadedMarker()
   expect(dialog).toHaveAccessibleName(expectedDialogName)
   expectEveryDialogNamed()
-  await expectPageDefectsOnly(knownWithProfileOpen)
+  await expectPageClean()
   expectPageInvariants()
 
   await user.keyboard('{Escape}')
   await expectDialogClosed()
   expect(rowButton).toHaveFocus()
 }
-
-// The senior profile draws one unnamed ProgressBar per Education and Training
-// level card; the cadet profile draws one on its Next card.
-const SENIOR_PROFILE_DEFECTS = [DEFECT.progressbarName(6)]
-const CADET_PROFILE_DEFECTS = [DEFECT.progressbarName(1)]
 
 describe('Seniors', () => {
   it('roster with filters, tiles and level chips', async () => {
@@ -450,7 +329,6 @@ describe('Seniors', () => {
       `senior-row-${SENIOR_CAPID}`,
       'Capt Doe, Jane',
       () => screen.findByRole('heading', { name: 'Education and Training' }),
-      SENIOR_PROFILE_DEFECTS,
     )
   })
 
@@ -461,7 +339,7 @@ describe('Seniors', () => {
     await user.click(rowButton)
     await screen.findByRole('heading', { name: 'Education and Training' })
 
-    // Level detail (elevated modal, one more unnamed ProgressBar). Escape
+    // Level detail (elevated modal). Escape
     // closes only the top layer and returns focus to the card that opened it.
     const levelCard = screen.getByTestId('profile-level-card-L3')
     levelCard.focus()
@@ -469,7 +347,7 @@ describe('Seniors', () => {
     await screen.findByTestId('level-detail-groups')
     expect(screen.getAllByRole('dialog')).toHaveLength(2)
     expectEveryDialogNamed()
-    await expectPageDefectsOnly([DEFECT.progressbarName(7)])
+    await expectPageClean()
     expectPageInvariants()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
@@ -482,7 +360,7 @@ describe('Seniors', () => {
     await screen.findByTestId('es-prereq-tree')
     expect(screen.getAllByRole('dialog')).toHaveLength(2)
     expectEveryDialogNamed()
-    await expectPageDefectsOnly(SENIOR_PROFILE_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
@@ -510,7 +388,6 @@ describe('Cadets', () => {
       `cadet-row-${CADET_CAPID}`,
       'C/SSgt Adams, Casey',
       () => screen.findByTestId('cadet-timeline'),
-      CADET_PROFILE_DEFECTS,
     )
   })
 
@@ -525,8 +402,7 @@ describe('Cadets', () => {
     await screen.findByTestId('cadet-achievement-groups')
     expect(screen.getAllByRole('dialog')).toHaveLength(2)
     expectEveryDialogNamed()
-    // The achievement detail adds one more unnamed ProgressBar.
-    await expectPageDefectsOnly([DEFECT.progressbarName(2)])
+    await expectPageClean()
     expectPageInvariants()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
@@ -543,15 +419,11 @@ describe('Cadets', () => {
 
 // --- Reports ---------------------------------------------------------------
 
-// The resting catalog's category kicker is an h3 straight after the page h1;
-// the opened report's Card title is also an h3. axe reports the first skip.
-const CATALOG_HEADING_SKIP = [DEFECT.headingSkip(/(h3|\.top-14)$/)]
-
 describe('Reports', () => {
   it('resting catalog grouped by category', async () => {
     renderInShell(<Reports />, `/reports?orgid=${SQUADRON_ORGID}`)
     await screen.findByTestId(`report-card-${REPORT_ID}`)
-    await expectPageDefectsOnly(CATALOG_HEADING_SKIP)
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -561,7 +433,7 @@ describe('Reports', () => {
     await user.click(screen.getByRole('button', { name: /ES Qualification Expirations/ }))
     await screen.findByTestId('report-viewer')
     await screen.findByTestId('report-row-0')
-    await expectPageDefectsOnly([DEFECT.headingSkip(/h3$/)])
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -570,7 +442,7 @@ describe('Reports', () => {
     await screen.findByTestId('report-viewer')
     await screen.findByTestId('report-row-0')
     expect(screen.getByRole('button', { name: /ES Qualification Expirations/ })).toHaveAttribute('aria-current')
-    await expectPageDefectsOnly(CATALOG_HEADING_SKIP)
+    await expectPageClean()
     expectPageInvariants()
   })
 })
@@ -597,7 +469,7 @@ describe('Org Chart', () => {
     await screen.findByRole('heading', { name: 'Education and Training' })
     expect(dialog).toHaveAccessibleName('Capt Doe, Jane')
     expectEveryDialogNamed()
-    await expectPageDefectsOnly(SENIOR_PROFILE_DEFECTS)
+    await expectPageClean()
     expectPageInvariants()
     await user.keyboard('{Escape}')
     await expectDialogClosed()
@@ -607,26 +479,21 @@ describe('Org Chart', () => {
 
 // --- Admin -----------------------------------------------------------------
 
-// Every Card on the admin panels titles itself with PanelHeader's default h3
-// straight after the page h1.
-const CARD_HEADING_SKIP = DEFECT.headingSkip(/h3$/)
-
-const ADMIN_TABS: readonly { tab: string; marker: string; known: readonly KnownViolation[] }[] = [
-  { tab: 'ingest', marker: 'ingest-zip-upload', known: [CARD_HEADING_SKIP, DEFECT.ingestZipLabel] },
-  { tab: 'runs', marker: 'runs-row-41', known: [] },
-  { tab: 'announcements', marker: 'announcement-row-1', known: [CARD_HEADING_SKIP] },
-  { tab: 'usage', marker: 'usage-active-7d', known: [] },
-  { tab: 'settings', marker: 'settings-save', known: [CARD_HEADING_SKIP] },
-  { tab: 'audit', marker: 'audit-row-1', known: [] },
-  { tab: 'security', marker: 'sessions-revoke-all', known: [CARD_HEADING_SKIP] },
+const ADMIN_TABS: readonly { tab: string; marker: string }[] = [
+  { tab: 'ingest', marker: 'ingest-zip-upload' },
+  { tab: 'runs', marker: 'runs-row-41' },
+  { tab: 'announcements', marker: 'announcement-row-1' },
+  { tab: 'usage', marker: 'usage-active-7d' },
+  { tab: 'settings', marker: 'settings-save' },
+  { tab: 'audit', marker: 'audit-row-1' },
+  { tab: 'security', marker: 'sessions-revoke-all' },
 ]
 
 describe('Admin', () => {
-  it.each(ADMIN_TABS)('$tab tab', async ({ tab, marker, known }) => {
+  it.each(ADMIN_TABS)('$tab tab', async ({ tab, marker }) => {
     renderInShell(<Admin />, tab === 'ingest' ? '/admin' : `/admin?tab=${tab}`)
     await screen.findByTestId(marker)
-    if (known.length === 0) await expectPageClean()
-    else await expectPageDefectsOnly(known)
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -656,7 +523,7 @@ describe('Admin', () => {
     expect(dialog).toHaveAccessibleName('Revoke all sessions?')
     expect(dialog).toHaveFocus()
     expectEveryDialogNamed()
-    await expectPageDefectsOnly([CARD_HEADING_SKIP])
+    await expectPageClean()
     expectPageInvariants()
     await user.keyboard('{Escape}')
     await expectDialogClosed()
@@ -680,7 +547,7 @@ describe('Login', () => {
     server.use(...loginGoogleHandlers)
     renderWithProviders(<Login />, { route: '/login' })
     await screen.findByRole('link', { name: /Continue with Google/ })
-    await expectPageDefectsOnly([DEFECT.loginNoLandmark(/^body > div$/, 1)])
+    await expectPageClean()
     expectPageInvariants()
   })
 
@@ -688,9 +555,7 @@ describe('Login', () => {
     server.use(...loginDevHandlers)
     renderWithProviders(<Login />, { route: '/login?error=session' })
     await screen.findByRole('button', { name: /Ada Admin/ })
-    await expectPageDefectsOnly([
-      DEFECT.loginNoLandmark(/^(\.mb-8|label|\.space-y-2 > p|#dev-preview-member)$/),
-    ])
+    await expectPageClean()
     expectPageInvariants()
   })
 })
@@ -703,7 +568,7 @@ describe('Layout shell', () => {
     await screen.findByTestId('home-unit-verdict')
 
     await user.click(screen.getByRole('button', { name: 'Account menu' }))
-    expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Admin' })).toBeInTheDocument()
     await expectPageClean()
     await user.keyboard('{Escape}')
 

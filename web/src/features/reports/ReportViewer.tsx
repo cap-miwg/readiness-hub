@@ -126,6 +126,7 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
 
   return (
     <Card
+      titleAs="h2"
       data-testid="report-viewer"
       title={
         <span className="flex items-center gap-2.5">

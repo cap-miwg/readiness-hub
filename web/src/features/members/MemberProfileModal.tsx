@@ -193,7 +193,10 @@ function SeniorEtSection({
                 </div>
                 <LevelStatusMark status={p.status} />
               </div>
-              <ProgressBar className="mt-2" value={p.percent} />
+              {/* Decorative: the line beneath states the same figure as "N of M
+                  required tasks" or "Completed <date>", so the bar is hidden
+                  rather than announced as a second, nameless percentage. */}
+              <ProgressBar className="mt-2" value={p.percent} decorative />
               {/* A completed level is done regardless of how many required
                   tasks were logged against it, so the fraction is suppressed
                   rather than contradicting the mark and the full bar. */}
@@ -430,7 +433,11 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
             <span className="text-xs text-ink2">{cadet.promotion.message}</span>
           </div>
           {cadet.nextRequirements !== null && (
-            <ProgressBar className="mt-2" value={cadet.nextRequirements.completionPercent} />
+            <ProgressBar
+              className="mt-2"
+              value={cadet.nextRequirements.completionPercent}
+              name="Next achievement requirements progress"
+            />
           )}
         </div>
       </div>

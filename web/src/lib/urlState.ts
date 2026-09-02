@@ -162,6 +162,41 @@ export function useFlagParam(key: string): [boolean, (value: boolean) => void] {
   return [value, set]
 }
 
+/**
+ * A batch of param changes applied in ONE navigation. React Router's functional
+ * `setSearchParams` computes each update from the params of the last RENDER,
+ * not from the previous call in the same handler, so two calls in one event
+ * clobber each other: the second re-adds whatever the first removed. Every
+ * handler that changes more than one key (a reset, a two-key cycle) goes
+ * through a single setter.
+ *
+ * Per key: `null` deletes; a string sets; a string[] replaces the repeated
+ * entries; a boolean sets the flag ('1') or deletes it.
+ */
+export type ParamPatch = Readonly<Record<string, string | readonly string[] | boolean | null>>
+
+export function applyParamPatch(params: URLSearchParams, patch: ParamPatch): URLSearchParams {
+  let next = new URLSearchParams(params)
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) next.delete(key)
+    else if (typeof value === 'boolean') next = setFlagParam(next, key, value)
+    else if (typeof value === 'string') next = setStringParam(next, key, value)
+    else next = setListParam(next, key, value)
+  }
+  return next
+}
+
+/** One-shot multi-key setter; the only correct way to change several filters at once. */
+export function useParamPatch(): (patch: ParamPatch) => void {
+  const [, setParams] = useSearchParams()
+  return useCallback(
+    (patch: ParamPatch) => {
+      setParams(prev => applyParamPatch(prev, patch), { replace: true })
+    },
+    [setParams],
+  )
+}
+
 /** Single-valued filter (search box, single select) bound to a URL param. */
 export function useStringParam(key: string): [string | null, (value: string | null) => void] {
   const [params, setParams] = useSearchParams()

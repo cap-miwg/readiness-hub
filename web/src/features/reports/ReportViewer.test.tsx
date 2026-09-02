@@ -129,7 +129,7 @@ describe('ReportViewer: result rendering', () => {
     renderViewer()
     expect(await firstRow()).toHaveTextContent('Capt Doe, Jane')
 
-    expect(screen.getByRole('heading', { level: 3, name: 'Promotion Eligibility' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Promotion Eligibility' })).toBeInTheDocument()
     expect(screen.getByText('Monroe Composite Squadron')).toBeInTheDocument()
     expect(screen.getByText('29 members in scope')).toBeInTheDocument()
     expect(screen.getByText(`Data as of ${formatExtractDay(REPORT_EXTRACT_DATE)}`)).toBeInTheDocument()
@@ -296,7 +296,7 @@ describe('ReportViewer: keyed remount on report switch', () => {
       />,
     )
 
-    expect(await screen.findByRole('heading', { level: 3, name: 'Most Needed Training' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Most Needed Training' })).toBeInTheDocument()
     expect(exportStatus()).toBeEmptyDOMElement()
     expect(await firstRow()).toHaveTextContent('Introduction to Safety')
   })
@@ -320,7 +320,7 @@ describe('ReportViewer: keyed remount on report switch', () => {
       />,
     )
 
-    await screen.findByRole('heading', { level: 3, name: 'Most Needed Training' })
+    await screen.findByRole('heading', { level: 2, name: 'Most Needed Training' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

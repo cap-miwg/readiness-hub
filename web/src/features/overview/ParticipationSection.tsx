@@ -1,5 +1,6 @@
 import type { ParticipationResponse, QuietMemberEntry } from '@shared/participationContracts'
 import { DataTable, Sparkline, VerdictMark, type Column } from '../../components/ui'
+import { formatMonthKey } from '../../components/dates'
 import {
   FactLedger,
   FactRow,
@@ -108,7 +109,7 @@ export function ParticipationSection({ participation }: { participation: Partici
               data={rateSeries}
               width={220}
               height={48}
-              label={`12-month attendance rate, ${fmtRate(firstRated.avgAttendanceRate)} in ${firstRated.month} to ${fmtRate(lastRated.avgAttendanceRate)} in ${lastRated.month}`}
+              label={`12-month attendance rate, ${fmtRate(firstRated.avgAttendanceRate)} in ${formatMonthKey(firstRated.month)} to ${fmtRate(lastRated.avgAttendanceRate)} in ${formatMonthKey(lastRated.month)}`}
             />
             <div>
               <div className="tnum text-sm text-ink">

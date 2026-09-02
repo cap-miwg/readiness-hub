@@ -1,5 +1,33 @@
 # Frontend test plan
 
+## How to run, how to add a test
+
+```
+cd web
+npm test               # the whole suite, as CI runs it (~20s)
+npm run test:watch     # re-runs on change
+npx vitest run src/pages/Seniors.test.tsx   # one file
+npm run test:coverage  # text coverage summary (report only, no gate)
+```
+
+- Tests live beside the code as `*.test.ts(x)`; fixtures under `src/test/fixtures/`.
+- Render with `renderWithProviders` (`src/test/render.tsx`): fresh QueryClient, MemoryRouter.
+- Mock the API with MSW handlers from a fixtures module via `server.use(...)`; an
+  unstubbed request FAILS the test on purpose (`onUnhandledRequest: 'error'`).
+- Assert accessibility with `expectNoA11yViolations(container)` (component) or
+  `expectNoA11yViolations(container, { pageLevel: true })` (whole page, document context).
+- Dates: fix the clock (`vi.setSystemTime`) and build expected strings with
+  `toLocaleDateString(undefined, ...)`; never hard-code a locale-specific string.
+- Geometry does not exist in jsdom: assert class tokens, roles and names, not pixels.
+- Stub `Element.prototype.scrollBy`/`scrollIntoView` and `matchMedia` are already in
+  `setup.ts`; `getBoundingClientRect` is zero unless you mock it per test.
+- Clock caveat: the shared `meta` fixture's `lastIngestAt` reads as "aging" against the
+  real clock, so any data-age chip test must pin `Date` near that timestamp.
+- The charts (`StrengthChart`, `Sparkline`) are hand-drawn SVG: render them for real; there
+  is no `react-chartjs-2` to mock anywhere in `src/`.
+
+## Origin
+
 The foundation is in place (`vitest.config.ts`, `src/test/setup.ts`, `render.tsx`,
 `msw.ts`, `fixtures.ts`, `axe.ts`) with four green exemplars that define the house
 patterns:
@@ -42,7 +70,7 @@ tests present; `npm run build` must stay clean (tests are never imported by `mai
 | `getBoundingClientRect` / `offsetWidth` / `scrollWidth` are all 0 | InfoDot `place()`, OrgChart centring/overflow, Section header measurements, chart sizing | Assert presence, role, aria and class tokens, not coordinates. For logic that needs geometry, either mock `Element.prototype.getBoundingClientRect` for the test (`vi.spyOn(...).mockReturnValue({...})`) or unit-test the extracted pure function. |
 | `document.elementFromPoint` is undefined | InfoDot `follow()` runs it on capture-phase scroll (`ui.tsx` ~229) | Do not dispatch `scroll` in InfoDot tests unless you stub it: `document.elementFromPoint = () => trigger`. |
 | No layout, so Tailwind responsive variants never apply | FindingRow/RespondFindingsModal stacking, Layout brand link, Section status strip, touch floors | Assert the class TOKENS (`basis-full`, `sm:basis-auto`, `max-sm:hidden`, `max-lg:min-h-11`). This is legitimate: the token is the contract the design review measured. |
-| Canvas `getContext` returns null (stubbed silent in setup) | `StrengthChart`, participation `Sparkline`, anything on `react-chartjs-2` | `vi.mock('react-chartjs-2', () => ({ Line: (p) => <div data-testid="chart" data-points={JSON.stringify(p.data)} /> }))` and assert the data/options passed, or test the caption/domain maths as pure functions. |
+| Canvas `getContext` returns null (stubbed silent in setup) | nothing in the app; the charts are inline SVG | Render `StrengthChart`/`Sparkline` for real and assert axis `<text>`, captions, `role="img"` names and tooltip testids. |
 | `URL.createObjectURL`, `HTMLAnchorElement.click` download | `features/reports/download.ts`, PDF/CSV export | `vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })`; `vi.mock('html2canvas')`, `vi.mock('jspdf')`. |
 | `requestAnimationFrame` exists but is timer-based | OrgChart effects use nested rAF | Prefer unit-testing the extracted decision (`wasInView && !rootInView()`), or `vi.useFakeTimers()` + `vi.runAllTimers()`. |
 | `localStorage` works but persists across tests | `Section` open-state persistence | setup.ts clears it after every test; seed it in `beforeEach` when a test needs prior state. |
@@ -181,7 +209,7 @@ Code: overviewShared.tsx — `fmtDate` (437-441), `fmtRate` (421), `ScoreMeter` 
 ### `src/features/overview/StrengthChart.test.tsx`
 Code: StrengthChart.tsx — window toggles (28-60), caption maths (129-152), y-domain
 padding (~77-83 and ~178-185 per the review; re-read current lines), `formatMonthKey`.
-`vi.mock('react-chartjs-2')` and capture the `data`/`options` props.
+The chart is inline SVG: render it and read the axis labels/caption from the DOM.
 - Caption parenthetical equals `last.total - first.total` of the DISPLAYED window
   (e.g. 21 -> 23 reads `(+2)`), never the served 12-month `delta`.
 - The 12-month figure appears only when the 12 mo window is active AND `delta` differs
@@ -209,7 +237,8 @@ Code: esShared.ts — `ratingLabel` (21), `esScoreMethod` (33), `esComponentFigu
 
 ## Area D — overview sections (render with fixtures)
 
-Create `src/test/fixtures/overview.ts` exporting a minimal `OverviewResponse`,
+Fixtures live in `src/test/fixtures/overview-sections.ts` (and `overview-shared.ts` for
+Area C), exporting a minimal `OverviewResponse`,
 `EsAnalysis`, `OrgStats`, `StrengthPoint[]`, `ParticipationResponse`,
 `AdoptionResponse`, and `FindingsResponse` variants, typed from
 `@shared/contracts`, `@shared/participationContracts`, `@shared/logisticsContracts`.
@@ -217,7 +246,7 @@ Keep them small but realistic; every field the component reads must be present.
 
 ### `src/features/overview/RecruitingSection.test.tsx`
 Props (RecruitingSection.tsx 55-65): `orgStats`, `strengthSeries`,
-`strengthDelta12mo`, `emptyDiagnostic`. `vi.mock('react-chartjs-2')`.
+`strengthDelta12mo`, `emptyDiagnostic`. The chart is inline SVG; no mock needed.
 - Four component figures (Recruiting, Retention, Growth, Stability) each render an
   InfoDot `About <name>` whose text states "0 to 100" (or "out of 100") and a meter.
 - `MetricStat` blocks render (retention meter, membership composition bar with legend,
@@ -255,7 +284,7 @@ Code: EsDeepDiveModal.tsx — `initialTab` resync (638-641), `EsTeamLedger` (87)
 
 ### `src/features/overview/ParticipationSection.test.tsx`
 Code: ParticipationSection.tsx — `hasRecentMeetings` gate (82), figures (88-92),
-"Not enough recent attendance" (100), Sparkline (107). `vi.mock('react-chartjs-2')`.
+"Not enough recent attendance" (100), Sparkline (107). The Sparkline is inline SVG; no mock needed.
 - With `last90.meetings === 0`: no sparkline, the "Not enough recent attendance logged
   to show a trend." line renders.
 - With meetings > 0 and rated months: sparkline renders with an accessible label
@@ -338,12 +367,13 @@ Code: EsCell.tsx (16-90).
 
 ## Area F — pages and shell
 
-Create `src/test/fixtures/rosters.ts` (`SeniorsResponse`, `CadetsResponse`, handlers for
-`/api/orgs/:orgid/seniors` and `/cadets`), `src/test/fixtures/reports.ts`
-(`ReportMeta[]` with tags spanning several `REPORT_CATEGORIES`, a `ReportResult`,
-handlers for `/api/reports` and `/api/reports/:id` - read `pages/Reports.tsx:33` for the
-list response shape), and `src/test/fixtures/orgchart.ts` (`OrgChartResponse` for wing
-and squadron, handler for `/api/orgs/:orgid/orgchart`).
+Fixtures as written: `src/test/fixtures/pages-home.ts` (Home, Layout, Unit Overview API
+responses), `pages-rosters.ts` (`SeniorsResponse`, `CadetsResponse`, member profile stubs,
+handlers for `/api/orgs/:orgid/seniors`, `/cadets`, `/api/members/:capid`),
+`pages-reports.ts` (`ReportMeta[]` spanning the category groups, `ReportResult`s,
+`OrgChartResponse` for wing and squadron, handlers for `/api/reports`, `/api/reports/:id`,
+`/api/orgs/:orgid/orgchart`), and `a11y.ts` (self-contained page fixtures for the sweep).
+The other areas use `kit.ts`, `overview-shared.ts`, `overview-sections.ts`, `members.ts`.
 
 ### `src/pages/Home.test.tsx`
 Code: Home.tsx — greeting (281, `firstNameOf`), `unitLeads` (309), checklist aggregate
@@ -406,11 +436,13 @@ gate (470). Needs `src/test/fixtures/overview.ts` handlers for
   parent uses `key={report.id}`) clears both the status line and the error.
 
 ### `src/pages/OrgChart.test.tsx`
-Code: OrgChart.tsx — effects (764-818), testids `orgchart-export-band`,
+Code: OrgChart.tsx — effects (764-818), testids `orgchart-header-band` (the live band),
+`orgchart-export-band` (the capture-only copy, present only while exporting),
 `orgchart-overflow-bar`, `orgchart-scroll-left/right`, `orgchart-recenter`,
-`orgchart-toggle-fit-width`, `orgchart-canvas`.
-- The header band (`orgchart-export-band`) is NOT a descendant of the scroll canvas
-  (`orgchart-canvas`) at rest.
+`orgchart-toggle-fit-width`, `orgchart-canvas`, `orgchart-node-toggle-<id>`,
+`orgchart-group-toggle-<id>`, `orgchart-list-member-<capid>`, `orgchart-mobile-list`.
+- The live header band (`orgchart-header-band`) is NOT a descendant of the scroll canvas
+  (`orgchart-canvas`) at rest, and `orgchart-export-band` is absent at rest.
 - Toolbar exposes Fit to Width, Hide vacant, Command chain as checkboxes and a Recenter
   control; the overflow bar text form is "About N% of this chart fits the window..." -
   drive `updateOverflow` by mocking `getBoundingClientRect`/`scrollWidth` on the canvas
@@ -456,7 +488,7 @@ on the viewer's clock (82-96), `formatMonthKey` (101).
 - `firstNameOf('900010','900010@example.org','Capt Doe, Jane') === 'Jane'`;
   `firstNameOf('Ada Admin', ...) === 'Ada'`; all-numeric everywhere -> `''`.
 - `nextActionLead` drops the "Remaining:" clause and rewords time-in-grade as remaining.
-- `fractionOf('8 of 12 months')` -> `{ current: 8, total: 12 }`-shaped; non-fractions -> null.
+- `fractionOf('8 of 12 months')` -> `{ current: 8, required: 12 }`; non-fractions -> null.
 - `humanizeCron('0 4 * * *')` -> "Daily at 04:00"; unknown -> null.
 - `longDate`/`fullDateLong`/`dateTimeShort`: no hard-coded locale (equal to the
   `undefined`-locale rendering).
@@ -493,11 +525,14 @@ senior-track-pips-<capid> seniors-tile-total seniors-tile-showing seniors-tile-p
 cadet-row-<capid> cadet-card-<capid> cadet-nextbar-<capid> cadet-phasestrip-<capid>
 cadets-tile-total cadets-tile-ready cadets-tile-tig cadets-tile-inprogress cadets-tile-hfz
 member-profile-modal profile-level-card-<id> level-detail-modal cadet-achievement-modal
-es-skill-tree-modal · report-row-<id> report-card-<id> report-search report-tag-filter
-report-catalog-toggle report-viewer report-export-csv report-export-pdf
-report-export-status · orgchart-canvas orgchart-export-band orgchart-overflow-bar
+es-skill-tree-modal · report-row-<n> (a viewer TABLE row index, not a report id)
+report-card-<id> report-generate-<id> report-search report-tag-filter report-catalog-toggle
+report-viewer report-viewer-close report-export-csv report-export-pdf report-export-status ·
+orgchart-canvas orgchart-header-band orgchart-export-band orgchart-overflow-bar
 orgchart-scroll-left orgchart-scroll-right orgchart-recenter orgchart-toggle-fit-width
 orgchart-toggle-hide-vacant orgchart-toggle-command-chain orgchart-node-<id>
-orgchart-member-<capid> orgchart-export-png orgchart-export-pdf · as-of-chip
+orgchart-node-toggle-<id> orgchart-group-toggle-<id> orgchart-member-<capid>
+orgchart-list-member-<capid> orgchart-mobile-list orgchart-export-png orgchart-export-pdf ·
+as-of-chip
 as-of-chip-compact filter-rank filter-duty filter-track filter-state filter-menu-done
 feedback-open feedback-submit · dev-login-member-input dev-login-member-submit

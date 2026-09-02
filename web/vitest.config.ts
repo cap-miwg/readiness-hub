@@ -9,9 +9,14 @@ import path from 'node:path'
  * The setup file wires those up; tests live beside the code they cover as
  * *.test.ts(x) and are excluded from the production bundle by construction
  * (nothing under src imports them).
+ *
+ * server.fs.allow widens Vite's file allow-list to the repo root because
+ * features/home/changelog.ts inlines ../../../../CHANGELOG.md via `?raw`;
+ * without it Vite denies the import and Home cannot mount in any test.
  */
 export default defineConfig({
   plugins: [react()],
+  server: { fs: { allow: [path.resolve(__dirname, '..')] } },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
@@ -28,5 +33,12 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
     clearMocks: true,
+    // `npm run test:coverage`. No thresholds: coverage is a report, not a gate.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'text-summary'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx', 'src/vite-env.d.ts'],
+    },
   },
 })

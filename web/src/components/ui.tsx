@@ -572,16 +572,18 @@ export function PanelHeader({ title, as: Tag = 'h3', id, actions, className }: P
 
 export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: ReactNode
+  /** Heading level of the title: h3 by default, h2 when the card sits directly under the page h1. */
+  titleAs?: PanelHeaderProps['as']
   actions?: ReactNode
   padded?: boolean
 }
 
 /** Titled panel surface: same elevation as Panel, with a header strip. */
-export function Card({ title, actions, padded = true, className, children, ...rest }: CardProps) {
+export function Card({ title, titleAs, actions, padded = true, className, children, ...rest }: CardProps) {
   return (
     <div className={clsx('rounded-xl border border-edge bg-paper shadow-panel', className)} {...rest}>
       {(title !== undefined || actions !== undefined) && (
-        <PanelHeader title={title} actions={actions} className="rounded-t-xl" />
+        <PanelHeader title={title} as={titleAs} actions={actions} className="rounded-t-xl" />
       )}
       <div className={clsx(padded && 'p-5')}>{children}</div>
     </div>
@@ -912,6 +914,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const showSearch = searchable ?? options.length > 8
 
   useEffect(() => {
@@ -922,7 +925,11 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
       }
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      // Closing on Escape hands focus back to the trigger instead of dropping
+      // it on <body> (WCAG 2.4.3), the same return Modal and UnitSelector do.
+      setOpen(false)
+      triggerRef.current?.focus()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -964,6 +971,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
   return (
     <div ref={rootRef} className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
@@ -1406,32 +1414,44 @@ export function Banner({
 }
 
 /*
- * Where a bar only redraws a figure the prose beside it already states ("1 of
- * 3 requirements met", "30 of 48 months"), it is decorative: the caller hides
- * the whole subtree with aria-hidden rather than naming it, so a screen reader
- * hears the sentence once instead of the sentence plus a bare "33%". See
- * QuietBar in pages/Home.tsx, which is the pattern for that case.
+ * Every bar is either named or hidden. A bare role="progressbar" with no
+ * accessible name fails WCAG 1.1.1 / 4.1.2 (axe aria-progressbar-name) and
+ * announces as an anonymous percentage. Three shapes cover every call site:
+ * `label` draws a visible caption and the bar is aria-labelledby it; `name`
+ * gives a caption-less bar an accessible name ("Next achievement requirements
+ * progress"); `decorative` hides the whole bar when the prose beside it
+ * already states the figure ("1 of 3 requirements met", "3 of 8 required
+ * tasks"), so a screen reader hears the sentence once instead of the sentence
+ * plus a bare "33%".
  */
 export function ProgressBar({
   value,
   max = 100,
   label,
+  name,
+  decorative = false,
   className,
 }: {
   value: number
   max?: number
   /** Accepted for API compatibility; the fill is always Symbol Blue on gray. */
   accent?: Tone
-  /** Visible caption; renders the figure again as a right-aligned percentage. */
+  /** Visible caption; renders the figure again as a right-aligned percentage and names the bar. */
   label?: ReactNode
+  /** Accessible name for a bar with no visible caption. Ignored when `label` is set. */
+  name?: string
+  /** The figure is already stated in adjacent text: hide the bar from assistive tech. */
+  decorative?: boolean
   className?: string
 }) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
+  const labelId = useId()
+  const hasLabel = Boolean(label)
   return (
-    <div className={className}>
-      {label && (
+    <div className={className} aria-hidden={decorative || undefined}>
+      {hasLabel && (
         <div className="mb-1 flex items-center justify-between text-xs text-ink2">
-          <span>{label}</span>
+          <span id={labelId}>{label}</span>
           <span className="tnum font-semibold">{Math.round(pct)}%</span>
         </div>
       )}
@@ -1440,6 +1460,8 @@ export function ProgressBar({
         aria-valuenow={Math.round(pct)}
         aria-valuemin={0}
         aria-valuemax={100}
+        aria-labelledby={hasLabel ? labelId : undefined}
+        aria-label={!hasLabel && !decorative && name !== undefined ? name : undefined}
         className="h-2 w-full overflow-hidden rounded-full bg-gray20"
       >
         <div className="h-full rounded-full bg-symbol" style={{ width: `${pct}%` }} />
