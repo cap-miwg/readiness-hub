@@ -77,6 +77,9 @@ export function ParticipationSection({ participation }: { participation: Partici
   const rateSeries = ratedMonths.map(m => Math.round((m.avgAttendanceRate ?? 0) * 100))
   const firstRated = ratedMonths[0]
   const lastRated = ratedMonths[ratedMonths.length - 1]
+  // Stale rated months alone would draw a flat "100% to 100%" line beside a
+  // "0 meetings" figure; the trend needs recent attendance to mean anything.
+  const hasRecentMeetings = last90.meetings > 0
 
   return (
     <div className="space-y-6" data-testid="participation-section">
@@ -84,25 +87,37 @@ export function ParticipationSection({ participation }: { participation: Partici
         figures={[
           { label: 'Meetings, 90 days', value: last90.meetings },
           { label: 'Avg attendance', value: fmtRate(last90.avgRate) },
-          { label: 'Guests, 90 days', value: last90.guests },
+          {
+            label: 'Guests, 90 days',
+            value: last90.guests,
+            info: 'Visitors marked present at a meeting in the last 90 days. Guest identities are never ingested, so this is a count only.',
+          },
         ]}
       />
 
-      {rateSeries.length > 1 && firstRated !== undefined && lastRated !== undefined && (
-        <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-          <Sparkline
-            data={rateSeries}
-            width={220}
-            height={48}
-            label={`12-month attendance rate, ${fmtRate(firstRated.avgAttendanceRate)} in ${firstRated.month} to ${fmtRate(lastRated.avgAttendanceRate)} in ${lastRated.month}`}
-          />
-          <div>
-            <div className="tnum text-sm text-ink">
-              {fmtRate(firstRated.avgAttendanceRate)} to {fmtRate(lastRated.avgAttendanceRate)}
+      {!hasRecentMeetings ? (
+        <p className="max-w-[62ch] text-sm text-ink2">
+          Not enough recent attendance logged to show a trend.
+        </p>
+      ) : (
+        rateSeries.length > 1 &&
+        firstRated !== undefined &&
+        lastRated !== undefined && (
+          <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+            <Sparkline
+              data={rateSeries}
+              width={220}
+              height={48}
+              label={`12-month attendance rate, ${fmtRate(firstRated.avgAttendanceRate)} in ${firstRated.month} to ${fmtRate(lastRated.avgAttendanceRate)} in ${lastRated.month}`}
+            />
+            <div>
+              <div className="tnum text-sm text-ink">
+                {fmtRate(firstRated.avgAttendanceRate)} to {fmtRate(lastRated.avgAttendanceRate)}
+              </div>
+              <div className="kicker mt-0.5 text-ink">12-month attendance rate</div>
             </div>
-            <div className="kicker mt-0.5 text-ink">12-month attendance rate</div>
           </div>
-        </div>
+        )
       )}
 
       <FactLedger>
@@ -115,10 +130,6 @@ export function ParticipationSection({ participation }: { participation: Partici
           ) : (
             'Every active member has been marked present in the last 60 days'
           )}
-        </FactRow>
-        <FactRow label="Guests">
-          {/* Guest identities are never ingested; counts only (D7). */}
-          {`${last90.guests} in the last 90 days, counts only`}
         </FactRow>
       </FactLedger>
 

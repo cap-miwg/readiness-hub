@@ -1,9 +1,17 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CalendarClock, CheckCircle2 } from 'lucide-react'
 import { EmptyState, Modal, Tabs, VerdictMark, type VerdictKind } from '../../components/ui'
 import type { EsAnalysis } from './useOverviewData'
-import { iconFor, mergeRoster, ratingLabel, type ExpiringQual } from './esShared'
+import {
+  esComponentFigures,
+  esScoreMethod,
+  esTeamRows,
+  iconFor,
+  mergeRoster,
+  ratingLabel,
+  type ExpiringQual,
+} from './esShared'
 import { FactLedger, FactRow, FiguresStrip, ScoreLead } from './overviewShared'
 
 /*
@@ -23,6 +31,10 @@ const TABS = [
   { id: 'pipeline', label: 'Pipeline' },
   { id: 'insights', label: 'Insights' },
 ] as const
+
+/** The tab a caller may open the drill-down on, so a section-level verdict can
+ *  land on the detail that answers it rather than on the generic recap. */
+export type EsDeepDiveTab = (typeof TABS)[number]['id']
 
 /**
  * A small quadcopter glyph in the lucide house style (24x24, currentColor
@@ -54,49 +66,38 @@ function DroneGlyph({ className }: { className?: string }) {
   )
 }
 
-function OverviewTab({ es }: { es: EsAnalysis }) {
-  const teams = [
-    es.teams.fieldOps,
-    es.teams.aircrew,
-    es.teams.suas,
-    es.teams.missionBase,
-    es.teams.command,
-  ]
+function GapMarks({ gaps }: { gaps: readonly string[] }) {
+  if (gaps.length === 0) return null
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg bg-sunken p-4">
-        <ScoreLead score={es.readinessScore} outOf={100} band={ratingLabel[es.readinessRating]} />
-        <p className="mt-2 max-w-[62ch] text-sm text-ink2">{es.quickSummary}</p>
-      </div>
+    <>
+      {gaps.slice(0, 2).map(gap => (
+        <VerdictMark key={gap} kind="watch" label={gap} />
+      ))}
+      {gaps.length > 2 && <span className="text-ink2">+{gaps.length - 2} more</span>}
+    </>
+  )
+}
 
-      <FiguresStrip
-        size="sm"
-        figures={[
-          { label: 'Team capability', value: Math.round(es.readinessComponents.teamScore) },
-          { label: 'Qual health', value: Math.round(es.readinessComponents.qualScore) },
-          { label: 'Evaluator coverage', value: Math.round(es.readinessComponents.evaluatorScore) },
-          { label: 'Risk mitigation', value: Math.round(es.readinessComponents.riskScore) },
-          { label: 'Pipeline', value: Math.round(es.readinessComponents.pipelineScore) },
-        ]}
-      />
-
-      <FactLedger className="max-w-none">
-        {teams.map(team => {
+/**
+ * The team ledger both ES surfaces render: same capability sentence, same
+ * named deficits as WATCH marks, same fieldable check. The section and the
+ * drill-down must not describe the same team two ways, so there is one
+ * renderer over the one model in esShared.
+ */
+export function EsTeamLedger({ es }: { es: EsAnalysis }) {
+  return (
+    <div>
+      <p className="kicker text-ink">Team capability</p>
+      <FactLedger className="mt-1" columns={2}>
+        {esTeamRows(es).map(team => {
           const Icon = iconFor(team.icon)
-          const isSuas = team === es.teams.suas
-          const mainText =
-            'groundTeamsFieldable' in team
-              ? `${team.groundTeamsFieldable} ground, ${team.udfTeamsFieldable} UDF fieldable`
-              : 'isStaffing' in team
-                ? `${team.qualifiedCount} qualified, ${team.positionsCovered} of ${team.totalPositionTypes} position types`
-                : `${team.teamsFieldable} fieldable`
-          const ok = 'isStaffing' in team ? team.qualifiedCount > 0 : team.canField
           return (
             <FactRow
-              key={team.name}
+              key={team.key}
+              testid={`es-team-${team.name.toLowerCase().replace(/\s+/g, '-')}`}
               label={
                 <span className="inline-flex items-center gap-2">
-                  {isSuas ? (
+                  {team.key === 'suas' ? (
                     <DroneGlyph className="h-4 w-4 text-ink2" />
                   ) : (
                     <Icon className="h-4 w-4 text-ink2" aria-hidden />
@@ -105,12 +106,35 @@ function OverviewTab({ es }: { es: EsAnalysis }) {
                 </span>
               }
             >
-              {mainText}
-              {ok && <CheckCircle2 className="h-4 w-4 self-center text-ink2" aria-hidden />}
+              {team.detail}
+              <GapMarks gaps={team.gaps} />
+              {team.fieldable && <CheckCircle2 className="h-4 w-4 self-center text-ink2" aria-hidden />}
             </FactRow>
           )
         })}
       </FactLedger>
+    </div>
+  )
+}
+
+function OverviewTab({ es }: { es: EsAnalysis }) {
+  return (
+    <div className="space-y-6">
+      <div className="rounded-lg bg-sunken p-4">
+        <ScoreLead
+          score={es.readinessScore}
+          outOf={100}
+          band={ratingLabel[es.readinessRating]}
+          method={esScoreMethod}
+        />
+        <p className="mt-2 max-w-[62ch] text-sm text-ink2">{es.quickSummary}</p>
+      </div>
+
+      {/* Same labels, same weight tooltips, same meters as the section behind
+          it: the drill-down adds detail, it never re-encodes what it repeats. */}
+      <FiguresStrip size="sm" figures={esComponentFigures(es.readinessComponents)} />
+
+      <EsTeamLedger es={es} />
 
       <FiguresStrip
         size="sm"
@@ -604,12 +628,17 @@ export function EsDeepDiveModal({
   es,
   open,
   onClose,
+  initialTab = 'overview',
 }: {
   es: EsAnalysis
   open: boolean
   onClose: () => void
+  initialTab?: EsDeepDiveTab
 }) {
-  const [tab, setTab] = useState<string>('overview')
+  const [tab, setTab] = useState<string>(initialTab)
+  useEffect(() => {
+    if (open) setTab(initialTab)
+  }, [open, initialTab])
   return (
     <Modal open={open} onClose={onClose} title="Emergency Services Readiness" size="xl">
       <div className="space-y-4" data-testid="es-deep-dive-modal">

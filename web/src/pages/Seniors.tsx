@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Star, Users } from 'lucide-react'
+import { ChevronDown, Users } from 'lucide-react'
 import type {
   OrgTreeNode,
   SeniorLevelId,
@@ -12,6 +12,7 @@ import { apiFetch, useOrgs, type ApiError } from '../api/client'
 import { useFlagParam, useListParam, useOrgScope, useStringParam } from '../lib/urlState'
 import {
   Banner,
+  Button,
   DataTable,
   EmptyState,
   Figure,
@@ -19,7 +20,6 @@ import {
   PageHeader,
   Panel,
   Spinner,
-  VerdictGlyph,
   VerdictMark,
   type Column,
 } from '../components/ui'
@@ -28,6 +28,8 @@ import MemberProfileModal from '../features/members/MemberProfileModal'
 import LevelStrip from '../features/members/LevelStrip'
 import LevelDetailModal from '../features/members/LevelDetailModal'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
+import CrossUnitTag from '../features/roster/CrossUnitTag'
+import EsCell from '../features/roster/EsCell'
 import {
   LEVEL_META,
   etLevelLine,
@@ -155,9 +157,6 @@ function Monogram({ last }: { last: string }) {
   )
 }
 
-// Cap on ES status squares before an overflow count keeps the cell compact.
-const ES_SQUARE_CAP = 8
-
 export default function Seniors() {
   const { scope } = useOrgScope()
   const orgsQ = useOrgs()
@@ -237,6 +236,12 @@ export default function Seniors() {
     (levelIncomplete !== null ? 1 : 0) +
     (promotable ? 1 : 0)
 
+  // The rare facets live behind a disclosure; the badge (and forcing it open
+  // while one is set) keeps a hidden filter from silently shaping the roster.
+  const moreFilterCount = trackLevels.length + functAreas.length + (dutyAsst.length === 1 ? 1 : 0)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreVisible = moreOpen || moreFilterCount > 0
+
   const resetFilters = useCallback(() => {
     setRankCategories([])
     setRanks([])
@@ -303,6 +308,14 @@ export default function Seniors() {
     (id: number): string => orgLabels.charters.get(id) ?? '',
     [orgLabels],
   )
+
+  const activeLevel = LEVEL_META.find(m => m.id === (levelComplete ?? levelIncomplete)) ?? null
+  const levelFilterCaption =
+    activeLevel === null
+      ? 'Click to filter complete · again for incomplete'
+      : levelComplete !== null
+        ? `Filtering L${activeLevel.label} complete · click for incomplete`
+        : `Filtering L${activeLevel.label} incomplete · click to clear`
 
   const chipsByLevel = useMemo(() => {
     const m = new Map<SeniorLevelId, { complete: number; incomplete: number }>()
@@ -423,15 +436,7 @@ export default function Seniors() {
                         {d.duty}
                         {d.asst ? ' (A)' : ''}
                       </span>
-                      {crossUnit && (
-                        <sup
-                          className="ml-0.5 leading-none"
-                          title={`Cross-unit at ${unitNameOf(d.heldAtOrgid)}`}
-                        >
-                          <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-symbol" />
-                          <span className="sr-only">cross-unit</span>
-                        </sup>
-                      )}
+                      {crossUnit && <CrossUnitTag unitName={unitNameOf(d.heldAtOrgid)} />}
                       {i < shown.length - 1 && <span className="text-ink2">,</span>}
                     </span>
                   )
@@ -473,59 +478,15 @@ export default function Seniors() {
       {
         key: 'es',
         header: 'ES',
-        render: r => {
-          const c = r.esCounts
-          const active = Math.max(0, c.active)
-          const training = Math.max(0, c.training)
-          // Active fills first, then training, within the square cap.
-          const shownActive = Math.min(active, ES_SQUARE_CAP)
-          const shownTraining = Math.min(training, Math.max(0, ES_SQUARE_CAP - shownActive))
-          const overflow = active + training - (shownActive + shownTraining)
-          const hasAny =
-            active + training > 0 || c.expired > 0 || r.esExpiringCount > 0 || r.setRated
-          if (!hasAny) return <span className="text-xs text-ink2">-</span>
-          const title =
-            `${c.active} active, ${c.training} training, ${c.expired} expired, ` +
-            `${r.esExpiringCount} expiring soon${r.setRated ? ', skills evaluator (SET)' : ''}`
-          return (
-            <div
-              className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
-              data-testid={`senior-es-strip-${r.capid}`}
-              title={title}
-            >
-              {shownActive + shownTraining > 0 && (
-                <span className="flex items-center gap-0.5" aria-hidden>
-                  {Array.from({ length: shownActive }, (_, i) => (
-                    <span key={`a${i}`} className="h-2 w-2 rounded-[1px] bg-symbol" />
-                  ))}
-                  {Array.from({ length: shownTraining }, (_, i) => (
-                    <span key={`t${i}`} className="h-2 w-2 rounded-[1px] border border-hairline" />
-                  ))}
-                  {overflow > 0 && <span className="ml-0.5 text-[11px] text-ink2">+{overflow}</span>}
-                </span>
-              )}
-              {c.expired > 0 && (
-                <span className="inline-flex items-center" title={`${c.expired} expired`}>
-                  <VerdictGlyph kind="action" />
-                  <span className="sr-only">Alert: {c.expired} expired</span>
-                </span>
-              )}
-              {r.esExpiringCount > 0 && (
-                <VerdictMark
-                  kind="watch"
-                  label={<span className="tnum text-xs">{r.esExpiringCount} expiring</span>}
-                />
-              )}
-              {r.setRated && (
-                <Star
-                  className="h-3.5 w-3.5 shrink-0 text-symbol"
-                  data-testid={`senior-set-${r.capid}`}
-                  aria-label="Skills evaluator (SET)"
-                />
-              )}
-            </div>
-          )
-        },
+        render: r => (
+          <EsCell
+            counts={r.esCounts}
+            expiringCount={r.esExpiringCount}
+            setRated={r.setRated}
+            testId={`senior-es-strip-${r.capid}`}
+            setTestId={`senior-set-${r.capid}`}
+          />
+        ),
         sortValue: r => r.esCounts.active,
       },
     ]
@@ -575,14 +536,6 @@ export default function Seniors() {
         <span data-testid="filter-rank">
           <FilterMenu label="Specific Rank" options={rankOptions} selected={ranks} onChange={setRanks} />
         </span>
-        <span data-testid="filter-track-level">
-          <FilterMenu
-            label="Track Level"
-            options={TRACK_LEVEL_OPTIONS}
-            selected={trackLevels}
-            onChange={setTrackLevels}
-          />
-        </span>
         <span data-testid="filter-track">
           <FilterMenu
             label="Specific Track"
@@ -590,14 +543,6 @@ export default function Seniors() {
             selected={tracks}
             onChange={setTracks}
             searchable
-          />
-        </span>
-        <span data-testid="filter-funct-area">
-          <FilterMenu
-            label="Functional Area"
-            options={functAreaOptions}
-            selected={functAreas}
-            onChange={setFunctAreas}
           />
         </span>
         <span data-testid="filter-duty">
@@ -609,14 +554,53 @@ export default function Seniors() {
             searchable
           />
         </span>
-        <span data-testid="filter-duty-asst">
-          <FilterMenu
-            label="Assignment Type"
-            options={DUTY_ASST_OPTIONS}
-            selected={dutyAsst}
-            onChange={setDutyAsst}
+        {/* The three rare facets stay one click away; the badge reports how
+            many are set, and a set facet keeps the group open. */}
+        <Button
+          variant="secondary"
+          onClick={() => setMoreOpen(v => !v)}
+          aria-expanded={moreVisible}
+          data-testid="senior-more-filters"
+        >
+          More filters
+          {moreFilterCount > 0 && (
+            <span className="tnum rounded bg-symbol px-1.5 text-xs font-semibold text-paper">
+              {moreFilterCount}
+            </span>
+          )}
+          <ChevronDown
+            className={clsx('h-4 w-4 text-muted transition-transform', moreVisible && 'rotate-180')}
+            aria-hidden
           />
-        </span>
+        </Button>
+        {moreVisible && (
+          <>
+            <span data-testid="filter-track-level">
+              <FilterMenu
+                label="Track Level"
+                options={TRACK_LEVEL_OPTIONS}
+                selected={trackLevels}
+                onChange={setTrackLevels}
+              />
+            </span>
+            <span data-testid="filter-funct-area">
+              <FilterMenu
+                label="Functional Area"
+                options={functAreaOptions}
+                selected={functAreas}
+                onChange={setFunctAreas}
+              />
+            </span>
+            <span data-testid="filter-duty-asst">
+              <FilterMenu
+                label="Assignment Type"
+                options={DUTY_ASST_OPTIONS}
+                selected={dutyAsst}
+                onChange={setDutyAsst}
+              />
+            </span>
+          </>
+        )}
         {activeFilterCount > 0 && (
           <button
             type="button"
@@ -656,8 +640,8 @@ export default function Seniors() {
             title={PROMOTABLE_TOOLTIP}
           />
         </FigureCell>
-        <FigureCell data-testid="senior-level-chips">
-          <div className="flex items-end gap-3">
+        <FigureCell className="col-span-2 md:col-span-1" data-testid="senior-level-chips">
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
             {LEVEL_META.map(meta => {
               const chip = chipsByLevel.get(meta.id)
               const mode =
@@ -673,6 +657,10 @@ export default function Seniors() {
                   type="button"
                   data-testid={`senior-level-chip-${meta.id}`}
                   onClick={() => cycleLevelFilter(meta.id)}
+                  aria-pressed={mode !== null}
+                  aria-label={`${meta.name}: ${chip?.complete ?? 0} complete, ${chip?.incomplete ?? 0} incomplete.${
+                    mode === null ? '' : ` Filtering ${mode}.`
+                  }`}
                   title={`${meta.name}: ${chip?.complete ?? 0} complete, ${chip?.incomplete ?? 0} incomplete. Click to filter complete; click again for incomplete.`}
                   className={clsx(
                     'flex flex-col items-center border-b-2 px-0.5 pb-1 transition-colors',
@@ -699,6 +687,11 @@ export default function Seniors() {
             })}
           </div>
           <div className="kicker mt-1.5 text-ink">E&T levels</div>
+          {/* The chip is a tri-state filter, so the mode it is in gets the same
+              explicit caption the Promotable figure carries. */}
+          <div className="mt-0.5 text-[11px] text-ink2" data-testid="senior-level-chip-caption">
+            {levelFilterCaption}
+          </div>
         </FigureCell>
       </FigureStrip>
       </Panel>

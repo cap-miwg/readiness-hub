@@ -6,8 +6,8 @@ import type { CadetRow } from '@shared/contracts'
  * glanceable graphic of where the cadet is. Color is a verdict, so nothing here
  * is green or amber: a completed phase reads as a solid Symbol Blue node, the
  * current phase as an outlined Symbol Blue node, and a phase not yet reached as
- * a faint hairline outline. Roman labels I..V sit beneath. Each node is a real
- * button that opens the member profile modal.
+ * a faint hairline outline. Roman labels I..V sit beneath. The strip is a
+ * read-only graphic unless a caller opts in with `interactive`.
  *
  * Built from data already on the roster row (phase + promotion state), so it
  * needs no server change and surfaces no birthdate-derived signal.
@@ -99,11 +99,22 @@ function statusFor(phase: number, current: number, spaatzComplete: boolean): Pha
 
 export interface CadetPhaseStripProps {
   row: Pick<CadetRow, 'capid' | 'phase' | 'state'>
-  /** Opens the member profile modal; when omitted the nodes render read-only. */
+  /** Opens the member profile modal; honoured only when `interactive` is set. */
   onOpenProfile?: (capid: number) => void
+  /**
+   * Opt in to per-node buttons. The strip is a read-only graphic by default:
+   * on the roster all five nodes fire the same action the row already does,
+   * so they add nothing but five ways to mis-tap a 22px target.
+   */
+  interactive?: boolean
 }
 
-export default function CadetPhaseStrip({ row, onOpenProfile }: CadetPhaseStripProps) {
+export default function CadetPhaseStrip({
+  row,
+  onOpenProfile,
+  interactive = false,
+}: CadetPhaseStripProps) {
+  const openProfile = interactive ? onOpenProfile : undefined
   const current = phaseNumberOf(row)
   const spaatzComplete = row.state === 'SPAATZ_COMPLETE'
   const currentMeta = PHASE_STRIP_META.find(m => m.phase === Math.max(1, current))
@@ -113,7 +124,7 @@ export default function CadetPhaseStrip({ row, onOpenProfile }: CadetPhaseStripP
 
   return (
     <div
-      className="flex items-start gap-1"
+      className="flex items-start gap-0.5"
       data-testid={`cadet-phasestrip-${row.capid}`}
     >
       {/* The sentence still reaches screen readers; the strip is the glance. */}
@@ -133,11 +144,11 @@ export default function CadetPhaseStrip({ row, onOpenProfile }: CadetPhaseStripP
           </>
         )
 
-        if (onOpenProfile === undefined) {
+        if (openProfile === undefined) {
           return (
             <span
               key={meta.phase}
-              className="flex flex-col items-center gap-0.5"
+              className="flex flex-col items-center gap-0.5 px-1.5"
               title={aria}
               aria-label={aria}
             >
@@ -155,11 +166,13 @@ export default function CadetPhaseStrip({ row, onOpenProfile }: CadetPhaseStripP
               // The row itself opens the profile; keep the node from firing the
               // row handler twice by stopping here and opening it directly.
               e.stopPropagation()
-              onOpenProfile(row.capid)
+              openProfile(row.capid)
             }}
             title={`${aria}. Click for profile.`}
             aria-label={aria}
-            className="flex flex-col items-center gap-0.5 rounded transition-opacity hover:opacity-70"
+            // Real padding to a 44px-tall target rather than an overlay: five
+            // packed nodes would otherwise steal each other's taps.
+            className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded px-1.5 transition-colors hover:bg-gray20"
           >
             {node}
           </button>

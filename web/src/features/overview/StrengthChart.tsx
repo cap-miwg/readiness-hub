@@ -33,12 +33,15 @@ type Period = number
 const FIXED_WINDOWS = [6, 12, 24] as const
 const DEFAULT_PERIOD = 12
 
+const signed = (v: number) => `${v > 0 ? '+' : ''}${v}`
+
 export function StrengthChart({
   series,
   delta,
 }: {
   series: readonly StrengthPoint[]
-  /** 12-month membership delta, rendered as a caption when known. */
+  /** Latest month against the same month a year ago; a different span from the
+      plotted window, so it is captioned separately and only under "12 mo". */
   delta?: number | null
 }) {
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD)
@@ -76,11 +79,19 @@ export function StrengthChart({
   const totals = data.map(p => p.total)
   const min = totals.length > 0 ? Math.min(...totals) : 0
   const max = totals.length > 0 ? Math.max(...totals) : 0
-  const span = max - min
+
+  // Scale honestly: 15% headroom either side of the observed range, and never
+  // a band narrower than MIN_BAND members, so a one- or two-member month reads
+  // as the small step it is instead of a cliff filling the plot. Floored at 0.
+  const MIN_BAND = 10
+  const band = Math.max((max - min) * 1.3, MIN_BAND)
+  const centre = (min + max) / 2
+  const lo = Math.max(0, Math.floor(centre - band / 2))
+  const hi = Math.ceil(Math.max(centre + band / 2, lo + band))
+  const mid = Math.round((lo + hi) / 2)
 
   const x = (i: number) => (n === 1 ? GUT_L + PLOT_W / 2 : GUT_L + (i * PLOT_W) / (n - 1))
-  const y = (v: number) =>
-    span === 0 ? GUT_T + PLOT_H / 2 : GUT_T + PLOT_H - ((v - min) * PLOT_H) / span
+  const y = (v: number) => GUT_T + PLOT_H - ((v - lo) * PLOT_H) / (hi - lo)
 
   const linePoints = data.map((p, i) => `${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(' ')
 
@@ -115,13 +126,21 @@ export function StrengthChart({
   const first = data[0]
   const last = data[n - 1]
   const hovered = hover !== null ? data[hover] : undefined
+  // The parenthetical is the change across the window on screen, so it can
+  // never disagree with the two endpoints beside it.
+  const windowDelta = first !== undefined && last !== undefined ? last.total - first.total : 0
   const caption =
     first !== undefined && last !== undefined
-      ? `${first.total} to ${last.total}${typeof delta === 'number' ? ` (${delta > 0 ? '+' : ''}${delta})` : ''}`
+      ? `${first.total} to ${last.total} (${signed(windowDelta)})`
       : ''
+  // The served 12-month delta measures the latest month against the same month
+  // a year ago, one step further back than the plotted window, so it is a
+  // separate figure: named as such, and only shown beside the 12-month view.
+  const yearAgoDelta =
+    activePeriod === 12 && typeof delta === 'number' && delta !== windowDelta ? delta : null
   const ariaLabel =
     first !== undefined && last !== undefined
-      ? `Total strength over ${n} months: ${first.total} in ${formatMonthKey(first.month)} to ${last.total} in ${formatMonthKey(last.month)}.`
+      ? `Total strength over ${n} months: ${first.total} in ${formatMonthKey(first.month)} to ${last.total} in ${formatMonthKey(last.month)}, a change of ${signed(windowDelta)}.`
       : 'Total strength over time'
 
   return (
@@ -165,7 +184,7 @@ export function StrengthChart({
           onFocus={() => setHover(h => (h === null ? n - 1 : h))}
           onBlur={() => setHover(null)}
         >
-          {/* y-range labels and top/bottom guide hairlines */}
+          {/* y-scale: padded domain bounds plus one dashed midline to read against */}
           <line x1={GUT_L} y1={GUT_T} x2={VIEW_W - GUT_R} y2={GUT_T} stroke="var(--hairline)" strokeWidth={1} />
           <line
             x1={GUT_L}
@@ -175,14 +194,24 @@ export function StrengthChart({
             stroke="var(--hairline)"
             strokeWidth={1}
           />
+          <line
+            x1={GUT_L}
+            y1={y(mid)}
+            x2={VIEW_W - GUT_R}
+            y2={y(mid)}
+            stroke="var(--hairline)"
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
           <text x={GUT_L - 6} y={GUT_T + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">
-            {max}
+            {hi}
           </text>
-          {span > 0 && (
-            <text x={GUT_L - 6} y={GUT_T + PLOT_H + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">
-              {min}
-            </text>
-          )}
+          <text x={GUT_L - 6} y={y(mid) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">
+            {mid}
+          </text>
+          <text x={GUT_L - 6} y={GUT_T + PLOT_H + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">
+            {lo}
+          </text>
 
           {/* the line */}
           {n > 1 && (
@@ -280,6 +309,7 @@ export function StrengthChart({
       {caption !== '' && (
         <div className="tnum mt-1 text-sm text-ink2">
           {caption} <span className="text-ink">over {n} months</span>
+          {yearAgoDelta !== null && ` · net ${signed(yearAgoDelta)} against the same month a year ago`}
         </div>
       )}
     </div>

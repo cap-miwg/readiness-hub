@@ -22,6 +22,8 @@ import MemberProfileModal from '../features/members/MemberProfileModal'
 import CadetPhaseStrip from '../features/members/CadetPhaseStrip'
 import CadetNextBar from '../features/members/CadetNextBar'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
+import CrossUnitTag from '../features/roster/CrossUnitTag'
+import EsCell from '../features/roster/EsCell'
 import {
   CADET_STATE_META,
   cadetBlockerOf,
@@ -185,14 +187,18 @@ export default function Cadets() {
     setPhases([])
   }, [setStates, setRanks, setDuties, setPhases])
 
+  const stateSetActive = useCallback(
+    (target: readonly CadetState[]) =>
+      states.length === target.length && target.every(s => states.includes(s)),
+    [states],
+  )
+
   /** Tile toggles behave like v1's single-state clicks: set exactly, or clear. */
   const toggleStateSet = useCallback(
     (target: readonly CadetState[]) => {
-      const isActive =
-        states.length === target.length && target.every(s => states.includes(s))
-      setStates(isActive ? [] : [...target])
+      setStates(stateSetActive(target) ? [] : [...target])
     },
-    [states, setStates],
+    [stateSetActive, setStates],
   )
 
   const togglePhase = useCallback(
@@ -296,9 +302,13 @@ export default function Cadets() {
         header: 'TIG Eligible',
         render: r => (
           <div className="tnum text-xs text-ink2">
-            <div>{fmtDate(r.tigCompleteOn)}</div>
+            {/* The date is the column; the duration is a demoted aside, and
+                neither is allowed to wrap into a ragged stack. */}
+            <div className="whitespace-nowrap text-ink">{fmtDate(r.tigCompleteOn)}</div>
             {r.daysSincePromotion !== null && (
-              <div title="Days since last promotion">{r.daysSincePromotion}d in grade</div>
+              <div className="whitespace-nowrap" title="Days since last promotion">
+                ({r.daysSincePromotion}d<span className="sr-only"> in grade</span>)
+              </div>
             )}
           </div>
         ),
@@ -316,6 +326,9 @@ export default function Cadets() {
             >
               <Star className="h-3.5 w-3.5 text-symbol" aria-hidden />
               <span className="tnum">{r.honorCreditCount}</span>
+              <span className="sr-only">
+                honor credit{r.honorCreditCount === 1 ? '' : 's'}
+              </span>
             </span>
           ) : (
             <span className="text-xs text-ink2">-</span>
@@ -344,7 +357,7 @@ export default function Cadets() {
             >
               {primary.duty}
               {primary.asst ? ' (A)' : ''}
-              {crossUnit && <span className="ml-1.5 text-xs text-symbol">cross-unit</span>}
+              {crossUnit && <CrossUnitTag unitName={unitNameOf(primary.heldAtOrgid)} />}
               {more > 0 && <span className="ml-1.5 text-xs text-ink2">+{more}</span>}
             </div>
           )
@@ -353,14 +366,7 @@ export default function Cadets() {
       {
         key: 'es',
         header: 'ES',
-        render: r => {
-          const c = r.esCounts
-          const parts: string[] = []
-          if (c.active > 0) parts.push(`${c.active} active`)
-          if (c.training > 0) parts.push(`${c.training} training`)
-          if (parts.length === 0) return <span className="text-xs text-ink2">-</span>
-          return <span className="tnum text-xs text-ink2">{parts.join(' · ')}</span>
-        },
+        render: r => <EsCell counts={r.esCounts} testId={`cadet-es-strip-${r.capid}`} />,
         sortValue: r => r.esCounts.active,
       },
     ]
@@ -377,7 +383,6 @@ export default function Cadets() {
   const data = filteredQ.data
   const tiles = data?.tiles
   const pendingValue = filteredQ.isPending ? '...' : null
-  const readyActive = states.length === 1 && states[0] === 'READY'
 
   return (
     <div className="space-y-5">
@@ -476,7 +481,7 @@ export default function Cadets() {
           <FigureButton
             value={pendingValue ?? rollup.ready}
             label="Ready"
-            active={readyActive}
+            active={stateSetActive(['READY'])}
             onClick={() => toggleStateSet(['READY'])}
             title="Cadets who have completed all requirements and are eligible for promotion"
           />
@@ -497,10 +502,12 @@ export default function Cadets() {
           data-testid="cadets-tile-tig"
           title="Cadets waiting only on time in grade"
         >
-          <Figure
+          <FigureButton
             value={pendingValue ?? rollup.blockedTig}
             label="Blocked by TIG"
-            delta="Time in grade"
+            active={stateSetActive(['TIME_PENDING'])}
+            onClick={() => toggleStateSet(['TIME_PENDING'])}
+            title="Cadets waiting only on time in grade"
           />
         </FigureCell>
         <FigureCell
@@ -508,10 +515,12 @@ export default function Cadets() {
           data-testid="cadets-tile-inprogress"
           title="Cadets still working requirements for their next achievement"
         >
-          <Figure
+          <FigureButton
             value={pendingValue ?? rollup.inProgress}
             label="In progress"
-            delta="Working requirements"
+            active={stateSetActive(['IN_PROGRESS'])}
+            onClick={() => toggleStateSet(['IN_PROGRESS'])}
+            title="Cadets still working requirements for their next achievement"
           />
         </FigureCell>
         <FigureCell at="lg" data-testid="cadet-phase-chips">

@@ -45,8 +45,10 @@ export function buildReportCsv(
   return BOM + lines.join('\r\n') + '\r\n'
 }
 
-export function exportReportCsv(meta: ReportMeta, result: ReportResult): void {
+/** Returns the filename written, so the viewer can name the file it produced. */
+export function exportReportCsv(meta: ReportMeta, result: ReportResult): string {
   const date = result.generatedAt.slice(0, 10)
   const filename = `${slugify(result.scope.orgName)}-${slugify(meta.title)}-${date}.csv`
   downloadBlob(new Blob([buildReportCsv(result)], { type: 'text/csv;charset=utf-8' }), filename)
+  return filename
 }

@@ -4,17 +4,28 @@ import { Check } from 'lucide-react'
 import type { MyProgressMember, MyProgressResponse } from '@shared/contracts'
 import { ApiError, APP_NAME_FALLBACK, useMe, useMeta } from '../api/client'
 import { BUILD_VERSION } from '../components/Layout'
-import { Banner, Figure, LinkButton, Panel, Spinner, VerdictMark } from '../components/ui'
+import {
+  Banner,
+  Figure,
+  LinkButton,
+  Panel,
+  PanelHeader,
+  ProgressBar,
+  Spinner,
+  VerdictMark,
+} from '../components/ui'
 import { CHANGELOG_URL, WHATS_NEW } from '../features/home/changelog'
 import {
   bandWordOf,
   dateTimeShort,
   dayMonthShort,
   firstNameOf,
+  fractionOf,
   fullDateLong,
   greetingFor,
   humanizeCron,
   longDate,
+  nextActionLead,
 } from '../features/home/format'
 import { useAnnouncements, useMyProgress, useUnitFindings } from '../features/home/useHomeData'
 import { overviewPath, useEffectiveScope, useOverview } from '../features/overview/useOverviewData'
@@ -33,7 +44,12 @@ const REPO_URL = 'https://github.com/cap-miwg/readiness-hub'
 
 const linkClass = 'font-medium text-symbol hover:underline'
 
-/** Hairline-opened section with a kicker label and an optional right link. */
+/**
+ * A titled section of the page: the kit's one panel-header treatment on a
+ * landmark <section>, with an optional action on the right. Every block on
+ * Home wears it, so peer sections read as peers; the bare `kicker` stays a
+ * sub-label inside a panel.
+ */
 function HomeSection({
   id,
   label,
@@ -49,15 +65,15 @@ function HomeSection({
 }) {
   const labelId = `home-${id}-label`
   return (
-    <Panel as="section" aria-labelledby={labelId} data-testid={testid}>
-      <div className="-mx-5 -mt-5 mb-5 flex items-center gap-2.5 rounded-t-xl border-b border-headerBorder bg-headerTint px-5 py-3 sm:-mx-6 sm:-mt-6 sm:px-6">
-        <span aria-hidden className="h-3.5 w-[3px] shrink-0 rounded-full bg-symbol" />
-        <p id={labelId} className="kicker text-ink">
-          {label}
-        </p>
-        {link !== undefined && <span className="ml-auto shrink-0 text-sm">{link}</span>}
-      </div>
-      {children}
+    <Panel as="section" padded={false} aria-labelledby={labelId} data-testid={testid}>
+      <PanelHeader
+        as="h2"
+        id={labelId}
+        title={label}
+        actions={link}
+        className="rounded-t-xl sm:px-6"
+      />
+      <div className="p-5 sm:p-6">{children}</div>
     </Panel>
   )
 }
@@ -82,6 +98,19 @@ function FactRow({ label, value }: { label: string; value: string }) {
   )
 }
 
+/** The fractional echo under a checklist row: length is the magnitude, never hue. */
+function FillBar({ current, required }: { current: number; required: number }) {
+  const pct = Math.min(100, Math.max(0, (current / required) * 100))
+  return (
+    <span
+      aria-hidden
+      className="mt-1.5 block h-1 w-full max-w-[18rem] overflow-hidden rounded-full bg-gray20"
+    >
+      <span className="block h-full rounded-full bg-symbol" style={{ width: `${pct}%` }} />
+    </span>
+  )
+}
+
 /** Matched My Progress body: sentence, figures, watch marks, checklist. */
 function ProgressCard({ progress }: { progress: MyProgressResponse }) {
   const figures = progress.figures.slice(0, 3)
@@ -89,6 +118,7 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
     q => q.daysUntil !== null && q.daysUntil <= 90,
   )
   const checklist = progress.checklist ?? []
+  const met = checklist.filter(item => item.done).length
   return (
     <div>
       {/* The lead sentence keeps a readable measure but sits LEFT with the
@@ -97,7 +127,7 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-10">
         {progress.nextAction !== undefined && (
           <p className="max-w-[62ch] text-[16px] leading-relaxed text-ink" data-testid="home-progress-next-action">
-            {progress.nextAction}
+            {nextActionLead(progress.nextAction)}
           </p>
         )}
         {figures.length > 0 && (
@@ -136,29 +166,46 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
       )}
       {checklist.length > 0 && (
         <div className="mt-8">
-          <p className="kicker text-ink">Requirement checklist</p>
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="kicker text-ink">Requirement checklist</p>
+            <p
+              className="tnum shrink-0 text-[13px] font-semibold text-ink"
+              data-testid="home-progress-checklist-met"
+            >
+              {met} of {checklist.length} requirements met
+            </p>
+          </div>
+          <ProgressBar value={met} max={checklist.length} className="mt-2" />
           <ul className="mt-1.5 sm:grid sm:grid-cols-2 sm:gap-x-10">
-            {checklist.map((item, i) => (
-              <li
-                key={`${i}-${item.label}`}
-                className="flex items-start gap-3 border-b border-hairline py-2.5 text-sm last:border-b-0"
-              >
-                <span className="flex w-4 shrink-0 justify-center pt-0.5" aria-hidden>
-                  {item.done ? (
-                    <Check className="h-4 w-4 text-symbol" />
-                  ) : (
-                    <span className="mt-1 h-2.5 w-2.5 rounded-full border border-muted" />
-                  )}
-                </span>
-                <span className="sr-only">{item.done ? 'Done:' : 'Pending:'} </span>
-                <span className="min-w-0 flex-1 text-ink">{item.label}</span>
-                <span
-                  className={`tnum shrink-0 whitespace-nowrap text-[13px] ${item.done ? 'text-ink2' : 'text-ink'}`}
+            {checklist.map((item, i) => {
+              const fraction = item.done ? null : fractionOf(item.detail)
+              return (
+                <li
+                  key={`${i}-${item.label}`}
+                  className="flex items-start gap-3 border-b border-hairline py-2.5 text-sm last:border-b-0"
                 >
-                  {item.detail ?? (item.done ? 'Done' : 'Pending')}
-                </span>
-              </li>
-            ))}
+                  <span className="flex w-4 shrink-0 justify-center pt-0.5" aria-hidden>
+                    {item.done ? (
+                      <Check className="h-4 w-4 text-symbol" />
+                    ) : (
+                      <span className="mt-1 h-2.5 w-2.5 rounded-full border border-muted" />
+                    )}
+                  </span>
+                  <span className="sr-only">{item.done ? 'Done:' : 'Pending:'} </span>
+                  <div className="min-w-0 flex-1 text-ink">
+                    {item.label}
+                    {fraction !== null && (
+                      <FillBar current={fraction.current} required={fraction.required} />
+                    )}
+                  </div>
+                  <span
+                    className={`tnum shrink-0 whitespace-nowrap text-[13px] ${item.done ? 'text-ink2' : 'text-ink'}`}
+                  >
+                    {item.detail ?? (item.done ? 'Done' : 'Pending')}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
@@ -166,19 +213,17 @@ function ProgressCard({ progress }: { progress: MyProgressResponse }) {
   )
 }
 
-/** Graceful non-match (D11): a quiet hint, never a guess. */
+/**
+ * Graceful non-match (D11): a quiet hint, never a guess. One line, because a
+ * signed-in admin or shared mailbox sees this every visit and My Unit, not an
+ * explanation, is what that visit is for.
+ */
 function UnmatchedHint() {
   return (
-    <div data-testid="home-progress-unmatched">
-      <p className="max-w-[62ch] text-[15px] text-ink">
-        Your sign-in address could not be matched to a member record.
-      </p>
-      <p className="mt-2 max-w-[62ch] text-sm text-ink2">
-        CAPID mailboxes match automatically; other addresses match only when they are the primary
-        email on exactly one member record. Records are corrected in eServices and appear here
-        with the next extract.
-      </p>
-    </div>
+    <p className="max-w-[80ch] text-sm text-ink2" data-testid="home-progress-unmatched">
+      Your sign-in address could not be matched to a member record; addresses match when they are a
+      CAPID mailbox or the primary email on exactly one record.
+    </p>
   )
 }
 
@@ -206,7 +251,7 @@ export default function Home() {
   const overview = overviewQ.data
 
   const now = new Date()
-  const first = me !== undefined ? firstNameOf(me.name, me.email) : ''
+  const first = me !== undefined ? firstNameOf(me.name, me.email, member?.fullName) : ''
   const greeting = `${greetingFor(now.getHours())}${first !== '' ? `, ${first}` : ''}.`
   // The extract date already lives in the About the data panel and the
   // top-bar chip; the greeting kicker is just the day.
@@ -232,6 +277,121 @@ export default function Home() {
         ? (humanizeCron(meta.ingestSchedule) ?? `On schedule ${meta.ingestSchedule}`)
         : 'Manual ingest only'
 
+  // Nothing personal to lead with (an unmatched address, typically a shared or
+  // admin mailbox, or a record that failed to load): My Unit takes the prime
+  // slot and the hint drops below it rather than holding the top of the page.
+  const unitLeads = !progressQ.isPending && (progress === undefined || !progress.matched)
+
+  const progressSection = (
+    <HomeSection
+      id="progress"
+      label="My progress"
+      testid="home-progress"
+      link={
+        member !== undefined ? (
+          <LinkButton
+            to={{
+              pathname: member.scope === 'cadet' ? '/cadets' : '/seniors',
+              search: orgScopeSearch({ orgid: member.orgid, descendants: false }),
+            }}
+            data-testid="home-progress-full-record"
+          >
+            Full record
+          </LinkButton>
+        ) : undefined
+      }
+    >
+      {progressQ.isPending ? (
+        <Spinner label="Loading your record..." />
+      ) : progressQ.error ? (
+        <p className="max-w-[62ch] text-sm text-ink2">
+          My Progress could not load ({progressQ.error.message}).
+        </p>
+      ) : progress !== undefined && progress.matched && member !== undefined ? (
+        <ProgressCard progress={progress} />
+      ) : (
+        <UnmatchedHint />
+      )}
+    </HomeSection>
+  )
+
+  const unitSection = (
+    <HomeSection
+      id="unit"
+      label="My unit"
+      testid="home-unit"
+      link={
+        unitOrgid !== null ? (
+          <LinkButton to={{ pathname: '/unit', search: unitSearch }} data-testid="home-hero-unit">
+            Open Unit Overview
+          </LinkButton>
+        ) : undefined
+      }
+    >
+      {unitPending ? (
+        <Spinner label="Loading unit figures..." />
+      ) : overview !== undefined ? (
+        <div>
+          <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+            <h3 className="font-display text-[22px] font-semibold leading-tight text-ink">
+              {overview.org.name}
+            </h3>
+            <span className="tnum text-[13px] text-ink2">
+              {overview.org.unitLabel} · {overview.org.type}
+            </span>
+          </div>
+          {overview.meetingLine != null && overview.meetingLine !== '' && (
+            <p className="mt-1.5 text-sm text-ink" data-testid="home-unit-meeting">
+              {overview.meetingLine}
+            </p>
+          )}
+          {findings !== undefined && (
+            <p className="mt-2 max-w-[62ch] text-[15px] text-ink" data-testid="home-unit-verdict">
+              {findings.length === 0 ? (
+                'Broadly healthy; everything reads clean.'
+              ) : (
+                <>
+                  <Link
+                    to={{ pathname: '/unit', search: unitSearch }}
+                    className={linkClass}
+                    data-testid="home-unit-findings"
+                  >
+                    {findings.length} finding{findings.length === 1 ? '' : 's'}{' '}
+                    {findings.length === 1 ? 'needs' : 'need'} attention
+                  </Link>
+                  .
+                </>
+              )}
+            </p>
+          )}
+          <FigureStrip>
+            <Figure
+              className={figureCell}
+              value={overview.totals.members.toLocaleString()}
+              label="Members"
+            />
+            <Figure
+              className={figureCell}
+              value={sustainability !== null ? String(sustainability.overallScore) : '--'}
+              outOf={sustainability !== null ? 100 : undefined}
+              band={bandWordOf(sustainability?.rating)}
+              label="Sustainability"
+              info="A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair."
+            />
+            <Figure
+              className={figureCell}
+              value={String(overview.es.readinessScore)}
+              outOf={100}
+              band={bandWordOf(overview.es.readinessRating)}
+              label="ES readiness"
+              info="A 0 to 100 measure of emergency-services qualification depth and currency across the roles this unit needs."
+            />
+          </FigureStrip>
+        </div>
+      ) : null}
+    </HomeSection>
+  )
+
   return (
     <div className="space-y-4">
       <Panel as="section" aria-label="Greeting" data-testid="home-greeting" className="overflow-hidden border-t-2 border-t-symbol">
@@ -249,174 +409,68 @@ export default function Home() {
         </Banner>
       )}
 
-      <HomeSection
-        id="progress"
-        label="My progress"
-        testid="home-progress"
-        link={
-          member !== undefined ? (
-            <Link
-              to={{
-                pathname: member.scope === 'cadet' ? '/cadets' : '/seniors',
-                search: orgScopeSearch({ orgid: member.orgid, descendants: false }),
-              }}
-              className={linkClass}
-              data-testid="home-progress-full-record"
-            >
-              Full record
-            </Link>
-          ) : undefined
-        }
-      >
-        {progressQ.isPending ? (
-          <Spinner label="Loading your record..." />
-        ) : progressQ.error ? (
-          <p className="max-w-[62ch] text-sm text-ink2">
-            My Progress could not load ({progressQ.error.message}).
-          </p>
-        ) : progress !== undefined && progress.matched && member !== undefined ? (
-          <ProgressCard progress={progress} />
-        ) : (
-          <UnmatchedHint />
-        )}
-      </HomeSection>
+      {unitLeads ? (
+        <>
+          {unitSection}
+          {progressSection}
+        </>
+      ) : (
+        <>
+          {progressSection}
+          {unitSection}
+        </>
+      )}
 
-      <HomeSection
-        id="unit"
-        label="My unit"
-        testid="home-unit"
-        link={
-          unitOrgid !== null ? (
-            <LinkButton
-              variant="outline"
-              to={{ pathname: '/unit', search: unitSearch }}
-              data-testid="home-hero-unit"
-            >
-              Open Unit Overview
-            </LinkButton>
-          ) : undefined
-        }
-      >
-        {unitPending ? (
-          <Spinner label="Loading unit figures..." />
-        ) : overview !== undefined ? (
-          <div>
-            <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
-              <h2 className="font-display text-[22px] font-semibold leading-tight text-ink">
-                {overview.org.name}
-              </h2>
-              <span className="tnum text-[13px] text-ink2">
-                {overview.org.unitLabel} · {overview.org.type}
-              </span>
-            </div>
-            {overview.meetingLine != null && overview.meetingLine !== '' && (
-              <p className="mt-1.5 text-sm text-ink" data-testid="home-unit-meeting">
-                {overview.meetingLine}
-              </p>
-            )}
-            {findings !== undefined && (
-              <p className="mt-2 max-w-[62ch] text-[15px] text-ink" data-testid="home-unit-verdict">
-                {findings.length === 0 ? (
-                  'Broadly healthy; everything reads clean.'
-                ) : (
-                  <>
-                    <Link
-                      to={{ pathname: '/unit', search: unitSearch }}
-                      className={linkClass}
-                      data-testid="home-unit-findings"
-                    >
-                      {findings.length} finding{findings.length === 1 ? '' : 's'}{' '}
-                      {findings.length === 1 ? 'needs' : 'need'} attention
-                    </Link>
-                    .
-                  </>
-                )}
-              </p>
-            )}
-            <FigureStrip>
-              <Figure
-                className={figureCell}
-                value={overview.totals.members.toLocaleString()}
-                label="Members"
-              />
-              <Figure
-                className={figureCell}
-                value={sustainability !== null ? String(sustainability.overallScore) : '--'}
-                outOf={sustainability !== null ? 100 : undefined}
-                band={bandWordOf(sustainability?.rating)}
-                label="Sustainability"
-                info="A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair."
-              />
-              <Figure
-                className={figureCell}
-                value={String(overview.es.readinessScore)}
-                outOf={100}
-                band={bandWordOf(overview.es.readinessRating)}
-                label="ES readiness"
-                info="A 0 to 100 measure of emergency-services qualification depth and currency across the roles this unit needs."
-              />
-            </FigureStrip>
-          </div>
-        ) : null}
-      </HomeSection>
+      <div className="grid gap-4 md:grid-cols-2">
+        <HomeSection id="announcements" label="Announcements" testid="home-announcements">
+          {announcementsQ.isPending ? null : announcementsQ.error ? (
+            <p className="text-sm text-ink2">Announcements are unavailable right now.</p>
+          ) : announcements.length === 0 ? (
+            <p className="text-sm text-ink2">No announcements.</p>
+          ) : (
+            <ul>
+              {announcements.map(a => (
+                <li key={a.id} className="border-b border-hairline py-3 first:pt-0 last:border-b-0">
+                  <p className="kicker text-ink2">
+                    <span className="tnum">{dayMonthShort(a.createdAt)}</span> ·{' '}
+                    <span className="normal-case">{a.authorEmail}</span>
+                  </p>
+                  <p className="mt-1 text-[15px] font-medium text-ink">{a.title}</p>
+                  <p className="mt-0.5 max-w-[52ch] whitespace-pre-line text-sm text-ink">
+                    {a.body}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </HomeSection>
 
-      <Panel as="section" aria-label="Platform">
-        <div className="grid gap-10 md:grid-cols-2 md:gap-14">
-          <div data-testid="home-announcements">
-            <p className="kicker text-ink">Announcements</p>
-            <div className="mt-4">
-              {announcementsQ.isPending ? null : announcementsQ.error ? (
-                <p className="text-sm text-ink2">Announcements are unavailable right now.</p>
-              ) : announcements.length === 0 ? (
-                <p className="text-sm text-ink2">No announcements.</p>
-              ) : (
-                <ul>
-                  {announcements.map(a => (
-                    <li key={a.id} className="border-b border-hairline py-3 first:pt-0 last:border-b-0">
-                      <p className="kicker text-ink2">
-                        <span className="tnum">{dayMonthShort(a.createdAt)}</span> ·{' '}
-                        <span className="normal-case">{a.authorEmail}</span>
-                      </p>
-                      <p className="mt-1 text-[15px] font-medium text-ink">{a.title}</p>
-                      <p className="mt-0.5 max-w-[52ch] whitespace-pre-line text-sm text-ink">
-                        {a.body}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-          <div data-testid="home-whats-new">
-            <p className="kicker text-ink">What&rsquo;s new</p>
-            <div className="mt-4">
-              {WHATS_NEW.length === 0 ? (
-                <p className="text-sm text-ink2">No release notes yet.</p>
-              ) : (
-                <ul>
-                  {WHATS_NEW.map((e, i) => (
-                    <li key={i} className="border-b border-hairline py-3 first:pt-0 last:border-b-0">
-                      <p className="kicker text-ink2">
-                        <span className="tnum">{e.version}</span>
-                        {e.area !== '' && <> · {e.area}</>}
-                      </p>
-                      <p className="mt-1 max-w-[52ch] text-sm text-ink">{e.text}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <a
-                href={CHANGELOG_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`mt-3.5 inline-block text-[13px] ${linkClass}`}
-              >
-                Full changelog
-              </a>
-            </div>
-          </div>
-        </div>
-      </Panel>
+        <HomeSection id="whats-new" label="What’s new" testid="home-whats-new">
+          {WHATS_NEW.length === 0 ? (
+            <p className="text-sm text-ink2">No release notes yet.</p>
+          ) : (
+            <ul>
+              {WHATS_NEW.map((e, i) => (
+                <li key={i} className="border-b border-hairline py-3 first:pt-0 last:border-b-0">
+                  <p className="kicker text-ink2">
+                    <span className="tnum">{e.version}</span>
+                    {e.area !== '' && <> · {e.area}</>}
+                  </p>
+                  <p className="mt-1 max-w-[52ch] text-sm text-ink">{e.text}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <a
+            href={CHANGELOG_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`mt-3.5 inline-block text-[13px] ${linkClass}`}
+          >
+            Full changelog
+          </a>
+        </HomeSection>
+      </div>
 
       <HomeSection id="data" label="About the data" testid="home-about-data">
         <div className="sm:grid sm:grid-cols-2 sm:gap-x-10">

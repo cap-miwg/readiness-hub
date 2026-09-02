@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   FileDown,
@@ -16,7 +18,14 @@ import type { OrgChartResponse, OrgTreeNode } from '@shared/contracts'
 type OrgChartNode = NonNullable<OrgChartResponse['orgchart']>
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useFlagParam, useOrgScope } from '../lib/urlState'
-import { Banner, Button, EmptyState, PageHeader, Spinner } from '../components/ui'
+import {
+  Banner,
+  Button,
+  EmptyState,
+  ExpandCollapseAllControl,
+  PageHeader,
+  Spinner,
+} from '../components/ui'
 import MemberProfileModal from '../features/members/MemberProfileModal'
 import { downloadDataUrl } from '../features/reports/download'
 import { loadPdfLibs } from '../features/reports/exportPdf'
@@ -250,6 +259,7 @@ function ChartNode({
   expanded,
   onToggle,
   onMemberClick,
+  boxRef,
 }: {
   node: OrgChartNode
   hideVacant: boolean
@@ -257,6 +267,7 @@ function ChartNode({
   expanded: ReadonlySet<string>
   onToggle: (id: string) => void
   onMemberClick: (capid: number) => void
+  boxRef?: Ref<HTMLDivElement>
 }) {
   const children = visibleChildrenOf(node, hideVacant, commandChainOnly)
   const hasChildren = children.length > 0
@@ -267,43 +278,54 @@ function ChartNode({
   // list, no vacant chip (v1 ComponentsOrgNode.html isGroupingNode).
   const isGrouping = node.type === 'grouping'
 
+  // The whole header is the expand/collapse target, not the chevron alone: on a
+  // Wing-sized tree this is the primary navigation control.
+  const headerClass = clsx(
+    'flex w-full items-center justify-center gap-1 bg-gray20 px-3 py-2 text-center',
+    !isGrouping && 'border-b border-hairline',
+  )
+  const headerTitle = (
+    <span
+      className={clsx(
+        'kicker flex-1 whitespace-normal text-center leading-tight',
+        isChain ? 'font-bold text-ink' : 'text-ink',
+      )}
+    >
+      {node.title}
+    </span>
+  )
+
   return (
     <div className="mx-2 my-1 flex flex-col items-center">
       <div
+        ref={boxRef}
         data-testid={`orgchart-node-${node.id}`}
         className="relative z-10 mb-3 w-56 overflow-hidden rounded-md border border-hairline bg-paper"
       >
-        <div
-          className={clsx(
-            'flex items-center justify-center gap-1 bg-gray20 px-3 py-2 text-center',
-            !isGrouping && 'border-b border-hairline',
-          )}
-          title={node.title}
-        >
-          <span
+        {hasChildren ? (
+          <button
+            type="button"
+            data-testid={`orgchart-node-toggle-${node.id}`}
+            onClick={() => onToggle(node.id)}
+            aria-expanded={!isCollapsed}
+            title={node.title}
             className={clsx(
-              'kicker flex-1 whitespace-normal text-center leading-tight',
-              isChain ? 'font-bold text-ink' : 'text-ink',
+              headerClass,
+              'transition-colors hover:bg-symbol-20 focus-visible:outline-offset-[-2px]',
             )}
           >
-            {node.title}
-          </span>
-          {hasChildren && (
-            <button
-              type="button"
-              onClick={() => onToggle(node.id)}
-              className="rounded px-1.5 py-0.5 text-muted transition-colors hover:bg-gray20 hover:text-ink"
-              title={isCollapsed ? 'Expand' : 'Collapse'}
-              aria-expanded={!isCollapsed}
-            >
-              {isCollapsed ? (
-                <ChevronDown className="h-3 w-3" aria-hidden />
-              ) : (
-                <ChevronUp className="h-3 w-3" aria-hidden />
-              )}
-            </button>
-          )}
-        </div>
+            {headerTitle}
+            {isCollapsed ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-ink2" aria-hidden />
+            ) : (
+              <ChevronUp className="h-4 w-4 shrink-0 text-ink2" aria-hidden />
+            )}
+          </button>
+        ) : (
+          <div className={headerClass} title={node.title}>
+            {headerTitle}
+          </div>
+        )}
         {!isGrouping && (
         <div className="flex min-h-[40px] flex-col justify-center p-2">
           {node.members.length > 0 ? (
@@ -533,10 +555,16 @@ export default function OrgChart() {
   const [exportError, setExportError] = useState<string | null>(null)
   const [exportingPng, setExportingPng] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
+  const [fitWidth, setFitWidth] = useState(false)
+  const [fitBox, setFitBox] = useState<{ width: number; height: number; scale: number } | null>(null)
+  const [overflow, setOverflow] = useState({ left: false, right: false })
   // canvasRef is the overflow-auto scroll container; contentRef is the inner
-  // full-width node that is actually captured for export (Deliverable 1).
+  // full-width node that is actually captured for export (Deliverable 1);
+  // treeRef is the tree itself, measured at natural size for Fit to Width.
   const canvasRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const treeRef = useRef<HTMLDivElement>(null)
+  const rootBoxRef = useRef<HTMLDivElement>(null)
 
   const chartQ = useQuery<OrgChartResponse, ApiError>({
     queryKey: ['orgchart', orgid, scope.descendants],
@@ -570,9 +598,96 @@ export default function OrgChart() {
       return next
     })
   }
-  const toggleExpandAll = () => {
-    setExpanded(fullyExpanded ? new Set() : new Set(allIds))
+
+  // A Wing tree is far wider than the window and the root sits in the middle of
+  // it, so scrollLeft 0 opens on blank canvas with the commander off-screen.
+  // Put the root under the eye first, then report which way content is hidden.
+  const updateOverflow = useCallback(() => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    const max = canvas.scrollWidth - canvas.clientWidth
+    const left = canvas.scrollLeft > 4
+    const right = max - canvas.scrollLeft > 4
+    setOverflow(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+
+  const centerOnRoot = useCallback(() => {
+    const canvas = canvasRef.current
+    const box = rootBoxRef.current
+    if (canvas === null || box === null) return
+    const max = canvas.scrollWidth - canvas.clientWidth
+    if (max <= 0) return
+    const canvasRect = canvas.getBoundingClientRect()
+    const boxRect = box.getBoundingClientRect()
+    const center = boxRect.left - canvasRect.left + canvas.scrollLeft + boxRect.width / 2
+    canvas.scrollLeft = Math.max(0, Math.min(max, center - canvas.clientWidth / 2))
+  }, [])
+
+  const scrollCanvas = (direction: -1 | 1) => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    canvas.scrollBy({
+      left: direction * canvas.clientWidth * 0.8,
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    })
   }
+
+  // offsetWidth/offsetHeight are layout values, so the tree still measures at
+  // its natural size while the fitted transform is applied.
+  const measureFit = useCallback(() => {
+    const canvas = canvasRef.current
+    const tree = treeRef.current
+    if (canvas === null || tree === null) return
+    const style = window.getComputedStyle(canvas)
+    const avail =
+      canvas.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    const width = tree.offsetWidth
+    const height = tree.offsetHeight
+    if (avail <= 0 || width <= 0) return
+    setFitBox({ width, height, scale: Math.min(1, avail / width) })
+  }, [])
+
+  useEffect(() => {
+    if (root === null) return
+    let inner = 0
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        centerOnRoot()
+        updateOverflow()
+      })
+    })
+    return () => {
+      cancelAnimationFrame(outer)
+      cancelAnimationFrame(inner)
+    }
+  }, [root, hideVacant, commandChainOnly, fitWidth, centerOnRoot, updateOverflow])
+
+  useEffect(() => {
+    if (!fitWidth) {
+      setFitBox(null)
+      return
+    }
+    const raf = requestAnimationFrame(measureFit)
+    return () => cancelAnimationFrame(raf)
+  }, [fitWidth, root, expanded, hideVacant, commandChainOnly, measureFit])
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(updateOverflow)
+    return () => cancelAnimationFrame(raf)
+  }, [expanded, fitBox, updateOverflow])
+
+  useEffect(() => {
+    const onResize = () => {
+      updateOverflow()
+      if (fitWidth) measureFit()
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [fitWidth, measureFit, updateOverflow])
+
+  const fitScale = fitWidth && fitBox !== null ? fitBox.scale : 1
+  const fitDisabled = root === null || (!fitWidth && !overflow.left && !overflow.right)
 
   // The desktop canvas is display:none below lg, so its content node then has
   // no layout box and would capture as a blank image. Detect that up front.
@@ -584,14 +699,21 @@ export default function OrgChart() {
   const captureChart = async (): Promise<HTMLCanvasElement | null> => {
     const node = contentRef.current
     if (node === null || !chartCapturable()) return null
-    // Fully expand first so the capture is the whole tree, not a collapsed view.
-    if (!fullyExpanded) {
-      setExpanded(new Set(allIds))
+    // Fully expand first so the capture is the whole tree, not a collapsed
+    // view, and drop back to natural size so the export is never the shrunken
+    // fitted rendering.
+    if (!fullyExpanded) setExpanded(new Set(allIds))
+    if (fitWidth) setFitWidth(false)
+    if (!fullyExpanded || fitWidth) {
       await new Promise<void>(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       )
     }
-    return captureChartCanvas(node)
+    try {
+      return await captureChartCanvas(node)
+    } finally {
+      if (fitWidth) setFitWidth(true)
+    }
   }
 
   const onExportPng = async () => {
@@ -694,20 +816,28 @@ export default function OrgChart() {
             />
             <span>Command Chain Only</span>
           </label>
-          <Button
-            variant="secondary"
-            className="hidden lg:inline-flex"
-            data-testid="orgchart-expand-all"
-            onClick={toggleExpandAll}
-            disabled={root === null}
-          >
-            {fullyExpanded ? (
-              <ChevronUp className="h-3 w-3" aria-hidden />
-            ) : (
-              <ChevronDown className="h-3 w-3" aria-hidden />
+          <label
+            className={clsx(
+              'hidden select-none items-center gap-2 text-sm text-ink lg:flex',
+              fitDisabled ? 'cursor-default opacity-50' : 'cursor-pointer',
             )}
-            {fullyExpanded ? 'Collapse All' : 'Expand All'}
-          </Button>
+          >
+            <input
+              type="checkbox"
+              data-testid="orgchart-toggle-fit-width"
+              checked={fitWidth}
+              onChange={e => setFitWidth(e.target.checked)}
+              disabled={fitDisabled}
+              className="rounded accent-symbol"
+            />
+            <span>Fit to Width</span>
+          </label>
+          <ExpandCollapseAllControl
+            className="hidden lg:inline-flex"
+            onExpandAll={() => setExpanded(new Set(allIds))}
+            onCollapseAll={() => setExpanded(new Set())}
+            disabled={root === null}
+          />
           <div className="hidden h-6 w-px bg-hairline lg:block" aria-hidden />
           <Button
             variant="secondary"
@@ -783,37 +913,78 @@ export default function OrgChart() {
 
       {root && !allInViewVacant && (
         <>
-          <div
-            ref={canvasRef}
-            data-testid="orgchart-canvas"
-            className="hidden min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:block lg:px-10"
-          >
-            <div ref={contentRef} className="inline-block min-w-full">
-              <div
-                data-testid="orgchart-header-band"
-                className="mb-6 rounded-md bg-symbol px-4 py-3 text-paper"
-              >
-                <div className="font-display text-lg font-semibold leading-tight">
-                  {displayOrgName}
-                  {scope.descendants ? ' (including sub-units)' : ''}
+          <div className="relative hidden lg:block">
+            <div
+              ref={canvasRef}
+              data-testid="orgchart-canvas"
+              onScroll={updateOverflow}
+              className="min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:px-10"
+            >
+              <div ref={contentRef} className="inline-block min-w-full">
+                <div
+                  data-testid="orgchart-header-band"
+                  className="mb-6 rounded-md bg-symbol px-4 py-3 text-paper"
+                >
+                  <div className="font-display text-lg font-semibold leading-tight">
+                    {displayOrgName}
+                    {scope.descendants ? ' (including sub-units)' : ''}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span>{filterSummary}</span>
+                    <span aria-hidden>·</span>
+                    <span>Generated {generatedLabel}</span>
+                  </div>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                  <span>{filterSummary}</span>
-                  <span aria-hidden>·</span>
-                  <span>Generated {generatedLabel}</span>
+                <div
+                  className={clsx(fitScale < 1 && 'overflow-hidden')}
+                  style={
+                    fitScale < 1 && fitBox !== null
+                      ? { width: fitBox.width * fitScale, height: fitBox.height * fitScale }
+                      : undefined
+                  }
+                >
+                  <div
+                    ref={treeRef}
+                    className="mx-auto w-max"
+                    style={
+                      fitScale < 1
+                        ? { transform: `scale(${fitScale})`, transformOrigin: 'top left' }
+                        : undefined
+                    }
+                  >
+                    <ChartNode
+                      node={root}
+                      hideVacant={hideVacant}
+                      commandChainOnly={commandChainOnly}
+                      expanded={expanded}
+                      onToggle={toggleNode}
+                      onMemberClick={setProfileCapid}
+                      boxRef={rootBoxRef}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-col items-center">
-                <ChartNode
-                  node={root}
-                  hideVacant={hideVacant}
-                  commandChainOnly={commandChainOnly}
-                  expanded={expanded}
-                  onToggle={toggleNode}
-                  onMemberClick={setProfileCapid}
-                />
               </div>
             </div>
+            {overflow.left && (
+              <button
+                type="button"
+                onClick={() => scrollCanvas(-1)}
+                aria-label="Scroll the chart left"
+                className="absolute left-3 top-1/2 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-paper text-ink2 shadow-raised transition-colors hover:text-ink"
+              >
+                <ChevronLeft className="h-5 w-5" aria-hidden />
+              </button>
+            )}
+            {overflow.right && (
+              <button
+                type="button"
+                onClick={() => scrollCanvas(1)}
+                aria-label="Scroll the chart right"
+                className="absolute right-3 top-1/2 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-paper text-ink2 shadow-raised transition-colors hover:text-ink"
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden />
+              </button>
+            )}
           </div>
 
           <MobilePositionList

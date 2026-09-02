@@ -7,7 +7,9 @@ import {
   Briefcase,
   Check,
   Circle,
+  GraduationCap,
   HeartPulse,
+  LifeBuoy,
   Mail,
   ShieldCheck,
   Star,
@@ -109,17 +111,16 @@ function HeaderBlock({ m }: { m: MemberProfileResponse }) {
   return (
     <div className="border-b border-hairline pb-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* The name is the modal's title bar, a few pixels above this line, so
+            the identity row leads the sheet. */}
         <div>
-          <div className="font-display text-xl font-semibold text-ink">
-            {m.rank} {m.nameLast}, {m.nameFirst}
-          </div>
-          <div className="tnum mt-1 text-sm text-ink2">
+          <div className="tnum font-display text-[15px] font-semibold text-ink">
             CAPID {m.capid} · {unitName} · {m.memberType}
           </div>
           <div className="tnum mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink2">
             <span>Joined: {fmtDate(m.joined)}</span>
             <span>Expires: {fmtDate(m.expiration)}</span>
-            {m.rankDate !== null && <span>Date of rank: {m.rankDate}</span>}
+            {m.rankDate !== null && <span>Date of rank: {fmtDate(m.rankDate)}</span>}
           </div>
         </div>
         {/* Minor PII (CLAUDE.md 5): the profile shows neither exact age nor
@@ -183,7 +184,7 @@ function SeniorEtSection({
               type="button"
               data-testid={`profile-level-card-${meta.id}`}
               onClick={() => onLevelClick(meta.id)}
-              className="rounded-md border border-hairline bg-sunken p-3 text-left transition-shadow hover:shadow-panel focus-visible:outline-none"
+              className="rounded-md border border-hairline bg-sunken p-3 text-left transition-shadow hover:shadow-panel"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -193,15 +194,27 @@ function SeniorEtSection({
                 <LevelStatusMark status={p.status} />
               </div>
               <ProgressBar className="mt-2" value={p.percent} />
+              {/* A completed level is done regardless of how many required
+                  tasks were logged against it, so the fraction is suppressed
+                  rather than contradicting the mark and the full bar. */}
               <div className="tnum mt-1 flex items-center justify-between text-[11px] text-ink2">
-                <span>
-                  {p.totalReq > 0
-                    ? `${p.totalComp} of ${p.totalReq} required tasks`
-                    : p.legacy
-                      ? 'Legacy award'
-                      : 'No task data'}
-                </span>
-                {p.date !== null && <span>Completed {fmtDate(p.date)}</span>}
+                {p.status === 'completed' ? (
+                  <>
+                    <span>{p.date !== null ? `Completed ${fmtDate(p.date)}` : 'Completed'}</span>
+                    {p.legacy && <span>Legacy award</span>}
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {p.totalReq > 0
+                        ? `${p.totalComp} of ${p.totalReq} required tasks`
+                        : p.legacy
+                          ? 'Legacy award'
+                          : 'No task data'}
+                    </span>
+                    {p.date !== null && <span>Completed {fmtDate(p.date)}</span>}
+                  </>
+                )}
               </div>
             </button>
           )
@@ -390,7 +403,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
   const hfzStatus = cadet.hfz?.status ?? null
 
   return (
-    <Section icon={Star} title="Cadet Program">
+    <Section icon={GraduationCap} title="Cadet Program">
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="rounded-md border border-hairline bg-sunken p-3">
           <div className="kicker text-ink">Current</div>
@@ -568,7 +581,7 @@ function CadetPhaseProgressSection({
               .map(
                 h =>
                   `${achievementDisplayName(h.achievementId)}${
-                    h.earnedDate !== null ? ` (${h.earnedDate})` : ''
+                    h.earnedDate !== null ? ` (${fmtDate(h.earnedDate)})` : ''
                   }`,
               )
               .join(', ')}
@@ -595,7 +608,7 @@ function EsSection({
   onOpenTree: (achvId: number, name: string) => void
 }) {
   return (
-    <Section icon={ShieldCheck} title="Emergency Services Qualifications">
+    <Section icon={LifeBuoy} title="Emergency Services Qualifications">
       {quals.length === 0 ? (
         <p className="text-sm text-ink2">No ES qualifications on file</p>
       ) : (
@@ -608,11 +621,20 @@ function EsSection({
               <div className="min-w-0">
                 <div className="flex items-center gap-1 truncate text-sm font-medium text-ink">
                   {q.name}
+                  {/* The evaluator's glyph is the shield the roster's EsCell
+                      already uses; the star stays the cadet honor-credit mark
+                      so one icon never carries two meanings. */}
                   {q.isSkillsEvaluator && (
-                    <Star
-                      className="h-3.5 w-3.5 shrink-0 text-ink2"
-                      aria-label="Skills evaluator"
-                    />
+                    <span
+                      className="inline-flex shrink-0 items-center gap-0.5 text-ink2"
+                      title="Skills evaluator (SET)"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                      <span className="font-display text-[10px] font-semibold uppercase tracking-[0.08em]">
+                        SET
+                      </span>
+                      <span className="sr-only">skills evaluator</span>
+                    </span>
                   )}
                 </div>
                 <div className="tnum text-[11px] text-ink2">

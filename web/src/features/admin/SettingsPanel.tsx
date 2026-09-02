@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Save, X } from 'lucide-react'
-import { Banner, Card, Spinner } from '../../components/ui'
+import { Banner, Button, Card, Spinner } from '../../components/ui'
 import { useSaveSettings, useSettings } from './adminApi'
 
 // Validation mirrors the server's zod schema (api/admin.ts settingsSchema):
@@ -110,14 +110,9 @@ function ChipListEditor({
           placeholder={placeholder}
           className="w-48 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
         />
-        <button
-          type="button"
-          data-testid={`${testId}-add`}
-          onClick={add}
-          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted"
-        >
+        <Button variant="secondary" data-testid={`${testId}-add`} onClick={add}>
           <Plus className="h-4 w-4" aria-hidden /> Add
-        </button>
+        </Button>
       </div>
       {error && <p className="text-xs font-medium text-scarlet">{error}</p>}
     </div>
@@ -212,16 +207,15 @@ export default function SettingsPanel() {
         />
 
         <div className="flex items-center gap-3 border-t border-hairline pt-4">
-          <button
-            type="button"
+          <Button
+            size="lg"
             data-testid="settings-save"
             onClick={onSave}
             disabled={!dirty || save.isPending}
-            className="inline-flex items-center gap-2 rounded-md bg-symbol px-4 py-2 text-sm font-semibold text-paper transition-colors disabled:opacity-50"
           >
             {save.isPending ? <Spinner /> : <Save className="h-4 w-4" aria-hidden />}
             {save.isPending ? 'Saving...' : 'Save settings'}
-          </button>
+          </Button>
           {!dirty && !save.isPending && settingsQ.data && (
             <span className="text-xs text-ink2">No unsaved changes</span>
           )}

@@ -1,6 +1,13 @@
 import type { CadetsResponse, SeniorLevelId, SeniorsResponse } from '@shared/contracts'
 import { LinkButton, VerdictMark } from '../../components/ui'
-import { FactLedger, FactRow, FiguresStrip, fmtDate, plural } from './overviewShared'
+import {
+  FactLedger,
+  FactRow,
+  FiguresStrip,
+  fmtDate,
+  NotRecordedBody,
+  plural,
+} from './overviewShared'
 
 /*
  * The three roster-fed Unit Overview sections (mockup unit-overview.html:
@@ -26,6 +33,8 @@ function dayMs(iso: string | null): number | null {
 // --- Cadet Program ---
 
 export interface CadetProgramRollup {
+  /** Cadets in scope; zero means the section has nothing to say. */
+  total: number
   /** state READY: fully ready, awaiting a promotion board. */
   ready: number
   /** state TIME_PENDING: requirements done, time in grade still running. */
@@ -68,7 +77,7 @@ export function cadetProgramRollup(
     const hfz = dayMs(row.hfzValidUntil)
     if (hfz !== null && hfz < nowMs) hfzExpired++
   }
-  return { ready, tigPending, tigNearest, hfzExpired, inProgress }
+  return { total: rows.length, ready, tigPending, tigNearest, hfzExpired, inProgress }
 }
 
 export function CadetProgramBody({
@@ -82,6 +91,15 @@ export function CadetProgramBody({
   orgid: number
   descendants: boolean
 }) {
+  // A command headquarters with no cadets gets one neutral line, not four
+  // "None" rows over a 0/0/0/0 phase strip.
+  if (rollup.total === 0) {
+    return (
+      <div data-testid="cadet-program-section">
+        <NotRecordedBody>No cadets in this scope.</NotRecordedBody>
+      </div>
+    )
+  }
   const phases = cadets.tiles.phases
   return (
     <div className="space-y-6" data-testid="cadet-program-section">
@@ -220,6 +238,8 @@ export function PdBody({
 // --- Personnel and Expirations ---
 
 export interface ExpirationBuckets {
+  /** Already expired: the date has passed and the member is still on the roster. */
+  pastDue: number
   /** Expires today through 30 days out. */
   in30: number
   /** Expires 31 through 60 days out. */
@@ -228,18 +248,20 @@ export interface ExpirationBuckets {
   in90: number
 }
 
-/** 30/60/90-day membership-expiration buckets over ISO expiration dates. */
+/** Past-due plus 30/60/90-day membership-expiration buckets over ISO dates. */
 export function expirationBuckets(
   expirations: readonly (string | null)[],
   nowMs: number,
 ): ExpirationBuckets {
-  const buckets: ExpirationBuckets = { in30: 0, in60: 0, in90: 0 }
+  const buckets: ExpirationBuckets = { pastDue: 0, in30: 0, in60: 0, in90: 0 }
   for (const iso of expirations) {
     const t = dayMs(iso)
     if (t === null) continue
+    // UTC-midnight date against local now, so a date expiring today lands in
+    // (-1, 0] and ceils to 0: today is still "within 30 days", not past due.
     const days = Math.ceil((t - nowMs) / DAY_MS)
-    if (days < 0) continue
-    if (days <= 30) buckets.in30++
+    if (days < 0) buckets.pastDue++
+    else if (days <= 30) buckets.in30++
     else if (days <= 60) buckets.in60++
     else if (days <= 90) buckets.in90++
   }
@@ -265,6 +287,15 @@ export function PersonnelBody({
       <FiguresStrip
         size="sm"
         figures={[
+          {
+            label: 'Past due',
+            value: buckets.pastDue,
+            testid: 'personnel-expired',
+            info: 'Memberships whose expiration date has already passed while the member is still carried on the roster. These need a renewal now, not a reminder later.',
+            ...(buckets.pastDue > 0
+              ? { delta: <VerdictMark kind="action" label="Expired" /> }
+              : {}),
+          },
           { label: 'Within 30 days', value: buckets.in30, testid: 'personnel-expiring-30' },
           { label: '31 to 60 days', value: buckets.in60, testid: 'personnel-expiring-60' },
           { label: '61 to 90 days', value: buckets.in90, testid: 'personnel-expiring-90' },

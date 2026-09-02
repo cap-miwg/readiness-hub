@@ -186,15 +186,20 @@ export function RecruitingSection({
             const segs = [
               { value: breakdown.senior, tone: 'symbol' as const, label: plural(breakdown.senior, 'senior') },
               { value: breakdown.cadet, tone: 'symbolSoft' as const, label: plural(breakdown.cadet, 'cadet') },
-              { value: breakdown.cadetSponsor, tone: 'muted' as const, label: plural(breakdown.cadetSponsor, 'cadet sponsor') },
+              { value: breakdown.cadetSponsor, tone: 'mutedDeep' as const, label: plural(breakdown.cadetSponsor, 'cadet sponsor') },
               { value: breakdown.patron, tone: 'muted' as const, label: plural(breakdown.patron, 'patron') },
             ].filter(s => s.value > 0)
             const total = segs.reduce((s, x) => s + x.value, 0)
+            const operational = breakdown.senior + breakdown.cadet
             return (
               <MetricStat
                 label="Membership"
                 value={total}
-                caption="on the roster"
+                caption={
+                  total > operational
+                    ? `on the roster, ${operational} of them operational (seniors and cadets)`
+                    : 'on the roster, all operational (seniors and cadets)'
+                }
                 viz={<ProportionBar segments={segs} />}
                 legend={segs.map(s => (
                   <LegendDot key={s.label} tone={s.tone}>

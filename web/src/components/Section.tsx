@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ChevronRight } from 'lucide-react'
+import { ExpandCollapseAllControl } from './ui'
 
 /*
  * Collapsible disclosure sections (V2-DESIGN-PLAN.md section 6): hairline-
@@ -164,23 +165,21 @@ export interface ExpandCollapseAllProps {
   className?: string
 }
 
-/** Quiet text controls that open or close every listed Section at once. */
+/**
+ * Opens or closes every listed Section at once, wearing the shared kit control
+ * (ui.tsx ExpandCollapseAllControl) so this page's affordance and the ones on
+ * Reports and the Org Chart are literally the same thing.
+ */
 export function ExpandCollapseAll({ page, ids, className }: ExpandCollapseAllProps) {
   const setAll = (open: boolean) => {
     for (const id of ids) writeStored(page, id, open)
     broadcast(page, ids, open)
   }
   return (
-    <span className={clsx('inline-flex items-center gap-2 text-sm', className)}>
-      <button type="button" onClick={() => setAll(true)} className="font-medium text-symbol hover:underline">
-        Expand all
-      </button>
-      <span aria-hidden className="text-muted">
-        /
-      </span>
-      <button type="button" onClick={() => setAll(false)} className="font-medium text-symbol hover:underline">
-        Collapse all
-      </button>
-    </span>
+    <ExpandCollapseAllControl
+      onExpandAll={() => setAll(true)}
+      onCollapseAll={() => setAll(false)}
+      className={className}
+    />
   )
 }

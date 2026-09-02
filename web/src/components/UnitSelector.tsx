@@ -233,13 +233,13 @@ export default function UnitSelector({
                     <span
                       className={clsx(
                         'tnum w-16 shrink-0 font-display',
-                        isSelected ? 'text-symbol' : 'text-muted',
+                        isSelected ? 'text-symbol' : 'text-ink2',
                       )}
                     >
                       {o.charter}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
-                    <span className={clsx('tnum shrink-0 text-xs', isSelected ? 'text-symbol' : 'text-muted')}>
+                    <span className={clsx('tnum shrink-0 text-xs', isSelected ? 'text-symbol' : 'text-ink2')}>
                       {o.memberCount}
                     </span>
                   </button>

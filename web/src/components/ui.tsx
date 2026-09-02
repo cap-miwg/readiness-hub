@@ -1,6 +1,7 @@
 import {
   Children,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
   type HTMLAttributes,
   type ButtonHTMLAttributes,
   type AnchorHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, type LinkProps } from 'react-router-dom'
@@ -213,7 +215,9 @@ export function InfoDot({ label, children }: { label: string; children: ReactNod
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
         aria-label={`About ${label}`}
-        className="inline-flex items-center text-muted transition-colors hover:text-symbol focus-visible:text-symbol"
+        // The 44px tap target is an invisible pseudo-element centered on the
+        // glyph, so the icon keeps its exact place in the label line.
+        className="relative inline-flex items-center text-muted transition-colors after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] hover:text-symbol focus-visible:text-symbol"
       >
         <Info className="h-4 w-4" aria-hidden />
       </button>
@@ -406,7 +410,7 @@ export interface FindingRowProps {
 export function FindingRow({ category, index, children, action, footer }: FindingRowProps) {
   return (
     <li className="border-b border-hairline py-3.5">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:flex-nowrap">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 sm:flex-nowrap">
         {index !== undefined && (
           <span className="tnum w-5 shrink-0 text-right text-xs text-muted" aria-hidden>
             {index}
@@ -414,8 +418,12 @@ export function FindingRow({ category, index, children, action, footer }: Findin
         )}
         <FindingChip category={category} />
         <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
+        {/* Below sm the action drops onto its own full-width line: sharing the
+            row with the sentence starved the finding text to a word per line. */}
         {action !== undefined && (
-          <span className="shrink-0 whitespace-nowrap text-sm sm:ml-auto">{action}</span>
+          <span className="basis-full shrink-0 whitespace-nowrap text-sm sm:basis-auto sm:ml-auto">
+            {action}
+          </span>
         )}
       </div>
       {/* Full-width row-expander (the inline reason editor) below the sentence,
@@ -472,6 +480,39 @@ export function Panel({ as = 'div', padded = true, className, children, ...rest 
   )
 }
 
+export interface PanelHeaderProps {
+  title: ReactNode
+  /** Heading level; pair with `id` when the surface is aria-labelledby it. */
+  as?: 'h2' | 'h3' | 'h4'
+  id?: string
+  actions?: ReactNode
+  className?: string
+}
+
+/**
+ * The one section-header treatment for a panel title: tinted strip, Symbol
+ * Blue tick, Rajdhani title. Card and Modal render it, and any surface that
+ * cannot use Card (a landmark <section>, a Panel with flush edges) composes it
+ * directly so peer sections read as peers. The bare small-caps `kicker` stays
+ * what it was: a sub-label INSIDE a panel, never a panel title.
+ */
+export function PanelHeader({ title, as: Tag = 'h3', id, actions, className }: PanelHeaderProps) {
+  return (
+    <div
+      className={clsx(
+        'flex items-center justify-between gap-3 border-b border-headerBorder bg-headerTint px-5 py-3',
+        className,
+      )}
+    >
+      <Tag id={id} className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
+        <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
+        {title}
+      </Tag>
+      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+    </div>
+  )
+}
+
 export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: ReactNode
   actions?: ReactNode
@@ -483,13 +524,7 @@ export function Card({ title, actions, padded = true, className, children, ...re
   return (
     <div className={clsx('rounded-xl border border-edge bg-paper shadow-panel', className)} {...rest}>
       {(title !== undefined || actions !== undefined) && (
-        <div className="flex items-center justify-between gap-3 rounded-t-xl border-b border-headerBorder bg-headerTint px-5 py-3">
-          <h3 className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
-            <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
-            {title}
-          </h3>
-          {actions && <div className="flex items-center gap-2">{actions}</div>}
-        </div>
+        <PanelHeader title={title} actions={actions} className="rounded-t-xl" />
       )}
       <div className={clsx(padded && 'p-5')}>{children}</div>
     </div>
@@ -610,13 +645,26 @@ const modalStack: symbol[] = []
 
 export function Modal({ open, onClose, title, children, footer, size = 'md', elevated = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+
+  // Focus lifecycle, keyed on `open` alone so a re-render (onClose is usually a
+  // fresh closure) never re-steals focus or restores it mid-flow: the panel
+  // takes focus once on open, and the element that opened the modal gets it
+  // back on close, the way UnitSelector already returns focus to its trigger.
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panelRef.current?.focus()
+    return () => {
+      if (opener !== null && opener.isConnected) opener.focus()
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
     const token = Symbol('modal')
     modalStack.push(token)
     const panel = panelRef.current
-    panel?.focus()
     const onKey = (e: KeyboardEvent) => {
       // Only the top-most open modal responds to keys.
       if (modalStack[modalStack.length - 1] !== token) return
@@ -659,26 +707,28 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         tabIndex={-1}
         className={clsx(
           'relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-edge border-t-2 border-t-symbol bg-paper shadow-raised outline-none',
           modalSize[size],
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-headerBorder bg-headerTint px-5 py-3.5">
-          <h2 className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
-            <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-ink2 hover:bg-sunken hover:text-ink"
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
-        </div>
+        <PanelHeader
+          as="h2"
+          id={titleId}
+          title={title}
+          actions={
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex items-center justify-center rounded p-1 text-ink2 hover:bg-sunken hover:text-ink max-sm:h-11 max-sm:w-11"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          }
+        />
         {/* The body is white (not the well tint): sub-panels use bg-sunken to
             recess ON white, so the modal reads as layered cards rather than one
             light-blue field. The blue top rule + tinted header carry identity. */}
@@ -696,11 +746,16 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
+// No focus-visible reset here: the base-layer Symbol Blue ring (index.css) is
+// the product's one keyboard focus indicator and a utility-layer outline-none
+// would silently override it on every control in the kit.
 const BUTTON_BASE =
-  'inline-flex items-center justify-center gap-1.5 rounded-md font-semibold transition-colors focus-visible:outline-none disabled:opacity-50'
+  'inline-flex items-center justify-center gap-1.5 rounded-md font-semibold transition-colors disabled:opacity-50'
 
+// Below sm a control is a thumb target before it is a label: the compact size
+// keeps its dense desktop metrics but never falls under the 44px touch floor.
 const buttonSizeClass: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-xs',
+  sm: 'px-2.5 py-1 text-xs max-sm:min-h-11',
   md: 'px-3 py-1.5 text-sm',
   lg: 'px-4 py-2 text-sm',
 }
@@ -827,12 +882,30 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
     else onChange([...selected, value])
   }
 
+  // Up/Down walks the options, the movement a menu role promises; Tab still
+  // steps through the sheet's search and Done controls as before.
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
+    )
+    if (items.length === 0) return
+    e.preventDefault()
+    const at = items.findIndex(el => el === document.activeElement)
+    const next =
+      e.key === 'ArrowDown'
+        ? (at + 1) % items.length
+        : (at <= 0 ? items.length : at) - 1
+    items[next]?.focus()
+  }
+
   return (
     <div ref={rootRef} className="relative inline-block">
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
+        aria-haspopup="menu"
         className={clsx(
           'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
           selected.length > 0
@@ -864,7 +937,12 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
               />
             </div>
           )}
-          <div className="max-h-64 overflow-y-auto max-md:max-h-none max-md:min-h-0 max-md:flex-1">
+          <div
+            role="menu"
+            aria-label={label}
+            onKeyDown={onMenuKey}
+            className="max-h-64 overflow-y-auto max-md:max-h-none max-md:min-h-0 max-md:flex-1"
+          >
             {visible.length === 0 && (
               <div className="px-2 py-3 text-center text-xs text-ink2">No matches</div>
             )}
@@ -874,6 +952,8 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
                 <button
                   key={opt.value}
                   type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={checked}
                   onClick={() => toggle(opt.value)}
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray20"
                 >
@@ -887,7 +967,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
                   </span>
                   <span className="flex-1 truncate text-ink">{opt.label ?? opt.value}</span>
                   {opt.count !== undefined && (
-                    <span className="tnum text-xs text-muted">{opt.count}</span>
+                    <span className="tnum text-xs text-ink2">{opt.count}</span>
                   )}
                 </button>
               )
@@ -920,6 +1000,42 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
   )
 }
 
+export interface ExpandCollapseAllControlProps {
+  onExpandAll: () => void
+  onCollapseAll: () => void
+  disabled?: boolean
+  className?: string
+}
+
+/**
+ * The one "open or close everything on this page" affordance: a quiet pair of
+ * text controls, sentence case, always both actions (no guessing which way a
+ * single toggle will go). Every surface with collapsible content consumes this
+ * one drawing; components/Section.tsx wires it to its Section pub/sub, other
+ * pages pass their own handlers.
+ */
+export function ExpandCollapseAllControl({
+  onExpandAll,
+  onCollapseAll,
+  disabled = false,
+  className,
+}: ExpandCollapseAllControlProps) {
+  const item = 'font-medium text-symbol hover:underline disabled:opacity-50 disabled:no-underline'
+  return (
+    <span className={clsx('inline-flex items-center gap-2 text-sm', className)}>
+      <button type="button" onClick={onExpandAll} disabled={disabled} className={item}>
+        Expand all
+      </button>
+      <span aria-hidden className="text-muted">
+        /
+      </span>
+      <button type="button" onClick={onCollapseAll} disabled={disabled} className={item}>
+        Collapse all
+      </button>
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Data table
 // ---------------------------------------------------------------------------
@@ -947,6 +1063,12 @@ export interface DataTableProps<T> {
   rows: readonly T[]
   rowKey: (row: T) => string | number
   onRowClick?: (row: T) => void
+  /**
+   * Accessible name for the row's open control when the first cell's own text
+   * is not enough ("Open profile for Doe, Jane"). Omit and the name is read
+   * from that cell's content.
+   */
+  rowLabel?: (row: T) => string
   initialSort?: SortState
   /** Scroll container height; the header stays stuck within it. */
   maxHeight?: string
@@ -966,6 +1088,7 @@ export function DataTable<T>({
   rows,
   rowKey,
   onRowClick,
+  rowLabel,
   initialSort,
   maxHeight,
   empty,
@@ -1059,10 +1182,10 @@ export function DataTable<T>({
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               className={clsx(
                 'border-b border-hairline last:border-b-0',
-                onRowClick && 'cursor-pointer hover:bg-sunken',
+                onRowClick && 'cursor-pointer hover:bg-sunken focus-within:bg-sunken',
               )}
             >
-              {columns.map(col => (
+              {columns.map((col, i) => (
                 <td
                   key={col.key}
                   className={clsx(
@@ -1072,7 +1195,24 @@ export function DataTable<T>({
                     col.cellClassName,
                   )}
                 >
-                  {col.render(row)}
+                  {/* The row's drill-down is a real button in the first cell, so
+                      it is reachable by Tab and fires on Enter/Space, while the
+                      table keeps its row/cell semantics for screen readers. */}
+                  {onRowClick && i === 0 ? (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation()
+                        onRowClick(row)
+                      }}
+                      aria-label={rowLabel ? rowLabel(row) : undefined}
+                      className={clsx('block w-full rounded-sm', colAlign(col))}
+                    >
+                      {col.render(row)}
+                    </button>
+                  ) : (
+                    col.render(row)
+                  )}
                 </td>
               ))}
             </tr>

@@ -1,19 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Filter, RefreshCw, Search } from 'lucide-react'
+import { ChevronRight, Filter, RefreshCw, Search } from 'lucide-react'
 import clsx from 'clsx'
 import type { ReportMeta, ReportsListResponse } from '@shared/reportContracts'
 import { ApiError, apiFetch, useOrgs } from '../api/client'
 import { useListParam, useOrgScope, useStringParam } from '../lib/urlState'
-import { Banner, Button, EmptyState, PageHeader, Panel, Spinner } from '../components/ui'
+import {
+  Banner,
+  Button,
+  EmptyState,
+  ExpandCollapseAllControl,
+  FilterMenu,
+  PageHeader,
+  Panel,
+  Spinner,
+} from '../components/ui'
+import { optionCounts } from '../features/members/shared'
 import ReportViewer from '../features/reports/ReportViewer'
-import { formatTagLabel, reportIcon } from '../features/reports/format'
+import { formatTagLabel, groupByCategory, reportIcon } from '../features/reports/format'
 
 /*
  * Reports (V2-DESIGN-PLAN.md section 6): a searchable hairline list, not a
  * card grid. Whole-row tap targets, monochrome ink icons (accent colors
- * ignored: category is never a color), one search input plus the tag pill
- * row (AND semantics, v1 parity), and the selected report's viewer below.
+ * ignored: category is never a color), one search input plus the shared
+ * category FilterMenu (AND semantics, v1 parity), and the selected report's
+ * viewer below. The resting catalog is chunked by primary category; a search
+ * or category filter is already a narrowing, so those results go flat.
  */
 
 function useReportsList() {
@@ -73,6 +85,9 @@ function ReportRow({
         <span className="kicker mt-1 hidden shrink-0 text-right text-muted sm:block">
           {report.tags.map(formatTagLabel).join(' · ')}
         </span>
+        {/* Tap-through convention: the row runs a query, so it wears the same
+            trailing chevron the member rows do. */}
+        <ChevronRight className="mt-0.5 h-5 w-5 shrink-0 text-muted" aria-hidden />
       </button>
     </li>
   )
@@ -91,11 +106,10 @@ export default function Reports() {
   const orgid = scope.orgid ?? orgsQ.data?.anchorOrgid ?? null
   const reports = listQ.data?.reports ?? []
 
-  const allTags = useMemo(() => {
-    const tags = new Set<string>()
-    for (const r of reports) for (const t of r.tags) tags.add(t)
-    return [...tags].sort()
-  }, [reports])
+  const tagOptions = useMemo(
+    () => optionCounts(reports, r => r.tags).map(o => ({ ...o, label: formatTagLabel(o.value) })),
+    [reports],
+  )
 
   // Tag filter is AND semantics: a report must carry every selected tag
   // (v1 Index.html:4467-4471). The search input narrows further.
@@ -105,6 +119,11 @@ export default function Reports() {
     if (query !== null) out = out.filter(r => matchesQuery(r, query))
     return out
   }, [reports, tagFilter, query])
+
+  // A search or a category filter is itself the narrowing, so its results read
+  // as one ranked list; only the resting catalog is chunked.
+  const narrowed = (query ?? '').trim() !== '' || tagFilter.length > 0
+  const groups = useMemo(() => groupByCategory(filtered), [filtered])
 
   const selected = selectedId !== null ? reports.find(r => r.id === selectedId) ?? null : null
 
@@ -116,9 +135,9 @@ export default function Reports() {
     }
   }, [selectedId])
 
-  const toggleTag = (tag: string) => {
-    if (tagFilter.includes(tag)) setTagFilter(tagFilter.filter(t => t !== tag))
-    else setTagFilter([...tagFilter, tag])
+  const openReport = (id: string) => {
+    setSelectedId(id)
+    setCatalogCollapsed(true)
   }
 
   return (
@@ -144,19 +163,12 @@ export default function Reports() {
                 : `${filtered.length} of ${reports.length}`}
             </span>
           )}
-          <Button
-            variant="secondary"
-            className="ml-auto"
-            data-testid="report-catalog-toggle"
-            onClick={() => setCatalogCollapsed(v => !v)}
-          >
-            {catalogCollapsed ? (
-              <ChevronDown className="h-4 w-4" aria-hidden />
-            ) : (
-              <ChevronUp className="h-4 w-4" aria-hidden />
-            )}
-            {catalogCollapsed ? 'Show catalog' : 'Collapse'}
-          </Button>
+          <span className="ml-auto" data-testid="report-catalog-toggle">
+            <ExpandCollapseAllControl
+              onExpandAll={() => setCatalogCollapsed(false)}
+              onCollapseAll={() => setCatalogCollapsed(true)}
+            />
+          </span>
         </div>
 
         {!catalogCollapsed && (
@@ -174,46 +186,27 @@ export default function Reports() {
                   className="w-full rounded-md border border-hairline bg-paper py-2 pl-8 pr-3 text-sm text-ink placeholder:text-muted focus:border-symbol focus:outline-none"
                 />
               </div>
-              <button
-                type="button"
-                data-testid="report-tags-clear"
-                onClick={() => setTagFilter([])}
-                disabled={tagFilter.length === 0}
-                className={clsx(
-                  'rounded-md border px-3 py-1.5 text-sm transition-colors',
-                  tagFilter.length === 0
-                    ? 'cursor-not-allowed border-hairline text-muted'
-                    : 'border-hairline text-ink hover:border-muted',
-                )}
-              >
-                Clear tags
-              </button>
+              {tagOptions.length > 0 && (
+                <span data-testid="report-tag-filter">
+                  <FilterMenu
+                    label="Category"
+                    options={tagOptions}
+                    selected={tagFilter}
+                    onChange={setTagFilter}
+                  />
+                </span>
+              )}
+              {tagFilter.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="report-tags-clear"
+                  onClick={() => setTagFilter([])}
+                  className="tnum text-sm font-medium text-symbol hover:underline"
+                >
+                  Clear categories ({tagFilter.length})
+                </button>
+              )}
             </div>
-
-            {allTags.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {allTags.map(tag => {
-                  const active = tagFilter.includes(tag)
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      data-testid={`report-tag-${tag.replace(/[^a-z0-9]+/g, '-')}`}
-                      aria-pressed={active}
-                      onClick={() => toggleTag(tag)}
-                      className={clsx(
-                        'rounded-full border px-3 py-1 font-display text-xs font-semibold transition-colors',
-                        active
-                          ? 'border-symbol bg-symbol-20 text-symbol'
-                          : 'border-hairline text-ink hover:border-muted',
-                      )}
-                    >
-                      {formatTagLabel(tag)}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
 
             {listQ.isPending && (
               <div className="flex justify-center py-10">
@@ -239,25 +232,45 @@ export default function Reports() {
 
             {listQ.data &&
               (filtered.length > 0 ? (
-                <ol className="mt-4 list-none border-t border-hairline">
-                  {filtered.map(report => (
-                    <ReportRow
-                      key={report.id}
-                      report={report}
-                      selected={report.id === selectedId}
-                      onOpen={() => {
-                        setSelectedId(report.id)
-                        setCatalogCollapsed(true)
-                      }}
-                    />
-                  ))}
-                </ol>
+                narrowed ? (
+                  <ol className="mt-4 list-none border-t border-hairline">
+                    {filtered.map(report => (
+                      <ReportRow
+                        key={report.id}
+                        report={report}
+                        selected={report.id === selectedId}
+                        onOpen={() => openReport(report.id)}
+                      />
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="mt-4 space-y-5">
+                    {groups.map(group => (
+                      <section key={group.label}>
+                        <h3 className="kicker sticky top-14 z-10 bg-paper py-1.5 text-ink2">
+                          {group.label}
+                          <span className="tnum ml-2 font-normal">{group.reports.length}</span>
+                        </h3>
+                        <ol className="list-none border-t border-hairline">
+                          {group.reports.map(report => (
+                            <ReportRow
+                              key={report.id}
+                              report={report}
+                              selected={report.id === selectedId}
+                              onOpen={() => openReport(report.id)}
+                            />
+                          ))}
+                        </ol>
+                      </section>
+                    ))}
+                  </div>
+                )
               ) : (
                 <div className="mt-4">
                   <EmptyState
                     icon={Filter}
                     title="No reports match"
-                    message="Clear the search or adjust the tags to see more of the catalog."
+                    message="Clear the search or adjust the categories to see more of the catalog."
                     diagnostic={`q=${query ?? ''} tags=${tagFilter.join(',')} matched 0 of ${reports.length} reports`}
                     action={
                       <Button
@@ -267,7 +280,7 @@ export default function Reports() {
                           setQuery(null)
                         }}
                       >
-                        Clear search and tags
+                        Clear search and categories
                       </Button>
                     }
                   />

@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download, FileDown, FileX, RefreshCw, X } from 'lucide-react'
+import { Check, Download, FileDown, FileX, RefreshCw, X } from 'lucide-react'
 import type { ReportMeta, ReportResult } from '@shared/reportContracts'
 import { ApiError, apiFetch } from '../../api/client'
 import { formatExtractDay } from '../../components/dates'
@@ -52,6 +52,48 @@ export interface ReportViewerProps {
 export default function ReportViewer({ report, orgid, descendants, onClose }: ReportViewerProps) {
   const resultQ = useReportResult(report.id, orgid, descendants)
   const result = resultQ.data
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  // Boxed so exporting the same file twice is a new value, and the
+  // confirmation re-announces.
+  const [exported, setExported] = useState<{ filename: string } | null>(null)
+
+  // The confirmation says the file left the app, then gets out of the way.
+  useEffect(() => {
+    if (exported === null) return
+    const timer = window.setTimeout(() => setExported(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [exported])
+
+  const failExport = (kind: string, err: unknown) => {
+    setExported(null)
+    setExportError(`${kind} export failed: ${err instanceof Error ? err.message : String(err)}.`)
+  }
+
+  const onExportCsv = () => {
+    if (!result) return
+    setExportError(null)
+    try {
+      setExported({ filename: exportReportCsv(report, result) })
+    } catch (err) {
+      failExport('CSV', err)
+    }
+  }
+
+  // The PDF stack is lazy-loaded and the table is rendered client-side, so
+  // this is the one action here that can run well past 400ms.
+  const onExportPdf = async () => {
+    if (!result) return
+    setExportError(null)
+    setPdfBusy(true)
+    try {
+      setExported({ filename: await exportReportPdf(report, result) })
+    } catch (err) {
+      failExport('PDF', err)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
 
   const columns = useMemo<Column<IndexedRow>[]>(() => {
     if (!result) return []
@@ -100,21 +142,25 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
               >
                 {result.rows.length} rows
               </span>
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="report-export-csv"
-                onClick={() => exportReportCsv(report, result)}
-              >
+              <Button variant="outline" size="sm" data-testid="report-export-csv" onClick={onExportCsv}>
                 <Download className="h-4 w-4" aria-hidden /> CSV
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 data-testid="report-export-pdf"
-                onClick={() => void exportReportPdf(report, result)}
+                onClick={() => void onExportPdf()}
+                disabled={pdfBusy}
               >
-                <FileDown className="h-4 w-4" aria-hidden /> PDF
+                {pdfBusy ? (
+                  <>
+                    <Spinner /> Preparing PDF...
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="h-4 w-4" aria-hidden /> PDF
+                  </>
+                )}
               </Button>
             </>
           )}
@@ -140,19 +186,36 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
         <Banner
           kind="error"
           action={
-            <button
-              type="button"
-              onClick={() => void resultQ.refetch()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-muted"
-            >
+            <Button variant="secondary" onClick={() => void resultQ.refetch()}>
               <RefreshCw className="h-3 w-3" aria-hidden /> Retry
-            </button>
+            </Button>
           }
         >
           Could not generate this report ({resultQ.error.status || 'network'}):{' '}
           {resultQ.error.message}
         </Banner>
       )}
+
+      {exportError !== null && (
+        <Banner kind="error" className="mb-3">
+          {exportError} Try the export again.
+        </Banner>
+      )}
+
+      {/* Terminal step of the flow: browsers that hide the download shelf give
+          no sign the file was produced, so the app says so itself. */}
+      <p
+        role="status"
+        data-testid="report-export-status"
+        className="mb-3 flex items-center gap-1.5 text-sm text-ink2 empty:hidden"
+      >
+        {exported !== null && (
+          <>
+            <Check className="h-4 w-4 shrink-0 text-symbol" aria-hidden />
+            Downloaded {exported.filename}
+          </>
+        )}
+      </p>
 
       {result && (
         <div className="space-y-3">

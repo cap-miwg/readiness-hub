@@ -56,7 +56,8 @@ function addHeader(doc: jsPDF, title: string, result: ReportResult): number {
   return y + 8
 }
 
-export async function exportReportPdf(meta: ReportMeta, result: ReportResult): Promise<void> {
+/** Returns the filename written, so the viewer can name the file it produced. */
+export async function exportReportPdf(meta: ReportMeta, result: ReportResult): Promise<string> {
   const { jsPDF, autoTable } = await loadPdfLibs()
   const doc = new jsPDF({
     orientation: orientationFor(meta.id, result.columns.length),
@@ -83,5 +84,7 @@ export async function exportReportPdf(meta: ReportMeta, result: ReportResult): P
   }
 
   const date = result.generatedAt.slice(0, 10)
-  doc.save(`${slugify(result.scope.orgName)}-${slugify(meta.title)}-${date}.pdf`)
+  const filename = `${slugify(result.scope.orgName)}-${slugify(meta.title)}-${date}.pdf`
+  doc.save(filename)
+  return filename
 }

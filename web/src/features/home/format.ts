@@ -13,12 +13,64 @@ export function greetingFor(hour: number): string {
   return 'Good evening'
 }
 
-/** First name when the display name splits, else the name, else the mailbox. */
-export function firstNameOf(name: string, email: string): string {
-  const trimmed = name.trim()
-  if (trimmed !== '') return trimmed.split(/\s+/)[0] ?? trimmed
-  const local = email.split('@')[0] ?? ''
-  return local
+const NUMERIC = /^\d+$/
+
+/** First word of a display name; a bare CAPID ("507610") is not a name. */
+function firstWordOf(value: string): string {
+  const word = value.trim().split(/\s+/)[0] ?? ''
+  return NUMERIC.test(word) ? '' : word
+}
+
+/** Given name out of a "Rank Last, First" record name. */
+function givenNameOf(fullName: string): string {
+  return firstWordOf(fullName.split(',')[1] ?? '')
+}
+
+/**
+ * First name for the greeting: the display name, else the matched member's
+ * record name, else the mailbox local part. CAPID mailboxes sign in with a
+ * numeric name and a numeric local part, so a number is skipped at every step
+ * and the greeting drops the name rather than addressing someone as a figure.
+ */
+export function firstNameOf(name: string, email: string, memberFullName?: string): string {
+  return (
+    firstWordOf(name) ||
+    givenNameOf(memberFullName ?? '') ||
+    firstWordOf(email.split('@')[0] ?? '')
+  )
+}
+
+/**
+ * The lead sentence of My Progress. The checklist directly below carries the
+ * requirements, so the trailing "Remaining: a; b; c." clause is dropped, and
+ * the time-in-grade countdown is stated as time left rather than as something
+ * already met.
+ */
+export function nextActionLead(sentence: string): string {
+  return sentence
+    .replace(/\s*Remaining:[\s\S]*$/, '')
+    .trim()
+    .replace(
+      /\btime in grade is met in (\d+) days?\b/gi,
+      (match, days: string) =>
+        `${match.slice(0, 1)}ime in grade: ${days} ${days === '1' ? 'day' : 'days'} remaining`,
+    )
+}
+
+/**
+ * The "8 of 12 months" shape a checklist detail uses for a fractional
+ * requirement. Anything else (a level name, a duty status) has no fraction.
+ */
+export function fractionOf(
+  detail: string | null | undefined,
+): { current: number; required: number } | null {
+  if (detail === null || detail === undefined) return null
+  const m = /^(\d+)\s+of\s+(\d+)\b/.exec(detail.trim())
+  if (m === null) return null
+  const current = Number(m[1])
+  const required = Number(m[2])
+  if (!Number.isInteger(current) || !Number.isInteger(required) || required <= 0) return null
+  return { current: Math.min(current, required), required }
 }
 
 /** "Friday 29 August 2026" for the greeting kicker. */

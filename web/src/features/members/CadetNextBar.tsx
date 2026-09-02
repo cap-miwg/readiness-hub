@@ -8,12 +8,14 @@ import {
 
 /*
  * The compact roster echo of RequirementBar (the profile's segmented next
- * achievement bar): one row split into a segment per requirement, grouped by
- * category in program order, plus a tiny N/M. A completed segment fills Symbol
- * Blue; a pending one stays a muted hairline fill. Category is told apart by
- * grouping and order, never by a chromatic fill, so the roster reads as the
- * same calm system as the modal. Built from the slim nextReqSummary the server
- * derives at request time, so no detail payload is loaded for the roster.
+ * achievement bar): one unbroken run of equal segments, one per requirement,
+ * in program order, plus a tiny N/M. A completed segment fills Symbol Blue; a
+ * pending one stays a muted hairline fill. The run's length is the workload
+ * (magnitude reads by size), and its fill is the progress. The grouping gaps
+ * that split the modal's bar by category stay in the modal, where the label
+ * row that decodes them lives; at roster scale they were undecodable noise
+ * between rows. Built from the slim nextReqSummary the server derives at
+ * request time, so no detail payload is loaded for the roster.
  */
 
 export interface CadetNextBarProps {
@@ -33,44 +35,42 @@ export default function CadetNextBar({ summary, capid }: CadetNextBarProps) {
   const total = summary.length
   const done = summary.filter(r => r.completed).length
 
-  // Group by category, then order the groups by the canonical program order
-  // (unknown categories trail). Segment order within a group follows the array.
-  const groups = new Map<string, CadetNextReqSummaryItem[]>()
-  for (const req of summary) {
-    const list = groups.get(req.category)
-    if (list) list.push(req)
-    else groups.set(req.category, [req])
-  }
-  const orderedGroups = [...groups.entries()].sort(
-    (a, b) => (ORDER_INDEX.get(a[0]) ?? 99) - (ORDER_INDEX.get(b[0]) ?? 99),
+  // Segments still sit in canonical program order (unknown categories trail),
+  // so the run reads in the same sequence as the modal's grouped bar; the sort
+  // is stable, so order within a category follows the array.
+  const ordered = [...summary].sort(
+    (a, b) => (ORDER_INDEX.get(a.category) ?? 99) - (ORDER_INDEX.get(b.category) ?? 99),
   )
+
+  // The category breakdown the gaps used to imply, kept on hover.
+  const byCategory = new Map<string, { done: number; total: number }>()
+  for (const req of ordered) {
+    const tally = byCategory.get(req.category) ?? { done: 0, total: 0 }
+    tally.total++
+    if (req.completed) tally.done++
+    byCategory.set(req.category, tally)
+  }
+  const title = [...byCategory.entries()]
+    .map(
+      ([category, tally]) =>
+        `${CADET_REQ_GROUP_LABELS[category as CadetReqGroupId] ?? category}: ${tally.done}/${tally.total}`,
+    )
+    .join(' · ')
 
   return (
     <div className="flex items-center gap-2" data-testid={`cadet-nextbar-${capid}`}>
       <div
-        className="flex min-w-[84px] max-w-[160px] flex-1 items-stretch gap-1"
+        className="flex max-w-[160px] items-stretch gap-0.5"
         role="img"
         aria-label={`${done} of ${total} next-achievement requirements complete`}
+        title={title}
       >
-        {orderedGroups.map(([category, reqs]) => {
-          const label = CADET_REQ_GROUP_LABELS[category as CadetReqGroupId] ?? category
-          const groupDone = reqs.filter(r => r.completed).length
-          return (
-            <div
-              key={category}
-              className="flex items-stretch gap-0.5"
-              style={{ flexGrow: reqs.length, flexBasis: 0 }}
-              title={`${label}: ${groupDone}/${reqs.length}`}
-            >
-              {reqs.map((req, i) => (
-                <div
-                  key={`${req.key}-${i}`}
-                  className={clsx('h-2.5 flex-1 rounded-sm', req.completed ? 'bg-symbol' : 'bg-gray20')}
-                />
-              ))}
-            </div>
-          )
-        })}
+        {ordered.map((req, i) => (
+          <div
+            key={`${req.key}-${i}`}
+            className={clsx('h-2.5 w-2.5 rounded-sm', req.completed ? 'bg-symbol' : 'bg-gray20')}
+          />
+        ))}
       </div>
       <span className="tnum shrink-0 text-xs text-ink2">
         {done}/{total}

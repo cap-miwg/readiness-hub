@@ -124,15 +124,24 @@ export function ScoreMeter({
 
 export interface ProportionSegment {
   value: number
-  tone: 'symbol' | 'symbolSoft' | 'muted' | 'scarlet' | 'watch'
+  tone: 'symbol' | 'symbolSoft' | 'mutedDeep' | 'muted' | 'scarlet' | 'watch'
   /** For the accessible label only; the visible legend is rendered by the caller. */
   label?: string
 }
 
+/*
+ * A four-step magnitude ramp, darkest first: two Symbol-Blue identity steps
+ * then two neutral steps for the categories that are not operational strength.
+ * Every step clears 3:1 against paper except the quietest silver, which only
+ * ever carries a "none" state, and none of them sits at the gray20 track's
+ * lightness (a fill that matched the track read as an empty bar). Scarlet and
+ * AF-Yellow stay verdicts, never magnitude.
+ */
 const SEG_FILL: Record<ProportionSegment['tone'], string> = {
   symbol: 'bg-symbol',
-  symbolSoft: 'bg-symbol/45',
-  muted: 'bg-gray20',
+  symbolSoft: 'bg-symbol/55',
+  mutedDeep: 'bg-ink2',
+  muted: 'bg-muted',
   scarlet: 'bg-scarlet',
   watch: 'bg-afyellow',
 }
@@ -176,8 +185,8 @@ export function ProportionBar({
 /** A small legend swatch matching a ProportionSegment tone. */
 export function LegendDot({ tone, children }: { tone: ProportionSegment['tone']; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[13px] text-ink2">
-      <span className={clsx('h-2 w-2 shrink-0 rounded-full', SEG_FILL[tone])} aria-hidden />
+    <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
+      <span className={clsx('h-3 w-3 shrink-0 rounded-full', SEG_FILL[tone])} aria-hidden />
       {children}
     </span>
   )

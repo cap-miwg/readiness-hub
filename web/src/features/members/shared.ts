@@ -149,11 +149,15 @@ export function cadetBlockerOf(row: CadetRow, todayIso: string): CadetBlocker | 
       title:
         row.hfzValidUntil === null
           ? 'No HFZ credit on file; the next promotion requires one'
-          : `HFZ credit lapsed ${row.hfzValidUntil}; the next promotion requires a current one`,
+          : `HFZ credit lapsed ${fmtDate(row.hfzValidUntil)}; the next promotion requires a current one`,
     }
   }
   if (row.tigCompleteOn !== null && row.tigCompleteOn > todayIso) {
-    return { kind: 'neutral', label: `TIG ${row.tigCompleteOn}`, title: 'Time in grade completes on this date' }
+    return {
+      kind: 'neutral',
+      label: `TIG ${fmtDate(row.tigCompleteOn)}`,
+      title: 'Time in grade completes on this date',
+    }
   }
   if (achv !== null) return { kind: 'neutral', label: `Next: Achv ${achv}` }
   return null
@@ -196,9 +200,26 @@ export function cadetTileRollup(rows: readonly CadetRow[], todayIso: string): Ca
   return out
 }
 
-/** ISO yyyy-mm-dd dates render verbatim; null renders as a neutral dash. */
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})/
+
+/**
+ * Every date the member surfaces show is a calendar date, but it arrives
+ * either date-only ("2024-09-23") from the roster endpoints or as a full
+ * timestamp ("2024-09-23T04:00:00.000Z") from the profile detail. Both render
+ * as one human date, read from the calendar components rather than converted
+ * through the viewer's timezone, so a timestamp can never slip a day. An
+ * unparseable value renders verbatim rather than as "Invalid Date"; null
+ * renders as a neutral dash.
+ */
 export function fmtDate(iso: string | null | undefined): string {
-  return iso ?? '-'
+  if (iso === null || iso === undefined) return '-'
+  const parts = ISO_DATE_RE.exec(iso)
+  const d =
+    parts !== null
+      ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))
+      : new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 /**

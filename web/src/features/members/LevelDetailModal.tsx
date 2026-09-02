@@ -7,6 +7,7 @@ import { Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../componen
 import {
   LEVEL_META,
   LEVEL_STATUS_META,
+  fmtDate,
   type LevelProgressJson,
   type LevelStatusJson,
 } from './shared'
@@ -107,15 +108,24 @@ export default function LevelDetailModal({
             <StatusMark status={status} />
           </div>
           <ProgressBar className="mt-2" value={percent} />
+          {/* A completed level is done however many required tasks were logged
+              against it, so the fraction gives way to the completion date. */}
           <div className="tnum mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-ink2">
-            <span>
-              {totalReq > 0
-                ? `${totalComp} of ${totalReq} required tasks`
-                : legacy
-                  ? 'Legacy award'
-                  : 'No task data'}
-            </span>
-            {date !== null && <span>Completed {date}</span>}
+            {status === 'completed' ? (
+              // The legacy-award case is spelled out by contextMessage below.
+              <span>{date !== null ? `Completed ${fmtDate(date)}` : 'Completed'}</span>
+            ) : (
+              <>
+                <span>
+                  {totalReq > 0
+                    ? `${totalComp} of ${totalReq} required tasks`
+                    : legacy
+                      ? 'Legacy award'
+                      : 'No task data'}
+                </span>
+                {date !== null && <span>Completed {fmtDate(date)}</span>}
+              </>
+            )}
           </div>
           <p className="mt-2 text-sm text-ink2">
             {contextMessage(status, totalComp, totalReq, legacy)}

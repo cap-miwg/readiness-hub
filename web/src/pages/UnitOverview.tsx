@@ -18,6 +18,7 @@ import {
   FindingsList,
   LinkButton,
   Panel,
+  PanelHeader,
   Spinner,
   VerdictMark,
 } from '../components/ui'
@@ -161,9 +162,23 @@ function Masthead({
           },
           {
             label: 'Open findings',
-            value: findings !== undefined ? findings.findings.length : '--',
+            // The figure summarises the queue below, so the numeral is the way
+            // into it rather than a dead restatement of it.
+            value:
+              findings !== undefined ? (
+                <a
+                  href="#queue"
+                  className="rounded-sm transition-colors hover:text-symbol focus-visible:text-symbol"
+                >
+                  {findings.findings.length}
+                  <span className="sr-only"> open findings, jump to the Needs attention list</span>
+                </a>
+              ) : (
+                '--'
+              ),
             testid: 'overview-stat-open-findings',
             info: 'How many items are in the Needs Attention list below. Zero means nothing needs action right now.',
+            ...(findings !== undefined ? { delta: 'Jump to the list' } : {}),
           },
         ]}
       />
@@ -193,66 +208,73 @@ function NeedsAttention({
 
   return (
     <section className="scroll-mt-24" id="queue" aria-labelledby="lbl-queue" data-testid="findings-queue">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-1">
-        <p className="kicker text-ink" id="lbl-queue">
-          Needs attention
-        </p>
-        <div className="ml-auto flex items-center gap-3">
-          <span className="text-xs text-ink2">Ranked by severity</span>
-          {showRespond && (
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="respond-findings-open"
-              onClick={() => setRespondOpen(true)}
-            >
-              <ListChecks className="h-3.5 w-3.5" aria-hidden />
-              Manage findings
-            </Button>
-          )}
-        </div>
-      </div>
-      {findingsQ.error !== null && (
-        <Banner kind="warn">
-          The findings queue could not be loaded from {findingsPath(orgid, descendants)}:{' '}
-          {findingsQ.error.message}
-        </Banner>
-      )}
-      {findingsQ.isPending && (
-        <div className="border-t border-hairline py-4">
-          <Spinner label="Ranking findings..." />
-        </div>
-      )}
-      {data !== undefined && (
-        <>
-          <FindingsList empty="Nothing needs your attention. The unit is healthy.">
-            {data.findings.map(f => (
-              <FindingRow
-                key={f.id}
-                category={f.category}
-                index={f.rank}
-                action={
-                  <LinkButton variant="outline" size="sm" to={f.href}>
-                    {f.actionLabel}
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                  </LinkButton>
-                }
+      {/* The queue is a peer of the collapsible sections below it, so it wears
+          the same titled header strip rather than a bare kicker. */}
+      <PanelHeader
+        as="h2"
+        id="lbl-queue"
+        title="Needs attention"
+        className="rounded-t-xl"
+        actions={
+          <>
+            <span className="text-xs text-ink2">Ranked by severity</span>
+            {showRespond && (
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="respond-findings-open"
+                onClick={() => setRespondOpen(true)}
               >
-                {f.text}
-              </FindingRow>
-            ))}
-          </FindingsList>
-          <RespondFindingsModal
-            open={respondOpen}
-            onClose={() => setRespondOpen(false)}
-            unitName={unitName}
-            findings={data.findings}
-            cleared={data.clearedFindings}
-            orgid={orgid}
-            descendants={descendants}
-          />
-        </>
-      )}
+                <ListChecks className="h-3.5 w-3.5" aria-hidden />
+                Manage findings
+              </Button>
+            )}
+          </>
+        }
+      />
+      <div className="px-5 pb-6 pt-5">
+        {findingsQ.error !== null && (
+          <Banner kind="warn">
+            The findings queue could not be loaded from {findingsPath(orgid, descendants)}:{' '}
+            {findingsQ.error.message}
+          </Banner>
+        )}
+        {findingsQ.isPending && (
+          <div className="border-t border-hairline py-4">
+            <Spinner label="Ranking findings..." />
+          </div>
+        )}
+        {data !== undefined && (
+          <>
+            <FindingsList empty="Nothing needs your attention. The unit is healthy.">
+              {data.findings.map(f => (
+                <FindingRow
+                  key={f.id}
+                  category={f.category}
+                  index={f.rank}
+                  action={
+                    <LinkButton variant="outline" size="sm" to={f.href}>
+                      {f.actionLabel}
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                    </LinkButton>
+                  }
+                >
+                  {f.text}
+                </FindingRow>
+              ))}
+            </FindingsList>
+            <RespondFindingsModal
+              open={respondOpen}
+              onClose={() => setRespondOpen(false)}
+              unitName={unitName}
+              findings={data.findings}
+              cleared={data.clearedFindings}
+              orgid={orgid}
+              descendants={descendants}
+            />
+          </>
+        )}
+      </div>
     </section>
   )
 }
@@ -306,7 +328,6 @@ function OverviewBody({
           nowMs,
         )
       : null
-  const expiringSoon = buckets !== null ? expiringSoonCount(buckets) : null
 
   const recruitingTitle =
     overview.viewMode === 'aggregate'
@@ -360,7 +381,7 @@ function OverviewBody({
         </Banner>
       )}
 
-      <Panel>
+      <Panel padded={false}>
         <NeedsAttention
           findingsQ={findingsQ}
           orgid={overview.orgid}
@@ -445,7 +466,9 @@ function OverviewBody({
         title="Cadet Program"
         forceOpen={deepLinkSection === 'cadet-program'}
         status={
-          cadetRollup === null ? undefined : (
+          cadetRollup === null ? undefined : cadetRollup.total === 0 ? (
+            <VerdictMark kind="notRecorded" label={<span className="text-ink2">No cadets</span>} />
+          ) : (
             <>
               <span className="font-semibold">{cadetRollup.ready}</span>
               <span>ready</span>
@@ -481,16 +504,10 @@ function OverviewBody({
         title="Professional Development"
         forceOpen={deepLinkSection === 'pd'}
         status={
-          pdAwaiting === null ? undefined : (
-            <>
-              {pdAwaiting > 0 && (
-                <span>
-                  <span className="font-semibold">{pdAwaiting}</span> awaiting approval
-                </span>
-              )}
-              <span>Steady</span>
-              <NoAlerts />
-            </>
+          pdAwaiting === null ? undefined : pdAwaiting > 0 ? (
+            <VerdictMark kind="plan" label={`${pdAwaiting} awaiting approval`} />
+          ) : (
+            <NoAlerts />
           )
         }
       >
@@ -517,11 +534,19 @@ function OverviewBody({
         title="Personnel and Expirations"
         forceOpen={deepLinkSection === 'personnel'}
         status={
-          expiringSoon === null ? undefined : (
+          // Expiring-soon is already the queue's WATCH item; the header leads
+          // with the past-due ACTION count, which nothing else surfaces.
+          buckets === null ? undefined : buckets.pastDue > 0 ? (
             <>
-              <span className="font-semibold">{expiringSoon}</span>
+              <span className="font-semibold">{buckets.pastDue}</span>
+              <span>past due</span>
+              <VerdictMark kind="action" label="Action" />
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">{expiringSoonCount(buckets)}</span>
               <span>expiring soon</span>
-              {expiringSoon > 0 ? <VerdictMark kind="watch" label="Watch" /> : <NoAlerts />}
+              <NoAlerts />
             </>
           )
         }

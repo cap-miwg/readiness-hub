@@ -88,7 +88,7 @@ export interface LevelStripProps {
 export default function LevelStrip({ levelProgress, onLevelClick, capid }: LevelStripProps) {
   return (
     <div
-      className="flex items-start gap-1"
+      className="flex items-start gap-0.5"
       data-testid={capid !== undefined ? `senior-levelstrip-${capid}` : undefined}
     >
       {LEVEL_META.map(meta => {
@@ -111,7 +111,7 @@ export default function LevelStrip({ levelProgress, onLevelClick, capid }: Level
           return (
             <span
               key={meta.id}
-              className="flex flex-col items-center gap-0.5"
+              className="flex flex-col items-center gap-0.5 px-1.5"
               title={`${aria}${taskText}`}
               aria-label={aria}
             >
@@ -134,7 +134,10 @@ export default function LevelStrip({ levelProgress, onLevelClick, capid }: Level
             }}
             title={`${aria}${taskText}. Click for detail.`}
             aria-label={aria}
-            className="flex flex-col items-center gap-0.5 rounded transition-opacity hover:opacity-70"
+            // Six nodes sit inside a row that is itself clickable, so each one
+            // carries real padding to a 44px-tall target rather than an
+            // overlay: overlapping overlays would steal the neighbour's taps.
+            className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded px-1.5 transition-colors hover:bg-gray20"
           >
             <NodeGraphic status={status} percent={percent} />
             {nodeLabel}

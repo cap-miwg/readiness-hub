@@ -17,8 +17,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_URL = 'https://github.com/cap-miwg/readiness-hub/blob/main/CHANGELOG.md'
 
-/** Max entries the Home panel shows; the full file is one click away. */
-export const WHATS_NEW_CAP = 6
+/**
+ * Max entries the Home panel shows. Release notes are the quietest thing on
+ * the page, so the panel states the headline few and the full file is one
+ * click away; it never competes with announcements or the data facts.
+ */
+export const WHATS_NEW_CAP = 3
 
 /**
  * Max entries per `### area` heading, applied before the overall cap so one
