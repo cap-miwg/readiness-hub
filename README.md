@@ -55,7 +55,7 @@ git clone https://github.com/cap-miwg/readiness-hub && cd readiness-hub
 
 Open http://localhost:8080, sign in as `admin@example.org`, and use **Find a member** to open anyone in the made-up wing.
 
-> **Version 3 is a release candidate.** The pages and numbers are finished and checked against Michigan Wing's records. Michigan is setting up its live site now, and Google sign-in there is the last piece left to prove. [Version 1.11.1](https://github.com/cap-miwg/readiness-hub/releases/tag/v1.11.1) is still the latest full release, and if you run version 1 you should install it.
+> **Version 3 is new.** Its numbers were checked against Michigan Wing's records. Michigan's own site is being set up now, so Google sign-in hasn't been used on a live site yet. Tell us if it gives you trouble. **Still on version 1?** Install [1.11.1](https://github.com/cap-miwg/readiness-hub/releases/tag/v1.11.1), which closes a security hole.
 
 ## Where the numbers come from
 

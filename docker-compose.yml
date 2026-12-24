@@ -27,7 +27,7 @@ services:
       context: .
       args:
         # Keeps the web bundle's baked-in version in step with the server.
-        APP_VERSION: ${APP_VERSION:-3.0.0-rc.2}
+        APP_VERSION: ${APP_VERSION:-3.0.0}
     image: ${HUB_IMAGE:-readiness-hub:v3}
     restart: unless-stopped
     logging: *logs
