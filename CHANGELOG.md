@@ -8,6 +8,8 @@ A new Hub, built around people instead of dashboards.
 - Look up any member, and print a one-page sheet to sit down with them.
 - The Cadets page lists who needs what, with the things that would promote the most cadets first.
 - Missions counts each person once, so the teams it shows are teams you could send.
+- The ribbon rack is worked out from the whole record, follows the senior or cadet chart, and says why each ribbon is there.
+- Orientation flights show the five powered flights. CAP ended the glider program in November 2025.
 - Rules checked against current CAP regulations and corrected. See docs/rules/RULES.md.
 - Dates count from today, not from the last load: ages, time as a member, fitness credit, Cadet Protection and mission teams.
 - Reports leave out ages, birthdays and email addresses for everyone but admins.

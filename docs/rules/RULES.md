@@ -156,7 +156,8 @@ Prerequisites where any one is enough:
 | Its growth figure is the whole unit; its retention figure is senior members only. With nothing to go on, the app says so | GLR Sup 2, 23.1a |
 | Groups must also support two cadet activities, which is for you to confirm | GLR Sup 2, 23.1b |
 | Cadet squadrons and flights need 10% of seniors to complete a new level, like senior and composite squadrons | Ours. The supplement gives cadet squadrons no figure and does not name flights |
-| Orientation flights: powered syllabi 6 to 10, glider 1 to 5, balloon 11 to 15. They end on the 18th birthday; military flights are still allowed | 60-40; 70-1 6.4.2; 60-1 8.3.1.1 |
+| Orientation flights: the five powered syllabi, 6 to 10. They end on the 18th birthday; military flights are still allowed | 60-40; 70-1 6.4.2; 60-1 8.3.1.1 |
+| CAP paused glider flying on 1 December 2024 and ended the program in November 2025. Past glider flights show only as a note | [CAP executive summary](https://www.gocivilairpatrol.com/media/cms/Glider_Program_Executive_Summary_of_Decision_848fbb468553e.pdf) |
 | Turning 18 or 21: found from the real birthday, up to 180 days ahead. Only the 18 or 21 is shown, not the date | 39-2 2.1, 3.2.4.4; the 180 days is ours |
 | Commander terms: squadron, flight and group 4 years, wing and region 3. Further terms can be approved | 30-1 Table 1, 6.2 |
 
@@ -170,6 +171,30 @@ None of these come from CAP. Change them if they do not suit the wing.
 - Every readiness, recruiting, retention and sustainability score, with its weights and color bands.
 - Retention is an estimate. CAPWATCH does not say which members left.
 - Which specialty track goes with which duty, where CAPP 30-1 does not say.
+
+## Ribbons
+
+The rack is worked out from the whole record, because eServices lists only some of what a member has earned. Each ribbon says why it's there.
+
+| Rule | Source |
+|---|---|
+| Cadets and seniors have different charts. The AFA, AFSA, VFW and Cadet Recruiter ribbons are for cadets only, so a former cadet sees them as earned but not worn | 39-3 Att 2 |
+| A senior wears only the highest cadet award | 39-3 Att 2 |
+| Council, competition, special activity and encampment ribbons carry over from cadet to senior | 39-3 20b to 20e, 21j |
+| Cadet Officer School is a silver star on the Mitchell, and on a senior's highest cadet award | 39-3 14j |
+| Honor credit is a silver star on a cadet's achievement ribbon | 60-1 5.4.1.4 |
+| Leadership Award: silver star for each Master rating, bronze for each Senior rating, three stars at most | 39-3 15b; 40-1 7.3, 8.3, 9.3 |
+| Garber and Wilson: bronze star for Squadron Officer School, silver for Air Command and Staff College, gold for Air War College. The best goes on the Wilson | 39-3 15e, 15f |
+| Red Service: 2 years, a bronze clasp at 5, 10 and 15, then the number of years. Cadet time counts. The join date restarts when a cadet becomes a senior, so earlier dated entries are used too, and gaps of over two years are left out | 39-3 21b |
+| Command Service: a year in command. Bronze star for a group, silver for a wing, gold for a region | 39-3 21a |
+| Encampment: every encampment recorded in eServices, once each, cadets and staff | 60-1 9.4.2; 39-3 20e |
+| Cadet Special Activity: national activities and flight academies. Bronze stars for later ones. Region-run activities count only if National accredited them that year, so those are listed to check | 39-3 20d; 60-1 8.5 |
+| Crossfield: a Master rating in Aerospace Education and service as an AEO. Given when the duty is held now, otherwise listed to check | 39-3 16 |
+| A council ribbon is worn after the term ends | 60-1 7.7 |
+| Other repeat awards: a bronze clasp each, a silver clasp for five, four devices at most | 39-3 6b |
+| Commander's Commendation: bronze star for region approval, silver for National | 39-3 8f |
+
+The two charts match the lists in McChord Composite Squadron's [Rack Builder](https://mcchord.org/rack_builder/). The rack can't show what eServices doesn't say: propellers, the V device, council and competition levels, and military ribbons.
 
 ## Still to confirm
 

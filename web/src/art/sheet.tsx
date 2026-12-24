@@ -10,6 +10,6 @@ createRoot(document.getElementById('root')!).render(<>
   <ArtDefs />
   <style>{'.insignia{height:120px;max-width:130px}.ribbon{width:120px;display:block}'}</style>
   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18 }}>{G.map(g => <div key={g} style={{ width: 130, textAlign: 'center' }}><Insignia grade={g} /><div>{gradeWords(g)}</div></div>)}</div>
-  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 20 }}>{Object.keys(RIBBON_ART).map(id => <div key={id} style={{ width: 120, fontSize: 12 }}><Ribbon id={id} label={id} count={id === 'encampment' ? 5 : 1} star={id === 'leadership' ? 'silver' : null} />{id}</div>)}</div>
+  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 20 }}>{Object.keys(RIBBON_ART).map(id => <div key={id} style={{ width: 120, fontSize: 12 }}><Ribbon id={id} label={id} devices={id === 'encampment' ? ['silver-clasp', 'bronze-clasp', 'bronze-clasp'] : id === 'leadership' ? ['silver-star', 'silver-star', 'bronze-star'] : id === 'red-service' ? ['25'] : []} />{id}</div>)}</div>
   <svg viewBox="0 0 700 220" style={{ width: 900, background: '#4f93dd', marginTop: 16 }}><Aircraft x={300} y={110} width={480} angle={0} /></svg>
 </>)

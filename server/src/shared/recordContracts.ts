@@ -3,15 +3,33 @@
  * senior, assembled once on the server. Types only; the web imports them.
  */
 
-export interface RibbonOnRecord {
+/** A number is the Red Service longevity device. */
+export type RibbonDevice = 'bronze-clasp' | 'silver-clasp' | 'bronze-star' | 'silver-star' | 'gold-star' | `${number}`
+
+export interface Ribbon {
   /** Key into the web app's ribbon art (web/src/art/ribbons.ts). */
   id: string
   name: string
-  /** Times earned. Devices beyond the first are drawn as clasps. */
+  /** Times earned, or steps reached for years of service. */
   count: number
   first: string | null
   last: string | null
-  star: 'bronze' | 'silver' | null
+  /** In viewing order, left to right. Never more than four. */
+  devices: RibbonDevice[]
+  /** Listed in eServices, or worked out from the rest of the record. */
+  basis: 'record' | 'rules'
+  why: string | null
+}
+/** Something on record suggests it, but a person has to confirm. */
+export interface RackCheck { id: string; name: string; why: string }
+export interface RibbonRack {
+  /** Highest first. */
+  worn: Ribbon[]
+  /** Earned as a cadet and not on the senior chart. */
+  asCadet: Ribbon[]
+  check: RackCheck[]
+  /** Cadet program ribbons below the highest, which a senior no longer wears. */
+  earlierCadet: number
 }
 
 export type StepState = 'done' | 'next' | 'ahead'
@@ -66,7 +84,8 @@ export interface CadetPath {
     timeMet: boolean
   } | null
   fitness: { attained: string | null; validUntil: string | null; daysLeft: number | null }
-  flights: { powered: FlightSlot[]; glider: FlightSlot[]; backSeat: number; closed: boolean }
+  /** `glider` counts flights from before CAP ended the glider program. */
+  flights: { powered: FlightSlot[]; glider: number; backSeat: number; closed: boolean }
   activities: { type: string; name: string; location: string | null; completed: string }[]
 }
 
@@ -164,7 +183,7 @@ export interface MemberRecord {
   /** Meetings the unit logged in the 90 days before the records were pulled; null when it logged none. */
   turnout: { present: number; logged: number } | null
   duties: { title: string; assistant: boolean; unit: string; since: string | null }[]
-  ribbons: RibbonOnRecord[]
+  rack: RibbonRack
   nextUp: NextUp[]
   currency: CurrencyItem[]
   es: {

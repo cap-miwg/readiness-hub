@@ -10,7 +10,7 @@ The Readiness Hub reads your wing's CAPWATCH records, checks them against curren
 
 ## What members see
 
-- **My page.** Seniors see their uniform: grade, nameplate, and the ribbons on record in order of precedence, then what to do next. Cadets see the whole program as one climb, with a CAP Cessna at the step they've reached.
+- **My page.** Seniors see their uniform: grade, nameplate and the ribbons they've earned and may wear, then what to do next. Cadets see the whole program as one climb, with a CAP Cessna at the step they've reached.
 - **Anyone's page.** Every signed-in member can look up anyone else and print a one-page sit-down sheet. A flight sergeant can help a new cadet without waiting for someone with eServices access.
 - **Squadron, Cadets, Seniors.** Who's ready to promote, who needs what, and what one meeting could do the most good.
 - **Missions.** The teams a unit could actually send, counting each person once.

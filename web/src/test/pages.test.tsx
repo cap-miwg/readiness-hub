@@ -24,6 +24,11 @@ describe('cadet page', () => {
     expect(h1()).toBe('Robin needs a drill test to go up for Cadet Chief Master Sergeant')
     expect(screen.queryByText(/\byours?\b/i)).toBeNull()
   })
+  it('shows the five powered flights, and past glider flights only in passing', () => {
+    show(<CadetPage r={cadetRecord(true)} />)
+    expect(screen.getByText(/0 of 5 front-seat flights flown.*Plus 2 glider flights from before CAP ended that program/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Glider' })).toBeNull()
+  })
   it('keeps what leaders confirm apart from what the cadet does', () => {
     show(<CadetPage r={cadetRecord(true, [])} />)
     expect(h1()).toBe('You’re ready to go up for Cadet Chief Master Sergeant')
@@ -54,6 +59,16 @@ describe('senior page', () => {
     show(<SeniorPage r={{ ...r, asOf: '2026-12-01', es: { ...r.es, expired: [q('2026-12-10', 1), q('2026-11-10', 2)] } }} />)
     expect(screen.getByText(/came due 10 Dec.*check eServices/)).toBeInTheDocument()
     expect(screen.getByText(/expired 10 Nov/)).toBeInTheDocument()
+  })
+  it('shows a former cadet’s AFA ribbon as earned, not as one to wear', () => {
+    show(<SeniorPage r={seniorRecord(true)} />)
+    const past = screen.getByRole('heading', { name: 'Earned as a cadet' }).closest('div')!
+    expect(within(past).getByText(/Air Force Association Award/)).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '2 ribbons' })).queryByRole('img', { name: /Air Force Association/ })).toBeNull()
+  })
+  it('names the devices for people who can’t see them', () => {
+    show(<SeniorPage r={seniorRecord(true)} />)
+    expect(screen.getByRole('img', { name: 'Encampment Ribbon, silver clasp, bronze clasp' })).toBeInTheDocument()
   })
   it('never claims a finished-looking qualification is approved', () => {
     show(<SeniorPage r={seniorRecord(true)} />)

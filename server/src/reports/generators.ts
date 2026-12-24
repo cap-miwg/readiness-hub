@@ -1007,13 +1007,8 @@ const POWERED_SYLLABI = [
   { num: 10, name: 'Weather' },
 ] as const
 
-/** Glider 1 to 5 and balloon 11 to 15 (CAPP 60-40, Attachments 1 and 3). */
-const GLIDER_SYLLABI = [1, 2, 3, 4, 5] as const
-const BALLOON_SYLLABI = [11, 12, 13, 14, 15] as const
 /** A front-seat flight flown without reimbursement (CAPP 60-40 1.7). */
 const UNREIMBURSED = 75
-/** A glider sortie that finishes only part of a syllabus (CAPR 70-1 6.4.3). */
-const PARTIAL_GLIDER = 50
 /** Back seat. Current CAPP 60-40 does not list this code; older sources and the extract use it. */
 const BACK_SEAT = 99
 /** CAP orientation flights end on the 18th birthday (CAPR 70-1 6.4.2; CAPR 60-1 8.3.1.1). */
@@ -1028,8 +1023,6 @@ export function generateOFlightReport(data: ReportData): ReportResult {
     col('eligibility', 'CAP Flights'),
     ...POWERED_SYLLABI.map(s => col(`syllabus${s.num}`, `Syl ${s.num}`)),
     col('totalPoweredFlights', 'Powered Flights'),
-    col('gliderFlights', 'Glider Flights'),
-    col('balloonFlights', 'Balloon Flights'),
     col('backSeatRides', 'Back Seat'),
     col('completedSyllabi', 'Powered Syllabi Done'),
   ]
@@ -1061,9 +1054,6 @@ export function generateOFlightReport(data: ReportData): ReportResult {
     }
     const powered = POWERED_SYLLABI.map(s => s.num as number)
     row['totalPoweredFlights'] = countOf(powered)
-    row['gliderFlights'] = countOf([...GLIDER_SYLLABI, PARTIAL_GLIDER])
-    row['gliderSyllabiDone'] = GLIDER_SYLLABI.filter(n => countOf([n]) > 0).length
-    row['balloonFlights'] = countOf(BALLOON_SYLLABI)
     row['unreimbursedFlights'] = countOf([UNREIMBURSED])
     row['backSeatRides'] = countOf([BACK_SEAT])
     row['completedSyllabi'] = powered.filter(n => countOf([n]) > 0).length

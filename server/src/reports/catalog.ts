@@ -186,7 +186,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'oflight-status',
       title: 'Orientation Flights Status',
       description:
-        'Powered, glider and balloon orientation flights for all cadets. Cadets who can still fly and never have come first; flights close at 18',
+        'Powered orientation flights for all cadets. Cadets who can still fly and never have come first; flights close at 18',
       icon: 'Plane',
       accent: 'blue',
       tags: ['cadet', 'activities', 'readiness'],

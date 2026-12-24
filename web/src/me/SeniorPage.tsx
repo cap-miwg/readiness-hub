@@ -7,6 +7,7 @@ import { day, monthYear, plural, span } from '../lib'
 import { Notices } from '../shell/Notices'
 import { Page } from '../shell/Page'
 import { LevelDetail } from './Details'
+import { RackNotes } from './RackNotes'
 import { SitDown, SitDownButton } from './SitDown'
 import { EmergencyServices, Gauges, RecordDate, Section, turnoutWords, UnitLink } from './shared'
 
@@ -31,11 +32,11 @@ export function SeniorPage({ r }: { r: MemberRecord }) {
             <p className="sub">{first ? first.detail : 'Nothing on record needs attention.'}</p>
             <RecordDate asOf={r.asOf} brief />
           </div>
-          {r.ribbons.length > 0 && (
+          {r.rack.worn.length > 0 && (
             <div className="breast">
-              <Rack ribbons={r.ribbons} />
+              <Rack ribbons={r.rack.worn} />
               <svg className="pocket" viewBox="0 0 400 70" aria-hidden><path d="M4 4H396V34L200 62 4 34Z" /><path className="stitch" d="M10 10H390V31L200 57 10 31Z" /><circle cx="200" cy="40" r="7" /></svg>
-              <p>{plural(r.ribbons.length, 'ribbon')} on record</p>
+              <p><a href="#rack">{plural(r.rack.worn.length, 'ribbon')}, and why each is here</a></p>
             </div>
           )}
         </div>
@@ -74,6 +75,8 @@ export function SeniorPage({ r }: { r: MemberRecord }) {
       )}
 
       <Section tone="tint" title="Emergency services"><EmergencyServices r={r} /></Section>
+
+      <Section id="rack" title={me ? 'Your ribbons' : 'The ribbons'} lead="In the order they’re worn, highest first."><RackNotes r={r} /></Section>
     </Page>
   )
 }

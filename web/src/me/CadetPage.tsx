@@ -9,6 +9,7 @@ import { Page } from '../shell/Page'
 import { ELEMENTS, reqWord } from '../words'
 import { AchievementDetail } from './Details'
 import { Climb } from './Climb'
+import { RackNotes } from './RackNotes'
 import { SitDown, SitDownButton } from './SitDown'
 import { EmergencyServices, Gauges, RecordDate, Section, turnoutWords, Who } from './shared'
 
@@ -98,12 +99,13 @@ export function CadetPage({ r }: { r: MemberRecord }) {
         <div className="wrap rackband">
           <div>
             <h2>{me ? 'Your rack' : 'The rack'}</h2>
-            <p className="lead">{plural(r.ribbons.length, 'ribbon')} on record in eServices, in the order they’re worn.</p>
+            <p className="lead">{plural(r.rack.worn.length, 'ribbon')}, in the order they’re worn.</p>
             <ul className="acts">{path.activities.map((a, i) => <li key={i}><b>{a.name}</b><span>{[a.location, monthYear(a.completed)].filter(Boolean).join(', ')}</span></li>)}</ul>
           </div>
-          <Rack ribbons={r.ribbons} />
+          <Rack ribbons={r.rack.worn} />
         </div>
       </section>
+      {(r.rack.worn.length > 0 || r.rack.check.length > 0) && <Section title="Why each ribbon is there"><RackNotes r={r} /></Section>}
     </Page>
   )
 }
@@ -183,18 +185,15 @@ function Milestone({ path, me }: { path: NonNullable<MemberRecord['cadet']>; me:
 }
 
 function Flights({ f, me }: { f: NonNullable<MemberRecord['cadet']>['flights']; me: boolean }) {
-  const p = f.powered.filter(x => x.flown).length, g = f.glider.filter(x => x.flown).length
+  const p = f.powered.filter(x => x.flown).length
+  const more = [f.glider > 0 && `${plural(f.glider, 'glider flight')} from before CAP ended that program`, f.backSeat > 0 && plural(f.backSeat, 'back-seat ride')].filter((x): x is string => x !== false)
   return (
     <>
       <p className="lead">
-        {f.closed ? `Orientation flights end at 18. ${plural(p + g, 'front-seat flight')} logged.` : `${plural(p + g, 'front-seat flight')} flown. CAP funds five powered and five glider flights before ${me ? 'you turn' : 'a cadet turns'} 18.`}
-        {f.backSeat > 0 && ` Plus ${plural(f.backSeat, 'back-seat ride')}.`}
+        {f.closed ? `Orientation flights end at 18. ${plural(p, 'front-seat flight')} logged.` : `${p} of 5 front-seat flights flown. CAP pays for all five before ${me ? 'you turn' : 'a cadet turns'} 18.`}
+        {more.length > 0 && ` Plus ${more.join(' and ')}.`}
       </p>
-      <div className={f.closed ? 'flights closed' : 'flights'}>
-        {([['Powered', f.powered], ['Glider', f.glider]] as const).filter(([, l]) => !f.closed || l.some(x => x.flown)).map(([name, list]) => (
-          <div key={name}><h3>{name}</h3><ol>{list.filter(x => !f.closed || x.flown).map(x => <li key={x.syllabus} className={x.flown ? 'on' : undefined}><Plane size={26} aria-hidden /><b>{name === 'Powered' ? x.syllabus - 5 : x.syllabus}</b><span>{name === 'Powered' ? x.title : ''}</span><em>{x.flown ? day(x.flown) : f.closed ? '' : 'Open'}</em></li>)}</ol></div>
-        ))}
-      </div>
+      <ol className="flights">{f.powered.filter(x => !f.closed || x.flown).map(x => <li key={x.syllabus} className={x.flown ? 'on' : undefined}><Plane size={26} aria-hidden /><b>{x.syllabus - 5}</b><span>{x.title}</span><em>{x.flown ? day(x.flown) : 'Open'}</em></li>)}</ol>
     </>
   )
 }

@@ -22,8 +22,8 @@ import type { RequirementKey } from '../domain/constants/cadetConstants.js'
 import type {
   CadetPath, CurrencyItem, CurrencyState, EsQual, EsTrainee, FlightSlot, MemberRecord, NextUp, SeniorLevel, SeniorPath,
 } from '../shared/recordContracts.js'
-import { ACTIVITY_NAMES, CADET_STEPS, ELEMENT_OF, GLIDER, PHASE_NAMES, plainRequirement, POWERED } from '../record/cadetProgram.js'
-import { ribbonsOnRecord } from '../record/ribbons.js'
+import { ACTIVITY_NAMES, CADET_STEPS, ELEMENT_OF, GLIDER_CODES, PHASE_NAMES, plainRequirement, POWERED } from '../record/cadetProgram.js'
+import { buildRack, type RibbonSources } from '../record/ribbons.js'
 import { resolveOwnCapid } from './myProgress.js'
 import { loadOrgInfo } from './scope.js'
 import { isoDate, parseIntParam, unitLabel } from './util.js'
@@ -142,7 +142,7 @@ async function cadetPath(m: MemberRow, now: Date, flights: { syllabus: string; d
       steps, phase, phaseName: PHASE_NAMES[phase], next,
       fitness: { attained, validUntil, daysLeft: daysTo(validUntil, now) },
       flights: {
-        powered: slot(POWERED), glider: slot(GLIDER), backSeat: flights.filter(f => Number(f.syllabus) === 99).length,
+        powered: slot(POWERED), glider: flights.filter(f => GLIDER_CODES.has(Number(f.syllabus))).length, backSeat: flights.filter(f => Number(f.syllabus) === 99).length,
         closed: (ageToday(m.dob, now) ?? 0) >= 18,
       },
       activities,
@@ -240,6 +240,19 @@ export function trackName(raw: string): string {
 
 // --- Assembly ---
 
+const ECHELONS = ['squadron', 'group', 'wing', 'region', 'national'] as const
+/** The highest command held now; squadrons and flights count alike. */
+function commandHeld(rows: readonly { type: string | null; since: Date | null }[]): RibbonSources['command'] {
+  const held = rows.map(r => ({ echelon: ECHELONS.find(e => e.toUpperCase() === r.type?.trim().toUpperCase()) ?? ('squadron' as const), since: realDate(r.since) }))
+  return held.sort((a, b) => ECHELONS.indexOf(b.echelon) - ECHELONS.indexOf(a.echelon))[0] ?? null
+}
+/** "Cadet WCAC Representative" and the like: the highest council a cadet sits on. */
+function councilSeat(duties: readonly string[]): RibbonSources['council'] {
+  const level = { G: 'group', W: 'wing', R: 'region', N: 'national' } as const
+  const seats = duties.flatMap(d => { const c = /^Cadet ([GWRN])CAC/.exec(d)?.[1]; return c ? [level[c as keyof typeof level]] : [] })
+  return seats.sort((a, b) => ECHELONS.indexOf(b) - ECHELONS.indexOf(a))[0] ?? null
+}
+
 /** Mission qualifications worth suggesting. Courses and paperwork items are left out. */
 const START_NEXT = ['GES', 'ICUT', 'GTM3', 'UDF', 'MRO', 'MSA', 'FLM', 'UAST', 'GTM2', 'GTM1', 'GTL', 'MS', 'MO', 'AP', 'UASMP', 'FLS', 'CUL', 'LO', 'PIO', 'GBD', 'AOBD', 'LSC', 'FASC', 'PSC', 'OSC']
 
@@ -250,10 +263,13 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
   const m = mres.rows[0]
   if (!m) return null
 
-  const [training, seniorAwards, cadetAwards, flights, acts, meta, orgs, esClient] = await Promise.all([
+  const [training, seniorAwards, cadetAwards, approvals, commands, councils, flights, acts, meta, orgs, esClient] = await Promise.all([
     pool.query<{ type_crs: string; completed: Date | null }>('SELECT type_crs, completed FROM training WHERE capid = $1', [capid]),
     pool.query<{ award: string; completed: Date | null }>('SELECT award, completed FROM senior_awards WHERE capid = $1', [capid]),
     pool.query<{ award: string; completed: Date | null }>('SELECT award, completed FROM cadet_awards WHERE capid = $1', [capid]),
+    pool.query<{ id: number; approved: Date | null }>(`SELECT cadet_achv_id AS id, min(date_mod) AS approved FROM cadet_achv_aprs WHERE capid = $1 AND status = 'APR' GROUP BY 1`, [capid]),
+    pool.query<{ type: string | null; since: Date | null }>('SELECT o.type, c.date_asg AS since FROM commanders c JOIN organizations o USING (orgid) WHERE c.capid = $1', [capid]),
+    pool.query<{ duty: string }>(`SELECT duty FROM computed_member_duty WHERE capid = $1 AND duty ~ '^Cadet [GWRN]CAC'`, [capid]),
     pool.query<{ syllabus: string; flt_date: Date | null }>('SELECT syllabus, flt_date FROM o_flight WHERE capid = $1', [capid]),
     pool.query<{ type: string; location: string | null; completed: Date | null }>('SELECT type, location, completed FROM cadet_activities WHERE capid = $1 ORDER BY completed DESC', [capid]),
     pool.query<{ d: Date | null }>(`SELECT download_date AS d FROM ingest_runs WHERE status = 'succeeded' AND download_date IS NOT NULL ORDER BY id DESC LIMIT 1`),
@@ -282,7 +298,10 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
   } else {
     if (m.is_senior_scope) ({ path: senior, openTasks } = await seniorPath(m, now))
     const ids: Record<string, number> = { 'WRIGHT BROTHERS': 4, MITCHELL: 10, EARHART: 14, EAKER: 20, SPAATZ: 21 }
-    achievements = cadetAwards.rows.flatMap(a => (ids[a.award] ? [{ id: ids[a.award]!, approved: realDate(a.completed) }] : []))
+    // A former cadet's achievements are in the approvals; the awards file has only the milestones, and only for some.
+    const known = new Map(approvals.rows.map(a => [a.id, realDate(a.approved)]))
+    for (const a of cadetAwards.rows) { const id = ids[a.award]; if (id !== undefined) known.set(id, realDate(a.completed)) }
+    achievements = [...known].map(([id, approved]) => ({ id, approved }))
   }
 
   const seen = await pool.query<{ logged: number; present: number }>(
@@ -362,8 +381,8 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     if (enrolled) nextUp.push({ tone: 'build', title: `Earn ${self ? 'your' : 'a'} ${enrolled.name} Technician rating`, detail: self ? 'You’re enrolled and already hold the duty.' : 'Enrolled, and already holds the duty.' })
   }
 
-  const best = senior?.tracks[0]
   const org = orgs.get(m.orgid)
+  const honors = new Set((m.detail.cadet?.honorCreditAchievements ?? []).map(h => h.achievementId))
   const duties = m.detail.senior
     ? m.detail.senior.duties.map(d => ({ title: d.name, assistant: d.isAsst, unit: d.orgString, since: realDate(d.date) }))
     : (m.detail.cadet?.cadetDuties ?? []).map(d => ({ title: d.duty, assistant: false, unit: d.orgName, since: realDate(d.date) }))
@@ -376,7 +395,15 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     asOf,
     turnout,
     duties,
-    ribbons: ribbonsOnRecord({ isCadet: m.is_cadet_scope, training: trainings, seniorAwards: seniorAwards.rows.map(a => ({ award: a.award, completed: realDate(a.completed) })), achievements, rating: best?.rating ?? 'NONE', ratingSince: senior?.tracks.filter(t => t.rating !== 'NONE').map(t => t.since).filter((d): d is string => d !== null).sort()[0] ?? null }),
+    rack: buildRack({
+      isCadet: m.is_cadet_scope, today: isoDate(now)!, joined: realDate(m.joined), training: trainings,
+      seniorAwards: seniorAwards.rows.map(a => ({ award: a.award, completed: realDate(a.completed) })),
+      achievements: achievements.map(a => ({ ...a, honor: honors.has(a.id) })),
+      activities: acts.rows.map(a => ({ type: a.type, completed: realDate(a.completed) })),
+      tracks: senior?.tracks ?? [], duties: duties.map(d => d.title),
+      levels: (senior?.levels ?? []).flatMap(l => (l.state === 'done' && l.id !== 'L2' ? [{ id: l.id, completed: l.completed }] : [])),
+      command: commandHeld(commands.rows), council: councilSeat(councils.rows.map(r => r.duty)),
+    }),
     nextUp, currency,
     es: { held, training: training_, expired, open },
     cadet, senior,

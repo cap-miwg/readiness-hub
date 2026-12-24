@@ -21,13 +21,13 @@ export function cadetRecord(self: boolean, open: string[] = ['drillTest']): Memb
   return {
     ...base,
     member: { capid: 900001, first: 'Robin', last: 'Sample', grade: 'C/SMSgt', kind: 'cadet', unit: { orgid: 1, name: 'SAMPLE COMPOSITE SQDN', label: 'GLR-XX-001' }, joined: '2025-04-15', self },
-    ribbons: [{ id: 'curry', name: 'Maj Gen John F. Curry Achievement', count: 1, first: '2025-05-01', last: '2025-05-01', star: null }],
+    rack: { worn: [{ id: 'curry', name: 'Maj Gen John F. Curry Achievement', count: 1, first: '2025-05-01', last: '2025-05-01', devices: [], basis: 'record', why: null }], asCadet: [], check: [], earlierCadet: 0 },
     cadet: {
       steps: STEPS.map((grade, i) => ({ id: i + 1, name: [4, 10, 14, 20, 21].includes(i + 1) ? `Milestone ${i + 1}` : `Achievement ${i + 1}`, honors: null, milestone: [4, 10, 14, 20, 21].includes(i + 1), phase: (i < 4 ? 1 : i < 10 ? 2 : i < 14 ? 3 : 4) as 1, grade, ribbon: null, approved: i < at ? '2026-01-01' : null, state: i < at ? 'done' as const : i === at ? 'next' as const : 'ahead' as const })),
       phase: 2, phaseName: 'Leadership',
       next: { id: 8, name: 'Achievement 7', honors: 'Dr. Robert H. Goddard', grade: 'C/CMSgt', newGrade: true, ribbon: 'goddard', requirements, done: requirements.filter(r => r.done).length, total: 4, timeOn: '2026-10-08', timeMet: true },
       fitness: { attained: null, validUntil: null, daysLeft: null },
-      flights: { powered: [6, 7, 8, 9, 10].map(s => ({ syllabus: s, title: 'Flight', flown: null })), glider: [1, 2, 3, 4, 5].map(s => ({ syllabus: s, title: 'Glider', flown: null })), backSeat: 0, closed: false }, activities: [],
+      flights: { powered: [6, 7, 8, 9, 10].map(s => ({ syllabus: s, title: 'Flight', flown: null })), glider: 2, backSeat: 0, closed: false }, activities: [],
     },
   }
 }
@@ -36,7 +36,11 @@ export function seniorRecord(self: boolean): MemberRecord {
   return {
     ...base,
     member: { capid: 900050, first: 'Alex', last: 'Example', grade: 'SMSgt', kind: 'senior', unit: { orgid: 1, name: 'SAMPLE COMPOSITE SQDN', label: 'GLR-XX-001' }, joined: '2016-04-11', self },
-    ribbons: [{ id: 'leadership', name: 'Leadership Award', count: 1, first: null, last: null, star: 'silver' }, { id: 'encampment', name: 'Encampment Ribbon', count: 7, first: null, last: null, star: null }],
+    rack: {
+      worn: [{ id: 'leadership', name: 'Leadership Award', count: 1, first: null, last: null, devices: ['silver-star'], basis: 'rules', why: 'Master in 1 specialty' }, { id: 'encampment', name: 'Encampment Ribbon', count: 7, first: '2012-08-19', last: '2020-07-08', devices: ['silver-clasp', 'bronze-clasp'], basis: 'record', why: '7 encampments on record' }],
+      asCadet: [{ id: 'afa', name: 'Air Force Association Award to Unit Cadet of the Year', count: 1, first: '2015-01-24', last: '2015-01-24', devices: [], basis: 'record', why: 'Listed for cadets only' }],
+      check: [], earlierCadet: 9,
+    },
     nextUp: [{ tone: 'act', title: 'Renew your membership', detail: 'Runs out 31 Dec 2026.' }, { tone: 'build', title: 'Work on Level 5', detail: '2 of 26 done.' }],
     currency: [{ key: 'membership', label: 'Membership', state: 'soon', until: '2099-12-31', daysLeft: 8, windowDays: 365, note: null }, { key: 'cadet-protection', label: 'Cadet Protection', state: 'check', until: '2026-12-10', daysLeft: -4, windowDays: 365, note: 'Basic Course' }],
     es: { held: [{ achvId: 53, code: 'GES', name: 'General Emergency Services', until: null, daysLeft: null, evaluator: false }], training: [{ achvId: 76, code: 'MRO', name: 'Mission Radio Operator', done: 15, total: 15, nextTask: null, until: null }], expired: [], open: [{ achvId: 80, code: 'MSA', name: 'Mission Staff Assistant' }] },

@@ -111,7 +111,8 @@ export const POWERED: readonly [number, string][] = [
   [6, 'Ground handling, takeoff and landing'], [7, 'Normal flight maneuvers'], [8, 'Advanced maneuvers'],
   [9, 'Use of instruments'], [10, 'Weather'],
 ]
-export const GLIDER: readonly [number, string][] = [[1, 'Glider 1'], [2, 'Glider 2'], [3, 'Glider 3'], [4, 'Glider 4'], [5, 'Glider 5']]
+/** Glider syllabi 1 to 5 and the partial-flight code. The program paused 1 Dec 2024 and ended Nov 2025; past flights still count as history. */
+export const GLIDER_CODES: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 50])
 
 /** Only names we are sure of; any other code shows as CAPWATCH writes it. */
 export const ACTIVITY_NAMES: Record<string, string> = {

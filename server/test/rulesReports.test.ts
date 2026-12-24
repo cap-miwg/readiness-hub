@@ -120,7 +120,7 @@ describe('encampment and orientation flights', () => {
     expect(new Map(rows.map(r => [r['capid'], r['hasEncampment']]))).toEqual(new Map([[900301, false], [900300, true], [900302, true]]))
   })
 
-  it('counts glider flights and closes at 18 (CAPR 70-1 6.4.2)', () => {
+  it('counts the powered syllabi and closes at 18 (CAPR 70-1 6.4.2)', () => {
     const flight = (capid: number, syllabus: string) => ({ capid, syllabus, fltDate: yearsAgo(1) })
     const rows = generateOFlightReport(
       data({
@@ -130,7 +130,7 @@ describe('encampment and orientation flights', () => {
     ).rows as Row[]
     // Never flown and still able to comes first; closed comes last.
     expect(rows.map(r => r['capid'])).toEqual([900301, 900300, 900302])
-    expect(rows[1]).toMatchObject({ gliderFlights: 3, gliderSyllabiDone: 2, totalPoweredFlights: 1, backSeatRides: 1, hasAnyFlight: true, eligibility: 'Open' })
+    expect(rows[1]).toMatchObject({ totalPoweredFlights: 1, backSeatRides: 1, hasAnyFlight: true, eligibility: 'Open' })
     expect(rows[2]).toMatchObject({ eligibility: 'Closed at 18', isClosed: true })
   })
 })

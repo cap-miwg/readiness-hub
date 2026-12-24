@@ -1,22 +1,26 @@
-import type { RibbonOnRecord } from '@shared/recordContracts'
+import type { Ribbon as Worn, RibbonDevice } from '@shared/recordContracts'
 import { RIBBON_ART, RIBBON_TEXT } from './ribbons'
 
 const H = 27.3 // 1 3/8 by 3/8 inch
 
+const METAL = { bronze: '#c98a4a', silver: '#eef1f7', gold: '#f0c94a' } as const
+const WORDS: Record<string, string> = { 'bronze-clasp': 'bronze clasp', 'silver-clasp': 'silver clasp', 'bronze-star': 'bronze star', 'silver-star': 'silver star', 'gold-star': 'gold star' }
+/** "silver star, 2 bronze clasps" */
+export function deviceWords(devices: readonly RibbonDevice[]): string {
+  const n = new Map<string, number>()
+  for (const d of devices) { const w = WORDS[d] ?? `${d}-year device`; n.set(w, (n.get(w) ?? 0) + 1) }
+  return [...n].map(([w, c]) => (c > 1 ? `${c} ${w}s` : w)).join(', ')
+}
+
 /** One ribbon bar, cloth and all. `faded` is the not-yet-earned outline. */
-export function Ribbon({ id, label, faded = false, count = 1, star = null }: {
-  id: string; label: string; faded?: boolean; count?: number; star?: 'bronze' | 'silver' | null
-}) {
+export function Ribbon({ id, label, faded = false, devices = [] }: { id: string; label: string; faded?: boolean; devices?: readonly RibbonDevice[] }) {
   const art = RIBBON_ART[id]
   if (!art) return null
   let x = 0
   const text = RIBBON_TEXT[id]
-  // A silver clasp stands for five bronze (CAPR 39-3); at most four devices show.
-  const extra = Math.max(0, count - 1)
-  const clasps = [...Array<string>(Math.floor(extra / 5)).fill('#e4e7ee'), ...Array<string>(extra % 5).fill('#b9793a')].slice(0, 4)
   return (
-    <svg className={faded ? 'ribbon faded' : 'ribbon'} viewBox={`0 0 100 ${H}`} role="img" aria-label={label}>
-      <title>{label}</title>
+    <svg className={faded ? 'ribbon faded' : 'ribbon'} viewBox={`0 0 100 ${H}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      {label && <title>{label}</title>}
       {art.map(([c, w], i) => {
         const r = <rect key={i} x={x} width={w + 0.25} height={H} fill={c} />
         x += w
@@ -25,10 +29,12 @@ export function Ribbon({ id, label, faded = false, count = 1, star = null }: {
       <rect width="100" height={H} fill="url(#rib-weave)" />
       <rect width="100" height={H} fill="url(#rib-light)" />
       {text && <text x="50" y="20" textAnchor="middle" fontSize="18" fontWeight="700" fontStyle="italic" fill={text.color}>{text.text}</text>}
-      {star && <Star x={50} y={H / 2} r={7} fill={star === 'silver' ? '#eef1f7' : '#c98a4a'} />}
-      {clasps.map((c, i) => {
-        const cx = 50 + (i - (clasps.length - 1) / 2) * 13
-        return <path key={i} d={`M${cx} ${H / 2 - 5.5} l5.6 10 h-11.2z`} fill={c} stroke="#0006" strokeWidth=".7" />
+      {devices.map((d, i) => {
+        const cx = 50 + (i - (devices.length - 1) / 2) * 15.5
+        const [metal, shape] = d.split('-') as [keyof typeof METAL, string | undefined]
+        if (shape === 'star') return <Star key={i} x={cx} y={H / 2} r={7} fill={METAL[metal]} />
+        if (shape === 'clasp') return <path key={i} d={`M${cx} ${H / 2 - 5.5} l5.6 10 h-11.2z`} fill={METAL[metal]} stroke="#0007" strokeWidth=".7" />
+        return <text key={i} x="50" y="20.5" textAnchor="middle" fontSize="19" fontWeight="700" fill={METAL.bronze} stroke="#2a1500" strokeWidth=".6" paintOrder="stroke">{d}</text>
       })}
     </svg>
   )
@@ -40,7 +46,7 @@ function Star({ x, y, r, fill }: { x: number; y: number; r: number; fill: string
     const q = i % 2 ? r * 0.42 : r
     return `${(x + q * Math.cos(a)).toFixed(2)},${(y + q * Math.sin(a)).toFixed(2)}`
   }).join(' ')
-  return <polygon points={p} fill={fill} stroke="#0007" strokeWidth=".7" />
+  return <polygon points={p} fill={fill} stroke="#000b" strokeWidth=".9" />
 }
 
 /** Shared gradients; render once near the root. */
@@ -58,16 +64,16 @@ export function ArtDefs() {
 }
 
 /** The rack: rows of three, short row on top, highest precedence first. */
-export function Rack({ ribbons, perRow = 3 }: { ribbons: readonly RibbonOnRecord[]; perRow?: number }) {
+export function Rack({ ribbons, perRow = 3 }: { ribbons: readonly Worn[]; perRow?: number }) {
   const shown = ribbons.filter(r => RIBBON_ART[r.id])
   const top = shown.length % perRow
-  const rows: RibbonOnRecord[][] = top ? [shown.slice(0, top)] : []
+  const rows: Worn[][] = top ? [shown.slice(0, top)] : []
   for (let i = top; i < shown.length; i += perRow) rows.push(shown.slice(i, i + perRow))
   return (
-    <div className="rack" role="group" aria-label={`${shown.length} ribbons on record`}>
+    <div className="rack" role="group" aria-label={`${shown.length} ribbons`}>
       {rows.map((row, i) => (
         <div key={i} className="rack-row" style={{ ['--per' as string]: perRow }}>
-          {row.map(r => <Ribbon key={r.id} id={r.id} count={r.count} star={r.star} label={r.count > 1 ? `${r.name}, ${r.count} times` : r.name} />)}
+          {row.map(r => <Ribbon key={r.id} id={r.id} devices={r.devices} label={[r.name, deviceWords(r.devices)].filter(Boolean).join(', ')} />)}
         </div>
       ))}
     </div>
