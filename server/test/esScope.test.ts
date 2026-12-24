@@ -68,7 +68,7 @@ function fixtureEs(): Jsonified<UnitEsAnalysis> {
         {
           position: 'GTL',
           positionName: 'Ground Team Leader',
-          member: 'Tyler Bielak',
+          member: 'Jordan Farrell',
           capid: 900395,
           impact: 'Cannot field any ground teams without GTL',
           severity: 'high',
@@ -79,7 +79,7 @@ function fixtureEs(): Jsonified<UnitEsAnalysis> {
         {
           priority: 'high',
           area: 'Resilience',
-          recommendation: 'Train backup Ground Team Leader - Tyler Bielak is single point of failure',
+          recommendation: 'Train backup Ground Team Leader - Jordan Farrell is single point of failure',
           impact: 'Cannot field any ground teams without GTL',
         },
       ],
@@ -113,7 +113,7 @@ describe('sanitizeEsForScope', () => {
     const es = fixtureEs()
     const served = sanitizeEsForScope(es, true)
     expect(served).toBe(es)
-    expect(served.risks.singlePointsOfFailure[0]?.member).toBe('Tyler Bielak')
+    expect(served.risks.singlePointsOfFailure[0]?.member).toBe('Jordan Farrell')
   })
 
   it('strips the member field from every SPOF entry at wider scopes', () => {
@@ -128,7 +128,7 @@ describe('sanitizeEsForScope', () => {
   it('scrubs the member name out of the SPOF recommendation sentence', () => {
     const served = sanitizeEsForScope(fixtureEs(), false)
     const rec = served.risks.recommendations[0]?.recommendation ?? ''
-    expect(rec).not.toContain('Tyler Bielak')
+    expect(rec).not.toContain('Jordan Farrell')
     expect(rec).toBe('Train backup Ground Team Leader - single point of failure')
   })
 
