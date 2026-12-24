@@ -47,3 +47,12 @@ test('nothing calls a helper by its old name', () => {
   const page = fs.readFileSync(`${__dirname}/../Index.html`, 'utf8').match(/<\?[\s\S]*?\?>/g).join('\n')
   for (const n of hidden) assert.doesNotMatch(src + page, new RegExp(`\\b${n}\\(`), n)
 })
+test('saving the eServices login works from the editor and leaves no copy in Script Properties', () => {
+  const r = run(OWNER), script = { ESERVICES_USERNAME: ' 123456 ', ESERVICES_PASSWORD: 'p$ss word' }, user = {}
+  r.ctx.PropertiesService = { getScriptProperties: () => ({ getProperty: k => script[k] ?? null, deleteProperty: k => delete script[k] }), getUserProperties: () => ({ setProperty: (k, v) => { user[k] = v } }) }
+  r.ctx.Utilities = { base64Encode: v => Buffer.from(v).toString('base64') }
+  assert.equal(call(r, 'setCapwatchAuthorization').err, undefined)
+  assert.equal(Buffer.from(user.CAPWATCH_AUTHORIZATION, 'base64').toString(), '123456:p$ss word'); assert.deepEqual(script, {})
+  assert.match(call(r, 'setCapwatchAuthorization').err, /ESERVICES_USERNAME/)
+  assert.doesNotMatch(src, /Browser\./)
+})

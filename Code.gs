@@ -1712,29 +1712,27 @@ function setupGoogleAdoptionTrigger() {
 // The default trigger runs at 4 AM Eastern (3 AM CST) to avoid this.
 
 /**
- * One-time setup: store eServices credentials for CAPWATCH API access.
- * Run this from the Apps Script editor. Credentials are stored per-user
- * in UserProperties (not shared with other users or visible in Script Properties).
+ * One-time setup: store the eServices login for CAPWATCH downloads.
+ *
+ * 1. In Project Settings > Script Properties, add ESERVICES_USERNAME and
+ *    ESERVICES_PASSWORD.
+ * 2. Run this from the Apps Script editor. It saves the login in your own
+ *    User Properties and deletes both Script Properties.
+ *
+ * (A pop-up question only works inside a Sheet or Doc, so this can't ask for them.)
  */
 function setCapwatchAuthorization() {
   requireOwner_();
-  const username = Browser.inputBox('CAPWATCH Setup', 'Enter your eServices username:', Browser.Buttons.OK_CANCEL);
-  if (username === 'cancel' || !username) {
-    Logger.log('CAPWATCH authorization setup cancelled (username step).');
-    return;
+  const scriptProperties = PropertiesService.getScriptProperties();
+  const username = String(scriptProperties.getProperty('ESERVICES_USERNAME') || '').trim();
+  const password = String(scriptProperties.getProperty('ESERVICES_PASSWORD') || '');
+  if (!username || !password) {
+    throw new Error('Add ESERVICES_USERNAME and ESERVICES_PASSWORD in Project Settings > Script Properties, then run this again. Both are deleted once the login is saved.');
   }
-
-  const password = Browser.inputBox('CAPWATCH Setup', 'Enter your eServices password:', Browser.Buttons.OK_CANCEL);
-  if (password === 'cancel' || !password) {
-    Logger.log('CAPWATCH authorization setup cancelled (password step).');
-    return;
-  }
-
-  const authorization = Utilities.base64Encode(username + ':' + password);
-  PropertiesService.getUserProperties().setProperty('CAPWATCH_AUTHORIZATION', authorization);
-
-  Logger.log('CAPWATCH authorization saved successfully.');
-  Browser.msgBox('CAPWATCH Setup', 'Authorization saved. You can now run getCapwatch() to test.', Browser.Buttons.OK);
+  PropertiesService.getUserProperties().setProperty('CAPWATCH_AUTHORIZATION', Utilities.base64Encode(username + ':' + password));
+  scriptProperties.deleteProperty('ESERVICES_USERNAME');
+  scriptProperties.deleteProperty('ESERVICES_PASSWORD');
+  Logger.log('Login saved, and removed from Script Properties. Run getCapwatch to test it.');
 }
 
 /**

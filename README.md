@@ -1,7 +1,11 @@
 # CAP Readiness Hub
 
-![Version](https://img.shields.io/badge/version-1.11.0-blue)
+![Version](https://img.shields.io/badge/version-1.11.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
+
+> **This is version 1, and 1.11.1 is its last release.** It still works and you can keep running it. New work happens in [version 3](https://github.com/cap-miwg/readiness-hub), which has its own [upgrade guide](https://github.com/cap-miwg/readiness-hub/blob/main/UPGRADING.md).
+>
+> **Already running v1? Update to 1.11.1 now.** Earlier versions let any signed-in visitor read the keys and passwords the project stores. See [Updating to 1.11.1](#updating-to-1111).
 
 A Google Apps Script web application for Civil Air Patrol units to track member readiness, cadet progression, senior member qualifications, and emergency services status.
 
@@ -17,20 +21,14 @@ Designed primarily for Wings and below, this tool provides dashboards and analyt
 - **Org Chart** - Visual organizational hierarchy with metrics overlay
 - **Reports & Export** - PDF and data exports for unit analysis
 
-## Try It Now (Preview)
+## Updating to 1.11.1
 
-Want to see the Readiness Hub in action before setting up the full version? A **browser-based preview** is available at:
+1. In your Apps Script project, replace the contents of three files with the ones here: `Code.gs`, `ConfigConstants.html` and `Index.html`. If you've changed any of them, keep your changes and rename the helpers as `Code.gs` does here.
+2. Choose **Deploy > Manage deployments**, edit your web app, pick **New version**, and deploy. Saving alone doesn't change what people see.
+3. Replace what earlier versions could have shown: the GitHub token (`GITHUB_TOKEN`), the chatbot key (`CHATBOT_API_KEY`), and the eServices password if you used the CAPWATCH download. Revoke the old ones; don't only add new ones.
+4. While you're in the deployment settings, check that access is limited to **your organization**. The page shows member records.
 
-**[https://cap-miwg.github.io/readiness-hub/](https://cap-miwg.github.io/readiness-hub/)**
-
-1. Export your CAPWATCH data as a ZIP file
-2. Open the preview link above
-3. Click **Import** and upload your ZIP file
-4. Browse all dashboards with your real data
-
-The preview runs entirely in your browser — no data is uploaded to any server. It updates automatically with each new release.
-
-> **Note:** The preview version is read-only and does not include data sync, feedback submission, or other features that require a Google Apps Script backend. For the full experience, follow the setup instructions below.
+Your triggers keep working, and there's nothing to move.
 
 ## Screenshots
 
@@ -78,7 +76,7 @@ Copy the Apps Script project files to a new Google Apps Script project:
 2. Create a new project
 3. Copy only the `.html` and `.gs` files from the **root** of this repository into the project
 
-> **Important:** Do **NOT** copy the `offline/` folder, `.github/` folder, or any non-`.html`/`.gs` files. Those are build infrastructure for the [browser-based preview version](https://cap-miwg.github.io/readiness-hub/) and are not part of the Apps Script project.
+> **Important:** Do **NOT** copy the `offline/` folder, `.github/` folder, or any non-`.html`/`.gs` files. They are not part of the Apps Script project.
 
 ### 2. Configure Required Settings
 
@@ -119,7 +117,7 @@ Configuration is stored securely in Script Properties (not in the code):
 
 **Utility Functions:**
 - `setupScriptProperties()` - Initialize default property values
-- `showCurrentConfig()` - Display current configuration (masks sensitive values)
+- `showCurrentConfig()` - Write the current configuration to the log, without secrets
 
 ### 3. Run Initial Data Sync
 
@@ -134,7 +132,7 @@ Configuration is stored securely in Script Properties (not in the code):
 2. Select type: **Web app**
 3. Configure:
    - Execute as: **Me**
-   - Who has access: **Anyone with access** (or restrict to your organization)
+   - Who has access: **Anyone within your organization**. Never choose anyone with a Google account: the page shows member records, including cadets'.
 4. Click **Deploy** and copy the web app URL
 
 ### 5. Set Up Automated Sync (Recommended)
@@ -223,8 +221,8 @@ If you don't already have CAPWATCH files being placed in your `SOURCE_FOLDER_ID`
 
 1. In Apps Script: Go to **Project Settings** > **Script Properties**
 2. Set `CAPWATCH_ORGID` to your organization ID (e.g., `223` for Michigan Wing)
-3. In the Apps Script editor, select `setCapwatchAuthorization` from the function dropdown and click **Run**
-4. Enter your eServices username and password when prompted
+3. Add two more properties, `ESERVICES_USERNAME` and `ESERVICES_PASSWORD`
+4. In the Apps Script editor, select `setCapwatchAuthorization` from the function dropdown and click **Run**. It saves the login for your account only and deletes those two properties
 5. Test by selecting `getCapwatch` and clicking **Run** — files should appear in your `SOURCE_FOLDER_ID` folder
 
 ### Automated Daily Download + Sync
@@ -303,7 +301,7 @@ This project uses [Semantic Versioning](https://semver.org/) (Major.Minor.Patch)
 - **Minor**: New features and enhancements (backward-compatible)
 - **Patch**: Bug fixes and small tweaks
 
-Current version: **1.11.0** (defined in `ConfigConstants.html`)
+Current version: **1.11.1** (defined in `ConfigConstants.html`)
 
 ### Release Process
 
