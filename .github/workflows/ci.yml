@@ -48,7 +48,7 @@ jobs:
           push: false
           tags: readiness-hub:ci
           build-args: |
-            APP_VERSION=3.0.0-rc.2
+            APP_VERSION=3.0.0
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
