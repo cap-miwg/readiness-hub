@@ -1,0 +1,167 @@
+/**
+ * The member record: everything the "My page" screens show, for a cadet or a
+ * senior, assembled once on the server. Types only; the web imports them.
+ */
+
+export interface RibbonOnRecord {
+  /** Key into the web app's ribbon art (web/src/art/ribbons.ts). */
+  id: string
+  name: string
+  /** Times earned. Devices beyond the first are drawn as clasps. */
+  count: number
+  first: string | null
+  last: string | null
+  star: 'bronze' | 'silver' | null
+}
+
+export type StepState = 'done' | 'next' | 'ahead'
+
+export interface CadetStep {
+  /** CadetAchvID, 1..21. */
+  id: number
+  /** "Achievement 7" or "Billy Mitchell Award". */
+  name: string
+  /** Who the step is named for, when it is named. */
+  honors: string | null
+  milestone: boolean
+  phase: 1 | 2 | 3 | 4
+  grade: string
+  ribbon: string | null
+  approved: string | null
+  state: StepState
+}
+
+export type ElementKey = 'leadership' | 'aerospace' | 'fitness' | 'character' | 'participation'
+
+export interface CadetRequirement {
+  key: string
+  element: ElementKey
+  label: string
+  done: boolean
+  note: string | null
+}
+
+export interface FlightSlot {
+  syllabus: number
+  title: string
+  flown: string | null
+}
+
+export interface CadetPath {
+  steps: CadetStep[]
+  phase: 1 | 2 | 3 | 4 | null
+  phaseName: string | null
+  next: {
+    id: number
+    name: string
+    honors: string | null
+    grade: string
+    newGrade: boolean
+    ribbon: string | null
+    requirements: CadetRequirement[]
+    done: number
+    total: number
+    /** Earliest date time in grade allows; null when no wait applies. */
+    timeOn: string | null
+    timeMet: boolean
+  } | null
+  fitness: { attained: string | null; validUntil: string | null; daysLeft: number | null }
+  flights: { powered: FlightSlot[]; glider: FlightSlot[]; backSeat: number; closed: boolean }
+  activities: { type: string; name: string; location: string | null; completed: string }[]
+}
+
+export interface SeniorLevel {
+  id: 'L1' | 'L2' | 'L3' | 'L4' | 'L5'
+  name: string
+  /** Null for Level II: the Davis Award is a certificate. */
+  ribbon: string | null
+  award: string
+  state: 'done' | 'working' | 'pending' | 'ahead'
+  completed: string | null
+  tasksDone: number
+  tasksTotal: number
+}
+
+export interface SeniorPath {
+  promotion: {
+    nextGrade: string
+    eligible: boolean
+    earliest: string | null
+    gates: {
+      key: 'time' | 'level' | 'duty' | 'membership'
+      label: string
+      met: boolean
+      have: number | null
+      need: number | null
+      detail: string
+    }[]
+  } | null
+  levels: SeniorLevel[]
+  tracks: {
+    name: string
+    rating: 'NONE' | 'TECHNICIAN' | 'SENIOR' | 'MASTER'
+    since: string | null
+    hasDuty: boolean
+  }[]
+}
+
+export type CurrencyState = 'good' | 'soon' | 'check' | 'overdue' | 'missing' | 'open'
+
+export interface CurrencyItem {
+  key: string
+  label: string
+  state: CurrencyState
+  /** When it runs out; null when it does not expire or was never done. */
+  until: string | null
+  daysLeft: number | null
+  /** Length of the validity window in days, for the gauge. */
+  windowDays: number | null
+  note: string | null
+}
+
+export interface EsQual {
+  achvId: number
+  code: string
+  name: string
+  until: string | null
+  daysLeft: number | null
+  evaluator: boolean
+}
+
+export interface EsTrainee {
+  achvId: number
+  code: string
+  name: string
+  done: number
+  total: number
+  nextTask: string | null
+  until: string | null
+}
+
+export interface NextUp {
+  tone: 'act' | 'ready' | 'build'
+  title: string
+  detail: string
+}
+
+export interface MemberRecord {
+  member: {
+    capid: number
+    first: string
+    last: string
+    grade: string
+    kind: 'cadet' | 'senior' | 'other'
+    unit: { orgid: number; name: string; label: string } | null
+    joined: string | null
+    self: boolean
+  }
+  /** CAPWATCH extract date the record reflects. */
+  asOf: string | null
+  duties: { title: string; assistant: boolean; unit: string; since: string | null }[]
+  ribbons: RibbonOnRecord[]
+  nextUp: NextUp[]
+  currency: CurrencyItem[]
+  es: { held: EsQual[]; training: EsTrainee[]; expired: EsQual[] }
+  cadet: CadetPath | null
+  senior: SeniorPath | null
+}

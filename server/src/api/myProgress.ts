@@ -428,7 +428,7 @@ function progressRowOf(r: DbProgressRow): ProgressMemberRow {
 }
 
 /** D11 resolution against the live tables; null = no confident match. */
-async function resolveCapidFor(email: string): Promise<number | null> {
+export async function resolveOwnCapid(email: string): Promise<number | null> {
   const localCapid = capidFromEmail(email)
   let localCapidOnRoster = false
   if (localCapid !== null) {
@@ -461,7 +461,7 @@ async function handleMyProgress(req: FastifyRequest, reply: FastifyReply): Promi
     reply.code(401).send({ error: 'unauthorized' })
     return
   }
-  const capid = await resolveCapidFor(session.email)
+  const capid = await resolveOwnCapid(session.email)
   if (capid === null) {
     reply.send(NOT_MATCHED)
     return

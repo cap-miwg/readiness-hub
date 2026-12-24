@@ -157,12 +157,12 @@ describe('senior level constants', () => {
 })
 
 describe('promotion rules: corrected vs v1 (CAPR 35-5, MIGRATION-V1.md)', () => {
-  it('diffs are exactly the six documented rows', () => {
+  it('diffs are exactly the documented rows', () => {
     // Removed: Lt Col -> Col (special appointment, CAPR 35-5 section 3.2).
     expect(Object.keys(v1PromotionRules).filter(k => !(k in PROMOTION_RULES))).toEqual(['LT COL'])
     expect(Object.keys(PROMOTION_RULES).filter(k => !(k in v1PromotionRules))).toEqual([])
 
-    const unchanged = ['2D LT', '1ST LT', 'FO', 'TFO', 'SSGT', 'TSGT', 'SMSGT']
+    const unchanged = ['2D LT', '1ST LT', 'FO', 'TFO', 'SSGT']
     for (const key of unchanged) {
       expect(PROMOTION_RULES[key], `rule ${key} should be unchanged`).toEqual(v1PromotionRules[key])
     }
@@ -175,11 +175,11 @@ describe('promotion rules: corrected vs v1 (CAPR 35-5, MIGRATION-V1.md)', () => 
     expect(PROMOTION_RULES['MAJ']).toEqual({ ...v1PromotionRules['MAJ'], tigMonths: 60 })
     // SM: fig 2 adds 6 months as a member (v1 had no membership minimum).
     expect(PROMOTION_RULES['SM']).toEqual({ ...v1PromotionRules['SM'], minMembershipMonths: 6 })
-    // MSGT: fig 9 wording for the duty label; everything else identical.
-    expect(PROMOTION_RULES['MSGT']).toEqual({
-      ...v1PromotionRules['MSGT'],
-      dutyReq: 'Squadron/Flight NCO',
-    })
+    // NCOs: fig 9 positions per grade, held rather than served beforehand (6.3).
+    for (const [key, dutyReq] of [['TSGT', 'Squadron/Flight NCO'], ['MSGT', 'NCO Advisor'], ['SMSGT', 'Senior Enlisted Leader']] as const) {
+      const { dutyMonths: _served, ...v1 } = v1PromotionRules[key]!
+      expect(PROMOTION_RULES[key]).toEqual({ ...v1, dutyReq })
+    }
   })
 
   it('normalizeRank maps CAPWATCH rank spellings to rule keys', () => {

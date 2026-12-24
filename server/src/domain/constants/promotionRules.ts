@@ -45,13 +45,15 @@ export const PROMOTION_RULES: Readonly<Record<string, PromotionRule>> = {
   TFO: { next: 'SFO', tigMonths: 30, level: 3 },
   // CAPR 35-5 fig 2: Captain requires 30 months as 1st Lt or SFO (v1 had 0).
   SFO: { next: 'Capt', tigMonths: 30, level: 3 },
-  // CAPR 35-5 figs 8/9 (NCOs, unchanged from v1 except the MSGT label below).
+  // CAPR 35-5 figs 8/9 (NCOs). Section 6.3: members "may only be promoted if
+  // selected for the positions", so the gate is holding the position. The
+  // figure 9 "Minimum Tenure" (2/3/4 years) is served after promotion and is
+  // not a wait before it. CMSgt: "Command NCO" was renamed Senior Enlisted
+  // Leader by CAPR 30-1 ICL 24-07. v2 had these labels one row off.
   SSGT: { next: 'TSgt', tigMonths: 12, level: 2 },
-  TSGT: { next: 'MSgt', tigMonths: 24, level: 3, dutyReq: 'Unit NCO', dutyMonths: 24 },
-  // CAPR 35-5 fig 9 wording is "Squadron/Flight NCO" (v1 labeled it "NCO Advisor"); the
-  // duty-title matcher in domain/senior.ts keeps v1's semantics for this rule.
-  MSGT: { next: 'SMSgt', tigMonths: 36, level: 4, dutyReq: 'Squadron/Flight NCO', dutyMonths: 36 },
-  SMSGT: { next: 'CMSgt', tigMonths: 48, level: 5, dutyReq: 'Command NCO', dutyMonths: 48 },
+  TSGT: { next: 'MSgt', tigMonths: 24, level: 3, dutyReq: 'Squadron/Flight NCO' },
+  MSGT: { next: 'SMSgt', tigMonths: 36, level: 4, dutyReq: 'NCO Advisor' },
+  SMSGT: { next: 'CMSgt', tigMonths: 48, level: 5, dutyReq: 'Senior Enlisted Leader' },
 }
 
 /**

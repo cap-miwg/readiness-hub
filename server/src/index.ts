@@ -59,8 +59,9 @@ async function main() {
 
   // Deployment logo slot (V2-DESIGN-PLAN.md D12): serves the volume-mounted
   // official mark; 404 lets the web app fall back to its neutral placeholder.
-  app.get('/brand/logo', async (_req, reply) => {
-    const file = config.BRAND_LOGO_FILE
+  app.get('/brand/:name', async (req, reply) => {
+    const name = (req.params as { name: string }).name
+    const file = name === 'logo' ? config.BRAND_LOGO_FILE : name === 'logo-white' ? config.BRAND_LOGO_WHITE_FILE : ''
     if (!file || !existsSync(file)) {
       reply.code(404).send({ error: 'no logo configured' })
       return

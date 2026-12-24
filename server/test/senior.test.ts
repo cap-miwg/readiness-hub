@@ -352,21 +352,21 @@ describe('promotion eligibility (corrected CAPR 35-5 rules)', () => {
     expect(result.promotion).toBeNull()
   })
 
-  it('NCO duty-position duration gates the TSgt -> MSgt promotion', () => {
-    const input = emptyInput()
-    input.members = [makeMember({ capid: 107, rank: 'TSgt', rankDate: daysBefore(800) })]
-    input.seniorLevel = [{ capid: 107, lvl: 'LV3', completed: new Date(2020, 0, 1) }]
-    input.dutyPositions = [
-      { capid: 107, duty: 'NCO Something', functArea: null, lvl: null, asst: false, dateMod: daysBefore(400), orgid: 1000 },
-    ]
-    const ds = buildDataset(input)
-    const result = processSenior(ds, ds.memberByCapid.get(107) as MemberRow, ASOF)
-    // 800 days = 26 months TIG (met); duty held 400 days = 13 of 24 months (not met).
-    expect(result.promotion?.isTigMet).toBe(true)
-    expect(result.promotion?.dutyReq).toBe('Unit NCO')
-    expect(result.promotion?.isDutyMet).toBe(false)
-    expect(result.promotion?.currentDutyMonths).toBe(13)
-    expect(result.promotion?.isEligible).toBe(false)
+  it('NCO grades need the position, not months already served in it (CAPR 35-5 6.3, fig 9)', () => {
+    const promote = (rank: string, duty: string) => {
+      const input = emptyInput()
+      input.members = [makeMember({ capid: 107, rank, rankDate: daysBefore(2000) })]
+      input.seniorLevel = [{ capid: 107, lvl: 'LV5', completed: new Date(2020, 0, 1) }]
+      input.dutyPositions = [{ capid: 107, duty, functArea: null, lvl: null, asst: false, dateMod: daysBefore(10), orgid: 1000 }]
+      const ds = buildDataset(input)
+      return processSenior(ds, ds.memberByCapid.get(107) as MemberRow, ASOF).promotion
+    }
+    expect(promote('TSgt', 'Squadron NCO')).toMatchObject({ dutyReq: 'Squadron/Flight NCO', isDutyMet: true })
+    expect(promote('TSgt', 'NCO Advisor')?.isDutyMet).toBe(false)
+    expect(promote('MSgt', 'NCO Advisor')).toMatchObject({ dutyReq: 'NCO Advisor', isDutyMet: true })
+    expect(promote('MSgt', 'Squadron NCO')?.isDutyMet).toBe(false)
+    expect(promote('SMSgt', 'Senior Enlisted Leader')).toMatchObject({ dutyReq: 'Senior Enlisted Leader', isDutyMet: true })
+    expect(promote('SMSgt', 'NCO Advisor')?.isDutyMet).toBe(false)
   })
 })
 

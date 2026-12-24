@@ -13,6 +13,8 @@ const schema = z.object({
    * unset -> the web app renders its neutral placeholder.
    */
   BRAND_LOGO_FILE: z.string().default(''),
+  /** Official all-white version, for use on Symbol Blue. */
+  BRAND_LOGO_WHITE_FILE: z.string().default(''),
   BASE_URL: z.string().default('http://localhost:8080'),
   GOOGLE_CLIENT_ID: z.string().default(''),
   GOOGLE_CLIENT_SECRET: z.string().default(''),

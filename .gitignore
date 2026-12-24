@@ -9,3 +9,7 @@ server/dist/
 _data/
 *.tsbuildinfo
 docker-compose.override.yml
+
+# Machine-local stack for the v3 build (real data, never committed)
+docker-compose.local.yml
+server/public/

@@ -1,6 +1,6 @@
 {
   "name": "readiness-hub-web",
-  "version": "2.0.0-dev",
+  "version": "3.0.0-dev",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,14 +17,12 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.75.5",
-    "chart.js": "^4.4.9",
     "clsx": "^2.1.1",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.2",
     "lucide-react": "^0.510.0",
     "react": "^18.3.1",
-    "react-chartjs-2": "^5.3.0",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.0"
   },
@@ -37,12 +35,9 @@
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.4.1",
     "@vitest/coverage-v8": "^3.2.7",
-    "autoprefixer": "^10.4.21",
     "axe-core": "^4.13.0",
     "jsdom": "^30.0.1",
     "msw": "^2.15.0",
-    "postcss": "^8.5.3",
-    "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.2.7"

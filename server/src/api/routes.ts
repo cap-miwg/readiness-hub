@@ -16,6 +16,7 @@ import { registerMyProgressRoutes } from './myProgress.js'
 import { registerAnnouncementRoutes } from './announcements.js'
 import { registerParticipationRoutes } from './participation.js'
 import { registerLogisticsRoutes } from './logistics.js'
+import { registerRecordRoutes } from './record.js'
 
 export async function registerApi(app: FastifyInstance): Promise<void> {
   registerMetaRoutes(app)
@@ -28,5 +29,6 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   registerAnnouncementRoutes(app)
   registerParticipationRoutes(app)
   registerLogisticsRoutes(app)
+  registerRecordRoutes(app)
   await registerReportRoutes(app)
 }

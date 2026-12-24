@@ -403,20 +403,15 @@ export interface PromotionDetails {
   isEligible: boolean
 }
 
-/**
- * NCO duty requirements match by duty-title substring (v1 Index.html:678-684).
- * The MSGT label changed to CAPR 35-5 fig 9 wording ("Squadron/Flight NCO");
- * its matcher keeps v1's duty-title semantics.
- */
-function dutyTitleMatches(dutyReq: string, dutyNameUpper: string): boolean {
+/** NCO position gates (CAPR 35-5 fig 9), matched on CAPWATCH duty titles. */
+function dutyTitleMatches(dutyReq: string, duty: string): boolean {
   switch (dutyReq) {
-    case 'Unit NCO':
-      return dutyNameUpper.includes('NCO') || dutyNameUpper.includes('SERGEANT')
-    case 'NCO Advisor':
     case 'Squadron/Flight NCO':
-      return dutyNameUpper.includes('NCO ADVISOR')
-    case 'Command NCO':
-      return dutyNameUpper.includes('COMMAND NCO') || dutyNameUpper.includes('SENIOR ENLISTED LEADER')
+      return duty.includes('NCO') && !duty.includes('CADET') && !duty.includes('ADVISOR')
+    case 'NCO Advisor':
+      return duty.includes('NCO ADVISOR')
+    case 'Senior Enlisted Leader':
+      return duty.includes('SENIOR ENLISTED LEADER') || duty.includes('COMMAND NCO')
     default:
       return false
   }
@@ -460,7 +455,7 @@ export function getPromotionDetails(
       const requiredDutyMonths = rules.dutyMonths ?? 0
       isDutyMet = maxMonths >= requiredDutyMonths
       dutyStatusString = isDutyMet
-        ? `Completed (${maxMonths} months)`
+        ? `Holds the position (${maxMonths} months)`
         : `In Progress (${maxMonths} / ${requiredDutyMonths} months)`
     } else {
       dutyStatusString = `Missing Assignment: ${dutyReq}`
