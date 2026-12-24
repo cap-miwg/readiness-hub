@@ -53,7 +53,7 @@ Description=Bring the Readiness Hub to its described state
 After=network-online.target docker.service
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -c "curl -sf --retry 5 -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/startup-script | /bin/bash 2>&1 | tee /dev/ttyS0"
+ExecStart=/bin/bash -c "umask 077; curl -sf --retry 5 -H 'Metadata-Flavor: Google' -o /run/hub-converge.sh http://metadata.google.internal/computeMetadata/v1/instance/attributes/startup-script && /bin/bash /run/hub-converge.sh 2>&1 | tee /dev/ttyS0"
 UNIT
 cat >/etc/systemd/system/hub-converge.timer <<'UNIT'
 [Timer]
@@ -133,7 +133,8 @@ docker image prune -f >/dev/null
 # the name points here and HTTPS still fails, start it over, at most hourly.
 MY_IP=$(meta instance/network-interfaces/0/access-configs/0/external-ip)
 HTTPS=waiting-for-name
-if getent ahostsv4 "$HUB_HOST" | awk '{print $1}' | grep -qxF "$MY_IP"; then
+NAME_IP=$(getent ahostsv4 "$HUB_HOST" | awk 'NR == 1 {print $1}' || true)
+if [ "$NAME_IP" = "$MY_IP" ]; then
   if curl -sf -o /dev/null -m 10 "https://$HUB_HOST/healthz"; then HTTPS=ok
   else
     HTTPS=retrying
@@ -141,5 +142,5 @@ if getent ahostsv4 "$HUB_HOST" | awk '{print $1}' | grep -qxF "$MY_IP"; then
   fi
 fi
 
-HEALTH=$(docker compose -f compose.yml exec -T app node -e "fetch('http://127.0.0.1:8080/healthz').then(async r=>console.log(r.status,await r.text())).catch(e=>console.log('down',e.message))" || echo down)
+HEALTH=$(docker compose -f compose.yml exec -T app node -e "fetch('http://127.0.0.1:8080/healthz').then(async r=>console.log(r.status,await r.text())).catch(e=>console.log('down',e.message))" </dev/null || echo down)
 say "$(date '+%F %R') image ${HUB_IMAGE##*:} sign-in $([ -n "$CLIENT_SECRET" ] && echo set || echo waiting) nightly-login $([ -n "$ES_PASSWORD" ] && echo set || echo waiting) https $HTTPS health $HEALTH"
