@@ -129,5 +129,17 @@ docker compose -f compose.yml up -d --remove-orphans --wait --wait-timeout 240 -
 docker logout "https://${HUB_IMAGE%%/*}" >/dev/null 2>&1 || true
 docker image prune -f >/dev/null
 
+# Caddy waits longer after each failed certificate request, up to hours. Once
+# the name points here and HTTPS still fails, start it over, at most hourly.
+MY_IP=$(meta instance/network-interfaces/0/access-configs/0/external-ip)
+HTTPS=waiting-for-name
+if getent ahostsv4 "$HUB_HOST" | awk '{print $1}' | grep -qxF "$MY_IP"; then
+  if curl -sf -o /dev/null -m 10 "https://$HUB_HOST/healthz"; then HTTPS=ok
+  else
+    HTTPS=retrying
+    if [ -z "$(find /run/hub/https-retry -mmin -60 2>/dev/null)" ]; then touch /run/hub/https-retry; docker compose -f compose.yml restart web >/dev/null 2>&1; fi
+  fi
+fi
+
 HEALTH=$(docker compose -f compose.yml exec -T app node -e "fetch('http://127.0.0.1:8080/healthz').then(async r=>console.log(r.status,await r.text())).catch(e=>console.log('down',e.message))" || echo down)
-say "$(date '+%F %R') image ${HUB_IMAGE##*:} sign-in $([ -n "$CLIENT_SECRET" ] && echo set || echo waiting) nightly-login $([ -n "$ES_PASSWORD" ] && echo set || echo waiting) health $HEALTH"
+say "$(date '+%F %R') image ${HUB_IMAGE##*:} sign-in $([ -n "$CLIENT_SECRET" ] && echo set || echo waiting) nightly-login $([ -n "$ES_PASSWORD" ] && echo set || echo waiting) https $HTTPS health $HEALTH"
