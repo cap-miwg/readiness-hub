@@ -16,7 +16,7 @@ import {
 import { useFetchNow, useUploadAdoption, useUploadZip } from './adminApi'
 
 const FILE_INPUT =
-  'block w-full text-sm text-ink2 file:mr-3 file:rounded-md file:border-0 file:bg-gray20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink hover:file:bg-symbol-20'
+  'block w-full text-sm text-ink2 file:mr-3 file:rounded-md file:border-0 file:bg-gray20 file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-ink hover:file:bg-symbol-20'
 
 const FILE_COLUMNS: Column<IngestResponse['fileStats'][number]>[] = [
   { key: 'file', header: 'File', render: r => <span className="font-mono text-xs">{r.file}</span> },
@@ -64,9 +64,27 @@ export function IngestResultSummary({ result }: { result: IngestResponse }) {
       )}
       {result.fileStats.length > 0 && (
         <DataTable
+          variant="plain"
           columns={FILE_COLUMNS}
           rows={result.fileStats}
           rowKey={r => r.file}
+          mobileCard={file => (
+            <div className="space-y-2" data-testid={`ingest-file-${file.file}`}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p className="min-w-0 break-all font-mono text-sm font-semibold text-ink">{file.file}</p>
+                {file.rejects > 0
+                  ? <VerdictMark kind="action" label="Has rejected rows" />
+                  : <span className="text-xs text-ink2">No rejected rows</span>}
+              </div>
+              <p className="break-all text-xs text-ink2">Table: <span className="font-mono">{file.table}</span></p>
+              <dl className="tnum flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                <div className="flex gap-2"><dt className="text-ink2">Rows</dt><dd className="font-semibold text-ink">{file.rows.toLocaleString()}</dd></div>
+                <div className="flex gap-2"><dt className="text-ink2">Rejected</dt><dd className="font-semibold text-ink">{file.rejects.toLocaleString()}</dd></div>
+                {(file.droppedRows ?? 0) > 0 && <div className="flex gap-2"><dt className="text-ink2">Filtered out</dt><dd className="font-semibold text-ink">{file.droppedRows!.toLocaleString()}</dd></div>}
+              </dl>
+              {file.droppedColumns.length > 0 && <p className="break-words border-t border-hairline pt-2 text-xs text-ink2">Dropped columns: <span className="font-mono [overflow-wrap:anywhere]">{file.droppedColumns.join(', ')}</span></p>}
+            </div>
+          )}
           maxHeight="40vh"
         />
       )}
@@ -84,7 +102,7 @@ function errorText(err: ApiError): string {
   return `${err.status ? `HTTP ${err.status}: ` : ''}${err.message}`
 }
 
-export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
+export default function IngestPanel({ devAuth, ingestAllowed }: { devAuth: boolean; ingestAllowed?: boolean }) {
   const [zipFile, setZipFile] = useState<File | null>(null)
   const [force, setForce] = useState(false)
   const [zipProgress, setZipProgress] = useState(0)
@@ -98,6 +116,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
   const adoption = useUploadAdoption()
 
   const anyRunning = upload.isPending || fetchNow.isPending || adoption.isPending
+  const blocked = ingestAllowed === false
 
   const onUploadZip = () => {
     if (!zipFile) return
@@ -113,15 +132,18 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
 
   return (
     <div className="space-y-4">
-      {devAuth && (
-        <Banner kind="warn">
-          AUTH_MODE=dev refuses real-data ingest unless the server sets
-          DEV_ALLOW_REAL_INGEST=true. Uploads will return 403 until then.
+      {(blocked || (devAuth && ingestAllowed === undefined)) && (
+        <Banner kind={blocked ? 'warn' : 'info'}>
+          <div id="ingest-capability-note">
+            {blocked ? 'Imports are disabled for this session by the server. Existing data remains available.' : 'Development sign-in is active. The server may require an explicit setting before accepting imports.'}
+            <details className="mt-2 text-sm"><summary className="cursor-pointer font-medium">Deployment details</summary><p className="mt-1">In development mode, CAPWATCH and adoption imports require DEV_ALLOW_REAL_INGEST=true. Administrative access is also required.</p></details>
+          </div>
         </Banner>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card titleAs="h2"
+      <p className="text-sm leading-relaxed text-ink2">Choose an extract source below. Workspace adoption can be updated separately.</p>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Card titleAs="h3"
           title={
             <span className="flex items-center gap-2">
               <FileArchive className="h-4 w-4 text-ink2" aria-hidden /> CAPWATCH Zip Upload
@@ -133,7 +155,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
               Upload a CAPWATCH extract zip (up to 250 MB). The dataset swaps in atomically after
               compute succeeds; a failed run leaves the current data untouched.
             </p>
-            <label className="kicker block text-ink">
+            <label className="block space-y-2 text-sm font-semibold text-ink">
               CAPWATCH extract zip
               <input
                 type="file"
@@ -143,7 +165,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                 className={FILE_INPUT}
               />
             </label>
-            <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-ink">
+            <label className="flex cursor-pointer select-none items-start gap-3 rounded-lg border border-hairline bg-gray20 p-3 text-sm text-ink">
               <input
                 type="checkbox"
                 checked={force}
@@ -151,14 +173,15 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                 data-testid="ingest-force-toggle"
                 className="rounded accent-symbol"
               />
-              Force re-ingest even if this extract's DownLoadDate is not newer
+              Allow an extract with the same or an earlier date
             </label>
             <Button
               variant="primary"
               size="lg"
               data-testid="ingest-zip-upload"
               onClick={onUploadZip}
-              disabled={!zipFile || anyRunning}
+              disabled={blocked || !zipFile || anyRunning}
+              aria-describedby={blocked ? "ingest-capability-note" : undefined}
             >
               {upload.isPending ? <Spinner /> : <Upload className="h-4 w-4" aria-hidden />}
               {upload.isPending
@@ -174,7 +197,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
         </Card>
 
         <div className="space-y-4">
-          <Card titleAs="h2"
+          <Card titleAs="h3"
             title={
               <span className="flex items-center gap-2">
                 <CloudDownload className="h-4 w-4 text-ink2" aria-hidden /> eServices Fetch
@@ -192,7 +215,8 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                 size="lg"
                 data-testid="ingest-fetch-now"
                 onClick={() => fetchNow.mutate({ force })}
-                disabled={anyRunning}
+                disabled={blocked || anyRunning}
+                aria-describedby={blocked ? "ingest-capability-note" : undefined}
               >
                 {fetchNow.isPending ? <Spinner /> : <CloudDownload className="h-4 w-4" aria-hidden />}
                 {fetchNow.isPending ? 'Fetching and ingesting...' : 'Fetch now'}
@@ -204,7 +228,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
             </div>
           </Card>
 
-          <Card titleAs="h2"
+          <Card titleAs="h3"
             title={
               <span className="flex items-center gap-2">
                 <FileSpreadsheet className="h-4 w-4 text-ink2" aria-hidden /> Google Adoption CSVs
@@ -213,9 +237,9 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
           >
             <div className="space-y-3">
               <p className="text-sm text-ink2">
-                Optional sideload for the Unit Overview adoption section. Upload one or both CSVs.
+                Update Workspace adoption figures separately from CAPWATCH. Upload the statistics CSV, the users CSV, or both.
               </p>
-              <label className="kicker block text-ink">
+              <label className="block space-y-2 text-sm font-semibold text-ink">
                 Stats CSV (GoogleAdoptionStats.csv)
                 <input
                   type="file"
@@ -225,7 +249,7 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                   className={`mt-1 font-sans font-normal normal-case tracking-normal ${FILE_INPUT}`}
                 />
               </label>
-              <label className="kicker block text-ink">
+              <label className="block space-y-2 text-sm font-semibold text-ink">
                 Users CSV (GoogleAdoptionUsers.csv)
                 <input
                   type="file"
@@ -240,7 +264,8 @@ export default function IngestPanel({ devAuth }: { devAuth: boolean }) {
                 size="lg"
                 data-testid="ingest-adoption-upload"
                 onClick={onUploadAdoption}
-                disabled={(!statsFile && !usersFile) || anyRunning}
+                disabled={blocked || (!statsFile && !usersFile) || anyRunning}
+                aria-describedby={blocked ? "ingest-capability-note" : undefined}
               >
                 {adoption.isPending ? <Spinner /> : <Upload className="h-4 w-4" aria-hidden />}
                 {adoption.isPending ? `Uploading ${adoptionProgress}%` : 'Upload adoption data'}

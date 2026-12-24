@@ -131,6 +131,7 @@ export function useMeta(enabled = true) {
     queryFn: () => apiFetch<Meta>('/api/meta'),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: true,
     enabled,
   })
 }

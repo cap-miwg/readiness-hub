@@ -16,6 +16,7 @@
  */
 import { useState } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { screen, within } from '@testing-library/react'
 import { renderWithProviders } from '../../test/render'
 import { server } from '../../test/msw'
@@ -121,7 +122,7 @@ describe('MemberProfileModal', () => {
     expect(text).not.toMatch(RAW_TIMESTAMP)
     expect(text).not.toMatch(RAW_ISO_DATE)
     // The promotion block and assignments also go through fmtDate.
-    expect(text).toContain(`TIG met on: ${expectedDate(2028, 2, 20)}`)
+    expect(text).toContain(`TIG eligible on: ${expectedDate(2028, 2, 20)}`)
     expect(text).toContain(`Assigned: ${expectedDate(2023, 1, 10)}`)
     expect(text).toContain(`Awarded: ${expectedDate(2022, 11, 2)}`)
   })
@@ -202,7 +203,7 @@ describe('MemberProfileModal', () => {
 
     await user.click(screen.getByTestId('profile-level-card-L2P1'))
     await screen.findByTestId('level-detail-modal')
-    expect(screen.getByRole('dialog', { name: `Level 2 Part 1 · ${SENIOR_TITLE}` })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Level 2 Part 1' })).toHaveAccessibleDescription(SENIOR_TITLE)
     expect(await screen.findByTestId('level-detail-groups')).toHaveTextContent('Core tasks')
   })
 
@@ -239,4 +240,59 @@ describe('MemberProfileModal', () => {
     const cadet = await openCadet()
     await expectNoA11yViolations(cadet.container)
   })
+})
+
+
+it('distinguishes an unrecorded cadet phase and validity date without repeating the same status', async () => {
+  const cadet = cadetProfile.detail.cadet!
+  server.use(http.get(`/api/members/${CADET_CAPID}`, () => HttpResponse.json({
+    ...cadetProfile, cadetState: 'NOT_STARTED',
+    detail: { ...cadetProfile.detail, cadet: {
+      ...cadet, phase: 0,
+      promotion: { ...cadet.promotion, message: 'Not started' },
+      hfz: cadet.hfz ? { ...cadet.hfz, validUntil: null } : null,
+    } },
+  })))
+  const { dialog } = await openCadet()
+  expect(within(dialog).getByText('Phase not recorded')).toBeInTheDocument()
+  expect(within(dialog).queryByText('Phase 0')).not.toBeInTheDocument()
+  const next = within(dialog).getByText('Next achievement').parentElement!
+  expect(within(next).getAllByText('Not started')).toHaveLength(1)
+  expect(screen.getByTestId('cadet-hfz')).not.toHaveTextContent('Valid until:')
+})
+
+it('labels promotion readiness separately from checklist progress and achievement approval', async () => {
+  const cadet = cadetProfile.detail.cadet!
+  const requirements = cadet.nextRequirements!.requirements.map(requirement => ({
+    ...requirement,
+    completed: requirement.key === 'timeInGrade',
+    value: requirement.key === 'timeInGrade' ? 'No time in grade requirement' : null,
+  }))
+  server.use(
+    http.get(`/api/members/${CADET_CAPID}`, () => HttpResponse.json({
+      ...cadetProfile, cadetState: 'NOT_STARTED',
+      detail: { ...cadetProfile.detail, cadet: {
+        ...cadet, phase: 0, currentAchievement: 0, approvedAchievements: [], nextAchievement: 1,
+        nextAchievementName: 'Achievement 1 (Curry)',
+        promotion: { state: 'NOT_STARTED', message: 'Not started' },
+        nextRequirements: { achievementId: 1, requirements, completed: requirements.filter(r => r.completed), pending: requirements.filter(r => !r.completed), completionPercent: 12.5 },
+      } },
+    })),
+    http.get(`/api/members/${CADET_CAPID}/achievement/1`, () => HttpResponse.json({
+      capid: CADET_CAPID, achievementId: 1, publicNumber: 1, name: 'Achievement 1 (Curry)',
+      rank: 'C/Amn', approved: false, completed: 1, total: 8, completionPercent: 12.5, requirements,
+    })),
+  )
+  const { user, dialog } = await openCadet()
+  const next = within(dialog).getByText('Next achievement').parentElement!
+  expect(within(next).getByText('Promotion readiness:')).toBeInTheDocument()
+  expect(within(next).getByText('Not started')).toBeInTheDocument()
+  expect(screen.getByTestId('cadet-requirements')).toHaveTextContent('1 of 8 complete')
+  expect(screen.getByTestId('cadet-tig')).toHaveTextContent('The next achievement record has no time in grade requirement.')
+  expect(screen.getByTestId('cadet-tig')).toHaveTextContent('Standard TIG date:')
+  await user.click(screen.getByTestId('cadet-phase-timeline').querySelector('button')!)
+  const detail = await screen.findByTestId('cadet-achievement-modal')
+  expect(await within(detail).findByText('Approval not recorded')).toBeInTheDocument()
+  expect(within(detail).getByText('1 of 8 requirements complete')).toBeInTheDocument()
+  expect(within(detail).queryByText('In progress')).not.toBeInTheDocument()
 })

@@ -22,7 +22,7 @@ export default function MilestoneAwardsCard({ cadet }: MilestoneAwardsCardProps)
   return (
     <div
       data-testid="cadet-milestones"
-      className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+      className="grid grid-cols-1 gap-x-6 sm:grid-cols-2"
     >
       {CADET_MILESTONES.map(milestone => {
         const award = cadet.milestoneAwards.find(a => milestoneAwardMatches(a.award, milestone))
@@ -31,8 +31,8 @@ export default function MilestoneAwardsCard({ cadet }: MilestoneAwardsCardProps)
           <div
             key={milestone.achievementId}
             className={clsx(
-              'rounded-md border p-3',
-              earned ? 'border-symbol' : 'border-hairline',
+              'flex items-center justify-between gap-4 border-b border-hairline py-3',
+              earned ? 'text-ink' : 'text-ink2',
             )}
           >
             <div className="flex items-center gap-1.5">
@@ -43,14 +43,14 @@ export default function MilestoneAwardsCard({ cadet }: MilestoneAwardsCardProps)
               )}
               <span
                 className={clsx(
-                  'font-display text-[13px] font-semibold leading-tight',
+                  'font-display text-sm font-semibold leading-tight',
                   earned ? 'text-ink' : 'text-ink2',
                 )}
               >
                 {milestone.short}
               </span>
             </div>
-            <div className="tnum mt-1 text-[11px] text-ink2">
+            <div className="tnum text-right text-xs text-ink2">
               {earned ? (
                 <>
                   {award?.awardNo != null && award.awardNo !== '' ? (

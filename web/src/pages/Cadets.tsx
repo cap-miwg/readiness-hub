@@ -4,9 +4,10 @@ import clsx from 'clsx'
 import { GraduationCap, Printer, Star } from 'lucide-react'
 import type { CadetRow, CadetsResponse, OrgTreeNode } from '@shared/contracts'
 import { apiFetch, useOrgs, type ApiError } from '../api/client'
-import { useFlagParam, useListParam, useOrgScope, useParamPatch } from '../lib/urlState'
+import { useFlagParam, useListParam, useOrgScope, useParamPatch, useStringParam, type ParamPatch } from '../lib/urlState'
 import {
   Banner,
+  Button,
   DataTable,
   EmptyState,
   Figure,
@@ -22,6 +23,10 @@ import MemberProfileModal from '../features/members/MemberProfileModal'
 import CadetPhaseStrip from '../features/members/CadetPhaseStrip'
 import CadetNextBar from '../features/members/CadetNextBar'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
+import { ProgramHeader, ProgramOverview, WorkView, RosterTools, CardDirectory, ActiveFilters } from '../features/roster/RosterWorkspace'
+import { CadetBriefCard } from '../features/roster/MemberBriefCards'
+import { cadetInView } from '../features/roster/workViews'
+import RosterSearch, { matchesMember } from '../features/roster/RosterSearch'
 import CrossUnitTag from '../features/roster/CrossUnitTag'
 import EsCell from '../features/roster/EsCell'
 import {
@@ -162,6 +167,11 @@ export default function Cadets() {
   const [phases, setPhases] = useListParam('phase')
   const [testNight, setTestNight] = useFlagParam('testNight')
   const patchParams = useParamPatch()
+  const [memberQuery, setMemberQuery] = useStringParam('q')
+  const [focus, setFocus] = useStringParam('focus')
+  const [viewParam, setView] = useStringParam('view')
+  const view = viewParam === 'roster' ? 'roster' : 'cards'
+  const [filtersOpen, setFiltersOpen] = useFlagParam('filters')
 
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
 
@@ -176,16 +186,19 @@ export default function Cadets() {
     return p.toString()
   }, [scope.descendants, states, ranks, duties, phases])
 
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
   const filteredQ = useCadetsQuery(orgid, filterSearch)
+  const visibleRows = useMemo(() => (filteredQ.data?.rows ?? []).filter(row => matchesMember(row, memberQuery ?? '') && cadetInView(row, focus, todayIso)), [filteredQ.data, memberQuery, focus, todayIso])
   const baseQ = useCadetsQuery(orgid, baseSearch)
 
   const activeFilterCount = states.length + ranks.length + duties.length + phases.length
 
   // One navigation for all four keys: sequential setters each computed from
   // the render-time params, so only the last one survived a "Reset all".
-  const resetFilters = useCallback(() => {
-    patchParams({ state: null, rank: null, duty: null, phase: null })
+  const selectWorkView = useCallback((next: ParamPatch = {}) => {
+    patchParams({ state: null, rank: null, duty: null, phase: null, focus: null, q: null, ...next })
   }, [patchParams])
+  const resetFilters = useCallback(() => selectWorkView(), [selectWorkView])
 
   const stateSetActive = useCallback(
     (target: readonly CadetState[]) =>
@@ -228,19 +241,18 @@ export default function Cadets() {
     [orgLabels],
   )
 
-  // Display-time cutoff for the blocker derivation (HFZ lapsed, TIG future).
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
 
-  // Tile rollup over the filtered rows, from the same blocker engine as the
+
+  // Work-view counts cover the full unit scope, from the same blocker engine as the
   // per-row chips (shared.ts cadetTileRollup) so the two can never disagree.
   const rollup = useMemo(
-    () => cadetTileRollup(filteredQ.data?.rows ?? [], todayIso),
-    [filteredQ.data, todayIso],
+    () => cadetTileRollup(baseQ.data?.rows ?? [], todayIso),
+    [baseQ.data, todayIso],
   )
 
   const testNightGroups = useMemo(
-    () => groupForTestNight(filteredQ.data?.rows ?? []),
-    [filteredQ.data],
+    () => groupForTestNight(visibleRows),
+    [visibleRows],
   )
 
   const columns = useMemo((): Column<CadetRow>[] => {
@@ -381,14 +393,13 @@ export default function Cadets() {
   }
 
   const data = filteredQ.data
-  const tiles = data?.tiles
+  const tiles = baseQ.data?.tiles
+  const unknownPhaseCount = baseQ.data?.rows.filter(row => !['1', '2', '3', '4'].includes(row.phase ?? '')).length ?? 0
   const pendingValue = filteredQ.isPending ? '...' : null
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Cadet Dashboard"
-        subtitle="Milestones, promotion eligibility, HFZ, leadership billets"
+      <ProgramHeader eyebrow="Cadet programs" title="Cadet Dashboard"
         actions={
           <>
             <button
@@ -397,7 +408,7 @@ export default function Cadets() {
               aria-pressed={testNight}
               onClick={() => setTestNight(!testNight)}
               className={clsx(
-                'rounded-md border px-3 py-1.5 text-sm font-medium transition-colors print:hidden',
+                'rounded-md border min-h-11 px-3 py-1.5 text-sm font-medium transition-colors print:hidden',
                 testNight
                   ? 'border-symbol text-symbol'
                   : 'border-hairline bg-paper text-ink hover:border-muted',
@@ -417,7 +428,7 @@ export default function Cadets() {
             )}
           </>
         }
-      />
+      >Turn each cadet’s progress into a plan for the next meeting.</ProgramHeader>
 
       {orgsQ.error && (
         <Banner kind="error">Could not load the unit tree: {orgsQ.error.message}</Banner>
@@ -428,8 +439,36 @@ export default function Cadets() {
         </Banner>
       )}
 
-      <Panel className="space-y-5 print:hidden">
-      <div
+      <div className="print:hidden"><ProgramOverview total={<span data-testid="cadets-tile-total">{baseQ.isPending ? "..." : baseQ.data?.total ?? 0}</span>} noun="cadets" scope={`${unitNameOf(orgid ?? 0)}${scope.descendants ? ' · including sub-units' : ''}`} testid="cadet-tiles">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-xl font-semibold text-ink">Cadet progression</h2><span className="text-xs text-ink2">Full unit scope</span></div>
+        <div className="grid grid-cols-4 gap-2 sm:gap-4" data-testid="cadet-phase-chips">
+          {(['1','2','3','4'] as const).map((phase,index)=>{
+            const count=tiles?.phases[phase]??0
+            const percent=baseQ.data?.rows.length ? Math.min(100,count/baseQ.data.rows.length*100):0
+            return <button type="button" key={phase} data-testid={`cadet-phase-chip-${phase}`} aria-pressed={phases.includes(phase)} onClick={()=>togglePhase(phase)} title={`Phase ${PHASE_LABELS[phase]}: click to filter`} className={clsx('min-h-20 rounded-lg px-2 pb-2 pt-3 text-left transition-colors',phases.includes(phase)?'bg-symbol-20 ring-1 ring-symbol':'hover:bg-sunken')}>
+              <span className="flex items-baseline justify-between gap-1"><span className="tnum font-display text-[32px] font-semibold leading-none text-ink">{count}</span><span className="font-display text-sm text-ink2">{PHASE_LABELS[phase]}</span></span>
+              <span className="relative my-2 block h-1.5 overflow-hidden rounded-full bg-hairline" aria-hidden><span className="absolute inset-y-0 left-0 rounded-full bg-symbol" style={{width:`${percent}%`}} /></span>
+              <span className="font-display text-sm font-semibold text-ink2">{['Learning','Leadership','Command','Executive'][index]}</span>
+            </button>
+          })}
+        </div>
+        <p className="mt-2 text-xs text-ink2">Select a phase to focus the roster.{unknownPhaseCount>0&&<span className="tnum"> {unknownPhaseCount} phase not recorded.</span>}</p>
+      </ProgramOverview></div>
+
+      <section aria-label="Cadet work views" className="space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-xl font-semibold text-ink">Follow-up views</h2><span className="text-xs text-ink2">Starting points for this unit</span></div>
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+          <WorkView active={!focus && activeFilterCount===0 && !memberQuery} count={baseQ.data?.rows.length??0} onClick={()=>selectWorkView({focus:null,state:null})}>All cadets</WorkView>
+          <WorkView testid="cadets-tile-ready" active={stateSetActive(['READY'])} count={rollup.ready} onClick={()=>selectWorkView({focus:null,state:stateSetActive(['READY'])?null:['READY']})}>Ready</WorkView>
+          <WorkView active={stateSetActive(['NEARLY_READY'])} count={(baseQ.data?.rows??[]).filter(row=>row.state==='NEARLY_READY').length} onClick={()=>selectWorkView({focus:null,state:stateSetActive(['NEARLY_READY'])?null:['NEARLY_READY']})}>Close to promotion</WorkView>
+          <WorkView testid="cadets-tile-hfz" active={focus==='hfz'} count={rollup.blockedHfz} onClick={()=>selectWorkView({focus:focus==='hfz'?null:'hfz',state:null})}>HFZ follow-up</WorkView>
+          <WorkView testid="cadets-tile-tig" active={stateSetActive(['TIME_PENDING'])} count={rollup.blockedTig} onClick={()=>selectWorkView({focus:null,state:stateSetActive(['TIME_PENDING'])?null:['TIME_PENDING']})}>Time in grade</WorkView>
+          <WorkView title="90 or more days since the last recorded promotion; excludes completed Spaatz" active={focus==='check-in'} count={(baseQ.data?.rows??[]).filter(row=>cadetInView(row,'check-in',todayIso)).length} onClick={()=>selectWorkView({focus:focus==='check-in'?null:'check-in',state:null})}>90-day check-in</WorkView>
+        </div>
+      </section>
+
+      <div className="print:hidden"><RosterTools view={view} onViewChange={setView} filtersOpen={filtersOpen} onFiltersToggle={()=>setFiltersOpen(!filtersOpen)} filterCount={activeFilterCount} search={<RosterSearch compact query={memberQuery ?? ''} onChange={value => setMemberQuery(value || null)} count={visibleRows.length} total={data?.rows.length ?? 0} />}>
+        {filtersOpen && <div className="rounded-xl border border-hairline bg-paper p-4">      <div
         className="flex flex-wrap items-center gap-2"
         data-testid="cadet-filter-bar"
       >
@@ -465,100 +504,11 @@ export default function Cadets() {
           </button>
         )}
       </div>
+</div>}
+      </RosterTools></div>
 
-      <FigureStrip
-        className="print:hidden lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.6fr)]"
-        data-testid="cadet-tiles"
-      >
-        <FigureCell at="lg" data-testid="cadets-tile-total">
-          <Figure value={pendingValue ?? (data?.total ?? 0)} label="Total" delta="Cadets in scope" />
-        </FigureCell>
-        <FigureCell
-          at="lg"
-          data-testid="cadets-tile-ready"
-          title="Cadets who have completed all requirements and are eligible for promotion"
-        >
-          <FigureButton
-            value={pendingValue ?? rollup.ready}
-            label="Ready"
-            active={stateSetActive(['READY'])}
-            onClick={() => toggleStateSet(['READY'])}
-            title="Cadets who have completed all requirements and are eligible for promotion"
-          />
-        </FigureCell>
-        <FigureCell
-          at="lg"
-          data-testid="cadets-tile-hfz"
-          title="Cadets whose next promotion is blocked by a missing or lapsed HFZ credit"
-        >
-          <Figure
-            value={pendingValue ?? rollup.blockedHfz}
-            label="Blocked by HFZ"
-            delta="Missing or lapsed"
-          />
-        </FigureCell>
-        <FigureCell
-          at="lg"
-          data-testid="cadets-tile-tig"
-          title="Cadets waiting only on time in grade"
-        >
-          <FigureButton
-            value={pendingValue ?? rollup.blockedTig}
-            label="Blocked by TIG"
-            active={stateSetActive(['TIME_PENDING'])}
-            onClick={() => toggleStateSet(['TIME_PENDING'])}
-            title="Cadets waiting only on time in grade"
-          />
-        </FigureCell>
-        <FigureCell
-          at="lg"
-          data-testid="cadets-tile-inprogress"
-          title="Cadets still working requirements for their next achievement"
-        >
-          <FigureButton
-            value={pendingValue ?? rollup.inProgress}
-            label="In progress"
-            active={stateSetActive(['IN_PROGRESS'])}
-            onClick={() => toggleStateSet(['IN_PROGRESS'])}
-            title="Cadets still working requirements for their next achievement"
-          />
-        </FigureCell>
-        <FigureCell at="lg" data-testid="cadet-phase-chips">
-          <div className="flex items-end gap-3">
-            {(['1', '2', '3', '4'] as const).map(phase => {
-              const active = phases.includes(phase)
-              return (
-                <button
-                  key={phase}
-                  type="button"
-                  data-testid={`cadet-phase-chip-${phase}`}
-                  onClick={() => togglePhase(phase)}
-                  title={`Phase ${PHASE_LABELS[phase] ?? phase}: click to filter`}
-                  aria-pressed={active}
-                  className={clsx(
-                    'flex flex-col items-center border-b-2 px-0.5 pb-1 transition-colors',
-                    active ? 'border-symbol' : 'border-transparent hover:border-hairline',
-                  )}
-                >
-                  <span
-                    className={clsx(
-                      'tnum font-display text-[22px] font-medium leading-none',
-                      active ? 'text-symbol' : 'text-ink',
-                    )}
-                  >
-                    {tiles?.phases[phase] ?? 0}
-                  </span>
-                  <span className={clsx('kicker mt-1', active ? 'text-symbol' : 'text-ink2')}>
-                    {PHASE_LABELS[phase]}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="kicker mt-1.5 text-ink">Phases</div>
-        </FigureCell>
-      </FigureStrip>
-      </Panel>
+      <ActiveFilters items={[...states.map(value=>({label:`Status: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({state:states.filter(item=>item!==value)})})),...ranks.map(value=>({label:`Rank: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({rank:ranks.filter(item=>item!==value)})})),...duties.map(value=>({label:`Duty: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({duty:duties.filter(item=>item!==value)})})),...phases.map(value=>({label:`Phase: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({phase:phases.filter(item=>item!==value)})})),...(focus?[{label:({hfz:"HFZ follow-up","check-in":"90-day check-in"} as Record<string,string>)[focus] ?? focus,remove:()=>setFocus(null)}]:[])]} onReset={resetFilters} />
+      <p className="tnum text-sm text-ink2" data-testid="roster-result-count">{visibleRows.length} members{memberQuery ? ` matching “${memberQuery}”` : " in this view"} · select a name to open their record</p>
 
       {filteredQ.isPending && orgid !== null ? (
         <div className="flex justify-center py-16">
@@ -572,7 +522,7 @@ export default function Cadets() {
                 icon={GraduationCap}
                 title="No cadets match"
                 message={
-                  activeFilterCount > 0
+                  (memberQuery ?? '').trim() !== '' ? 'No names or CAPIDs match this search.' : activeFilterCount > 0
                     ? 'The active filters exclude every cadet in this scope.'
                     : 'This scope has no cadets.'
                 }
@@ -607,9 +557,9 @@ export default function Cadets() {
         )
       ) : (
         data !== undefined && (
-          <DataTable
+          view === 'cards' ? <CardDirectory rows={visibleRows} rowKey={row=>row.capid} resetKey={`${orgid}|${filterSearch}|${memberQuery}|${focus}`} render={row=><CadetBriefCard row={row} charter={charterOfOrg(row.orgid) || unitNameOf(row.orgid)} todayIso={todayIso} onOpen={()=>setProfileCapid(row.capid)} />} empty={<EmptyState title="No cadets in this view" message="Try a different name or adjust your filters." action={<Button variant="secondary" onClick={resetFilters}>Reset view</Button>} />} /> : <DataTable
             columns={columns}
-            rows={data.rows}
+            rows={visibleRows}
             rowKey={r => r.capid}
             onRowClick={r => setProfileCapid(r.capid)}
             initialSort={{ key: 'cadet', dir: 'asc' }}
@@ -642,13 +592,15 @@ export default function Cadets() {
                 icon={GraduationCap}
                 title="No cadets match"
                 message={
-                  activeFilterCount > 0
+                  (memberQuery ?? '').trim() !== '' ? 'No names or CAPIDs match this search.' : activeFilterCount > 0
                     ? 'The active filters exclude every cadet in this scope.'
                     : 'This scope has no cadets.'
                 }
                 diagnostic={`GET /api/orgs/${orgid}/cadets${filterSearch !== '' ? `?${filterSearch}` : ''} returned ${data.total} in scope, 0 after filters`}
                 action={
-                  activeFilterCount > 0 ? (
+                  (memberQuery ?? '').trim() !== '' ? (
+                    <Button variant="secondary" onClick={() => setMemberQuery(null)}>Clear member search</Button>
+                  ) : activeFilterCount > 0 ? (
                     <button
                       type="button"
                       onClick={resetFilters}

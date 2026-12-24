@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { config } from '../config.js'
+import { ingestAllowedFor } from './ingestCapability.js'
 import type { MeResponse } from '../shared/contracts.js'
 import { audit } from './audit.js'
 import { DEV_USERS, registerDevAuth } from './devAuth.js'
@@ -184,6 +185,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
       name: session.name,
       role: session.role,
       authMode: config.AUTH_MODE,
+      ingestAllowed: ingestAllowedFor(session.role, config.AUTH_MODE, config.DEV_ALLOW_REAL_INGEST),
     }
     // homeOrgid enrichment lives in the api module (computed_member lookup);
     // dynamic import keeps auth free of a static api dependency.

@@ -1,6 +1,9 @@
 import type { CadetsResponse, SeniorLevelId, SeniorsResponse } from '@shared/contracts'
 import { LinkButton, VerdictMark } from '../../components/ui'
 import {
+  EvidenceGroup,
+  MethodDisclosure,
+  SectionIntro,
   FactLedger,
   FactRow,
   FiguresStrip,
@@ -101,60 +104,45 @@ export function CadetProgramBody({
     )
   }
   const phases = cadets.tiles.phases
+  const recordedPhases = ['1', '2', '3', '4'].map(p => ({ label: `Phase ${p}`, value: phases[p] ?? 0 }))
+  const phaseUnknown = Math.max(0, rollup.total - recordedPhases.reduce((sum, phase) => sum + phase.value, 0))
+  const lead = rollup.ready > 0
+    ? `${rollup.ready} ${plural(rollup.ready, 'cadet is', 'cadets are')} ready for a promotion review`
+    : rollup.hfzExpired > 0
+      ? 'Review fitness credit before the next promotion cycle'
+      : 'Plan the next step for each cadet'
   return (
-    <div className="space-y-6" data-testid="cadet-program-section">
-      <div className="lg:grid lg:grid-cols-2 lg:gap-8">
-        <FactLedger>
-          <FactRow label="Ready for promotion">
-            {rollup.ready > 0 ? `${rollup.ready} awaiting a board` : 'None'}
-          </FactRow>
-          <FactRow label="Time in grade pending">
-            {rollup.tigPending > 0 ? (
-              <>
-                {rollup.tigPending}
-                {rollup.tigNearest !== null && (
-                  <span className="text-ink2">nearest {fmtDate(rollup.tigNearest)}</span>
-                )}
-              </>
-            ) : (
-              'None'
-            )}
-          </FactRow>
-          <FactRow label="Healthy Fitness Zone lapsed">
-            {rollup.hfzExpired > 0 ? (
-              <VerdictMark
-                kind="watch"
-                label={`${rollup.hfzExpired} blocked`}
-              />
-            ) : (
-              'None'
-            )}
-          </FactRow>
-          <FactRow label="Working requirements">
-            {`${rollup.inProgress} in progress`}
-          </FactRow>
-        </FactLedger>
-        <div className="mt-6 lg:mt-0">
-          <p className="kicker text-ink">Phase distribution</p>
-          <FiguresStrip
-            size="sm"
-            className="mt-1"
-            figures={['1', '2', '3', '4'].map(p => ({
-              label: `Phase ${p}`,
-              value: phases[p] ?? 0,
-            }))}
-          />
-        </div>
-      </div>
-      <LinkButton
-        variant="outline"
-        size="sm"
-        to={`/cadets${scopeSearch(orgid, descendants)}`}
-        className="w-fit"
-        data-testid="cadet-program-open-dashboard"
+    <div className="space-y-7" data-testid="cadet-program-section">
+      <SectionIntro
+        title={lead}
+        action={
+          <LinkButton variant="outline" size="sm" to={`/cadets${scopeSearch(orgid, descendants)}`}
+            data-testid="cadet-program-open-dashboard">Open Cadet Dashboard</LinkButton>
+        }
       >
-        Open Cadet Dashboard
-      </LinkButton>
+        Start with members ready to advance, then review time in grade and unfinished requirements.
+      </SectionIntro>
+      <div className="grid gap-7 lg:grid-cols-[1.2fr_1fr]">
+        <EvidenceGroup title="Promotion planning">
+          <FactLedger>
+            <FactRow label="Ready for promotion">{rollup.ready > 0 ? `${rollup.ready} awaiting a board` : 'None'}</FactRow>
+            <FactRow label="Time in grade pending">
+              {rollup.tigPending > 0 ? <>{rollup.tigPending}{rollup.tigNearest !== null &&
+                <span className="text-ink2">nearest {fmtDate(rollup.tigNearest)}</span>}</> : 'None'}
+            </FactRow>
+            <FactRow label="Healthy Fitness Zone lapsed">
+              {rollup.hfzExpired > 0 ? <VerdictMark kind="watch" label={`${rollup.hfzExpired} blocked`} /> : 'None'}
+            </FactRow>
+            <FactRow label="Working requirements">{`${rollup.inProgress} in progress`}</FactRow>
+          </FactLedger>
+        </EvidenceGroup>
+        <EvidenceGroup title="Phase distribution" description={`${rollup.total} cadets in this scope`}>
+          <FiguresStrip size="sm" figures={[...recordedPhases, ...(phaseUnknown > 0 ? [{label: 'Phase not recorded', value: phaseUnknown, testid: 'cadet-phase-unknown'}] : [])]} />
+        </EvidenceGroup>
+      </div>
+      <MethodDisclosure label="About promotion planning">
+        <p>Readiness reflects recorded requirements and time in grade. Confirm the member record and complete promotion approvals in eServices.</p>
+      </MethodDisclosure>
     </div>
   )
 }
@@ -192,45 +180,38 @@ export function PdBody({
   orgid: number
   descendants: boolean
 }) {
+  if (seniors.rows.length === 0) {
+    return <div data-testid="pd-section"><NotRecordedBody>No senior members in this scope.</NotRecordedBody></div>
+  }
   return (
-    <div className="space-y-6" data-testid="pd-section">
-      <div>
-        <p className="kicker text-ink">Level progression</p>
-        <div className="mt-2 grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-6">
+    <div className="space-y-7" data-testid="pd-section">
+      <SectionIntro
+        title={awaiting > 0 ? `${awaiting} ${plural(awaiting, 'senior member awaits', 'senior members await')} level approval` : 'Build the next level of experience'}
+        action={<LinkButton variant="outline" size="sm" to={`/seniors${scopeSearch(orgid, descendants)}`}
+          data-testid="pd-open-dashboard">Open Senior Dashboard</LinkButton>}
+      >Review completed work awaiting approval, then use individual checklists to plan the next training opportunity.</SectionIntro>
+      <EvidenceGroup title="Approval follow-up">
+        <FactLedger>
+          <FactRow label="Awaiting approval">
+            {awaiting > 0 ? <VerdictMark kind="plan" label={`${awaiting} ${plural(awaiting, 'senior member has', 'senior members have')} a level awaiting approval in eServices`} /> : 'No pending level approvals recorded'}
+          </FactRow>
+        </FactLedger>
+      </EvidenceGroup>
+      <EvidenceGroup title="Level progression" description="Completed / members tracked at each level">
+        <div className="grid grid-cols-3 gap-x-5 gap-y-5 sm:grid-cols-6">
           {seniors.levelChips.map(chip => (
-            <div key={chip.level} data-testid={`pd-level-${chip.level}`}>
-              <div className="tnum font-display text-lg font-semibold text-ink">
-                {chip.complete}
-                <span className="text-sm font-medium text-ink2">
-                  /{chip.complete + chip.incomplete}
-                </span>
+            <div key={chip.level} data-testid={`pd-level-${chip.level}`} className="border-l border-hairline pl-3 first:border-l-0 first:pl-0">
+              <div className="tnum font-display text-[28px] font-semibold leading-none text-ink">{chip.complete}
+                <span className="ml-1 text-base font-medium text-ink2">/{chip.complete + chip.incomplete}</span>
               </div>
-              <div className="kicker text-ink">{LEVEL_SHORT[chip.level]}</div>
+              <div className="kicker mt-2 text-ink2">{LEVEL_SHORT[chip.level]}</div>
             </div>
           ))}
         </div>
-      </div>
-      <FactLedger>
-        <FactRow label="Awaiting approval">
-          {awaiting > 0 ? (
-            <VerdictMark
-              kind="plan"
-              label={`${awaiting} completed ${plural(awaiting, 'level awaits', 'levels await')} approval in eServices`}
-            />
-          ) : (
-            'None'
-          )}
-        </FactRow>
-      </FactLedger>
-      <LinkButton
-        variant="outline"
-        size="sm"
-        to={`/seniors${scopeSearch(orgid, descendants)}`}
-        className="w-fit"
-        data-testid="pd-open-dashboard"
-      >
-        Open Senior Dashboard
-      </LinkButton>
+      </EvidenceGroup>
+      <MethodDisclosure label="About level progression">
+        <p>The approval count is senior members with at least one pending level, so a member is counted once even when more than one level awaits approval.</p>
+      </MethodDisclosure>
     </div>
   )
 }
@@ -283,7 +264,16 @@ export function PersonnelBody({
   descendants: boolean
 }) {
   return (
-    <div className="space-y-6" data-testid="personnel-section">
+    <div className="space-y-7" data-testid="personnel-section">
+      <SectionIntro
+        title={buckets.pastDue > 0 ? `${buckets.pastDue} ${plural(buckets.pastDue, 'membership needs', 'memberships need')} renewal follow-up`
+          : buckets.in30 > 0 ? `${buckets.in30} ${plural(buckets.in30, 'membership expires', 'memberships expire')} in the next 30 days`
+          : 'Plan renewals before memberships lapse'}
+        action={<LinkButton variant="outline" size="sm"
+          to={`/reports?report=membership-lapse&orgid=${orgid}${descendants ? '&descendants=1' : ''}`}
+          data-testid="personnel-open-renewal-report">Open renewal report</LinkButton>}
+      >Contact members using the renewal list. Changes made in eServices appear with the next extract.</SectionIntro>
+      <EvidenceGroup title="Renewal timeline" description="Each membership appears in one date window.">
       <FiguresStrip
         size="sm"
         figures={[
@@ -301,19 +291,15 @@ export function PersonnelBody({
           { label: '61 to 90 days', value: buckets.in90, testid: 'personnel-expiring-90' },
         ]}
       />
-      <p className="max-w-[62ch] text-xs text-ink2">
+      </EvidenceGroup>
+      <MethodDisclosure label="About renewal dates">
+      <p>
         Membership expirations across the senior and cadet rosters in this scope. Renewals are
         processed in eServices and appear here with the next extract.
       </p>
-      <LinkButton
-        variant="outline"
-        size="sm"
-        to={`/reports?report=membership-lapse&orgid=${orgid}${descendants ? '&descendants=1' : ''}`}
-        className="w-fit"
-        data-testid="personnel-open-renewal-report"
-      >
-        Open renewal report
-      </LinkButton>
+      <p>Members without a recorded expiration date are excluded from these counts.</p>
+      </MethodDisclosure>
+
     </div>
   )
 }

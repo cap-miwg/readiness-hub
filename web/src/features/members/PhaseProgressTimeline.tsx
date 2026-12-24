@@ -108,7 +108,7 @@ function AchievementChip({
         title={`${title}. Click for detail.`}
         aria-label={title}
         onClick={() => onSelect(achievementId)}
-        className={clsx(className, 'transition-opacity hover:opacity-70')}
+        className={clsx(className, 'min-h-11 min-w-11 rounded-lg px-3 text-sm transition-colors hover:bg-sunken')}
       >
         {inner}
       </button>
@@ -159,7 +159,7 @@ export default function PhaseProgressTimeline({
             </div>
             <div className={clsx('min-w-0 flex-1', idx < lastIdx && 'pb-4')}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="font-display text-sm font-semibold text-ink">{phase.name}</span>
+                <span className="font-display text-base font-semibold text-ink">{phase.name}</span>
                 {milestoneApproved && (
                   <span className="inline-flex items-center gap-1 text-xs text-ink2">
                     <Star className="h-3 w-3 text-muted" aria-hidden />
@@ -170,7 +170,7 @@ export default function PhaseProgressTimeline({
                   </span>
                 )}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-2">
                 {ids.map(id => (
                   <AchievementChip
                     key={id}

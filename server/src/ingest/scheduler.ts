@@ -12,6 +12,7 @@ import cron from 'node-cron'
 import type { FastifyBaseLogger } from 'fastify'
 import { config } from '../config.js'
 import { pool } from '../db/pool.js'
+import { LATEST_CAPWATCH_RUN_SQL } from './provenance.js'
 import { fetchCapwatchZip } from './fetcher.js'
 import { INGEST_LOCK_KEY, ingestZip, type IngestLog } from './run.js'
 
@@ -229,23 +230,17 @@ export interface IngestHealth {
   lastRun: string | null
   /** CAPWATCH DownLoadDate of the current dataset. */
   downloadDate: string | null
-  /** Age of the current dataset (DownLoadDate, else lastRun), in hours. */
+  /** Age of the current extract in hours; null when its date is unknown. */
   staleHours: number | null
   authFailure: boolean
 }
 
 /** For /healthz wiring so a free uptime monitor can alert on staleness. */
 export async function getIngestHealth(): Promise<IngestHealth> {
-  // Adoption-sideload runs carry no download_date; staleness tracks the
-  // latest run that ingested an actual CAPWATCH extract.
-  const runRes = await pool.query(
-    `SELECT finished_at, download_date FROM ingest_runs
-     WHERE status = 'succeeded' AND download_date IS NOT NULL
-     ORDER BY finished_at DESC LIMIT 1`,
-  )
+  const runRes = await pool.query(LATEST_CAPWATCH_RUN_SQL)
   const row = runRes.rows[0] as { finished_at: Date; download_date: Date | null } | undefined
   const marker = await getAuthFailureMarker()
-  const freshness = row?.download_date ?? row?.finished_at ?? null
+  const freshness = row?.download_date ?? null
   return {
     lastRun: row ? row.finished_at.toISOString() : null,
     downloadDate: row?.download_date ? row.download_date.toISOString() : null,

@@ -5,6 +5,7 @@
  */
 
 import { pool } from '../db/pool.js'
+import type { DatabaseReader } from '../db/snapshot.js'
 import {
   DEFAULT_EXCLUDED_UNITS,
   DEFAULT_MEMBER_TYPES,
@@ -15,8 +16,8 @@ import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 import type { OrgSummary } from '../shared/contracts.js'
 import { unitLabel, type ClosurePair, type OrgInfo } from './util.js'
 
-export async function loadClosure(): Promise<ClosurePair[]> {
-  const res = await pool.query<{ ancestor_orgid: number; descendant_orgid: number; depth: number }>(
+export async function loadClosure(db: DatabaseReader = pool): Promise<ClosurePair[]> {
+  const res = await db.query<{ ancestor_orgid: number; descendant_orgid: number; depth: number }>(
     'SELECT ancestor_orgid, descendant_orgid, depth FROM org_closure',
   )
   return res.rows.map(r => ({
@@ -37,9 +38,9 @@ interface DbOrgRow {
 }
 
 /** organizations summaries by orgid; mirrors carry duplicate rows, first wins. */
-export async function loadOrgInfo(orgids: readonly number[]): Promise<Map<number, OrgInfo>> {
+export async function loadOrgInfo(orgids: readonly number[], db: DatabaseReader = pool): Promise<Map<number, OrgInfo>> {
   if (orgids.length === 0) return new Map()
-  const res = await pool.query<DbOrgRow>(
+  const res = await db.query<DbOrgRow>(
     `SELECT DISTINCT ON (orgid) orgid, name, unit, type, scope, wing, region
      FROM organizations WHERE orgid = ANY($1::int[]) ORDER BY orgid`,
     [orgids],
@@ -71,8 +72,8 @@ export function orgSummaryOf(orgid: number, info: OrgInfo | undefined): OrgSumma
 }
 
 /** computed_member self counts by orgid (includes -1 when unassigned members exist). */
-export async function loadMemberCounts(): Promise<Map<number, number>> {
-  const res = await pool.query<{ orgid: number; n: number }>(
+export async function loadMemberCounts(db: DatabaseReader = pool): Promise<Map<number, number>> {
+  const res = await db.query<{ orgid: number; n: number }>(
     'SELECT orgid, count(*)::int AS n FROM computed_member GROUP BY orgid',
   )
   return new Map(res.rows.map(r => [r.orgid, r.n]))
@@ -89,10 +90,10 @@ function stringArray(value: unknown): string[] | null {
 }
 
 /** Same defaults and keys as domain/loadDataset.ts readSettings. */
-export async function loadOrgSettings(): Promise<OrgScopingSettings> {
+export async function loadOrgSettings(db: DatabaseReader = pool): Promise<OrgScopingSettings> {
   let memberTypes: string[] = [...DEFAULT_MEMBER_TYPES]
   let excludedUnits: string[] = [...DEFAULT_EXCLUDED_UNITS]
-  const res = await pool.query<{ key: string; value: unknown }>(
+  const res = await db.query<{ key: string; value: unknown }>(
     `SELECT key, value FROM app_settings WHERE key IN ('org.member_types', 'org.excluded_units')`,
   )
   for (const row of res.rows) {
@@ -148,8 +149,9 @@ const COMPUTED_ORG_SELECT =
 export async function loadComputedOrg(
   orgid: number,
   scope: ComputedOrgScope,
+  db: DatabaseReader = pool,
 ): Promise<ComputedOrgRecord | null> {
-  const res = await pool.query<DbComputedOrgRow>(
+  const res = await db.query<DbComputedOrgRow>(
     `${COMPUTED_ORG_SELECT} WHERE orgid = $1 AND scope = $2`,
     [orgid, scope],
   )
@@ -159,9 +161,10 @@ export async function loadComputedOrg(
 
 export async function loadComputedOrgSelfRows(
   orgids: readonly number[],
+  db: DatabaseReader = pool,
 ): Promise<ComputedOrgRecord[]> {
   if (orgids.length === 0) return []
-  const res = await pool.query<DbComputedOrgRow>(
+  const res = await db.query<DbComputedOrgRow>(
     `${COMPUTED_ORG_SELECT} WHERE scope = 'self' AND orgid = ANY($1::int[])`,
     [orgids],
   )

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { LogOut, ShieldAlert } from 'lucide-react'
-import { Banner, Card, Modal, Spinner } from '../../components/ui'
+import { Banner, Button, Card, Modal, Spinner } from '../../components/ui'
 import { useRevokeAllSessions } from './adminApi'
 
 export default function SecurityPanel() {
@@ -18,27 +18,29 @@ export default function SecurityPanel() {
   }
 
   return (
-    <Card titleAs="h2"
+    <Card titleAs="h3" className="border-scarlet/30"
       title={
         <span className="flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-ink2" aria-hidden /> Sessions
+          <ShieldAlert className="h-4 w-4 text-ink2" aria-hidden /> Session control
         </span>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-5">
+        <div className="space-y-1">
+          <p className="font-display text-lg font-semibold text-ink">Sign out everyone</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink2">This applies to every active session, including yours. Members will need to sign in again.</p>
+        </div>
         <p className="text-sm text-ink2">
-          Revoke every active session, including your own. Everyone signs in again. Use this after
-          a suspected session leak or when removing someone's access immediately.
+          Use this after a suspected session leak or when removing someone's access immediately.
         </p>
-        <button
-          type="button"
+        <Button
+          variant="danger"
           data-testid="sessions-revoke-all"
           onClick={() => setConfirming(true)}
           disabled={revoke.isPending}
-          className="inline-flex items-center gap-2 rounded-md border border-scarlet px-4 py-2 text-sm font-medium text-scarlet transition-colors hover:bg-scarlet-20 disabled:opacity-50"
         >
           <LogOut className="h-4 w-4" aria-hidden /> Revoke all sessions
-        </button>
+        </Button>
         {revoke.error && (
           <Banner kind="error">
             Revoke failed ({revoke.error.status || 'network'}): {revoke.error.message}
@@ -52,24 +54,22 @@ export default function SecurityPanel() {
         title="Revoke all sessions?"
         footer={
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setConfirming(false)}
               disabled={revoke.isPending}
-              className="rounded-md border border-hairline bg-paper px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-muted disabled:opacity-50"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="danger"
               data-testid="sessions-revoke-all-confirm"
               onClick={onConfirm}
               disabled={revoke.isPending}
-              className="inline-flex items-center gap-2 rounded-md border border-scarlet px-4 py-2 text-sm font-semibold text-scarlet transition-colors hover:bg-scarlet-20 disabled:opacity-50"
             >
               {revoke.isPending && <Spinner />}
               {revoke.isPending ? 'Revoking...' : 'Yes, revoke everything'}
-            </button>
+            </Button>
           </div>
         }
       >

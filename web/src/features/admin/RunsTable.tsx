@@ -5,6 +5,8 @@ import { formatExtractDay } from '../../components/dates'
 import {
   Badge,
   Banner,
+  Button,
+  Figure,
   DataTable,
   EmptyState,
   Modal,
@@ -153,16 +155,20 @@ export default function RunsTable() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-ink2">Latest 50 ingest runs, newest first.</p>
-        <button
-          type="button"
+      {runsQ.data && runsQ.data.runs.length > 0 && <div className="grid grid-cols-2 gap-4 rounded-lg border border-hairline bg-paper p-4 sm:grid-cols-3">
+        <Figure size="sm" value={runsQ.data.runs.length} label="Runs in this history" />
+        <Figure size="sm" value={runsQ.data.runs.filter(run => run.status === 'failed' || run.status === 'aborted').length} label="Failed or stopped" />
+        <Figure size="sm" value={runsQ.data.runs.filter(run => run.status === 'running').length} label="In progress" />
+      </div>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><p className="text-sm text-ink">Latest 50 ingest runs, newest first.</p><p className="mt-1 text-sm text-ink2">Open a run for file counts, rejected rows, and the full result.</p></div>
+        <Button
+          variant="secondary"
           data-testid="runs-refresh"
           onClick={() => void runsQ.refetch()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-muted"
         >
           <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
-        </button>
+        </Button>
       </div>
 
       {runsQ.isPending && (

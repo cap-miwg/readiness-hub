@@ -20,7 +20,7 @@ async function refuseDevOverRealData(): Promise<void> {
   if (config.AUTH_MODE !== 'dev' || config.DEV_ALLOW_REAL_INGEST) return
   const res = await pool.query(
     `SELECT id FROM ingest_runs
-     WHERE status = 'succeeded' AND source NOT IN ('demo') AND download_date IS NOT NULL
+     WHERE status = 'succeeded' AND source NOT IN ('demo')
      LIMIT 1`,
   )
   if ((res.rowCount ?? 0) > 0) {

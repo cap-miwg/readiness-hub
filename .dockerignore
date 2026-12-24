@@ -1,0 +1,11 @@
+# Build only source; install Linux dependencies inside each build stage.
+.git
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+.env
+.env.*
+docker-compose.override.yml
+*.log

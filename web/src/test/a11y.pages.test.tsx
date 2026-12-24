@@ -215,7 +215,8 @@ describe('Unit Overview', () => {
     await user.keyboard('{Enter}')
 
     const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveAccessibleName('Manage findings for MONROE COMPOSITE SQUADRON')
+    expect(dialog).toHaveAccessibleName('Manage findings')
+    expect(dialog).toHaveAccessibleDescription('MONROE COMPOSITE SQUADRON')
     expect(dialog).toHaveFocus()
     expect(screen.getByTestId('respond-findings-modal')).toBeInTheDocument()
     expect(screen.getByTestId('respond-findings-handled-list')).toBeInTheDocument()
@@ -314,15 +315,23 @@ async function walkRosterKeyboardPath(
 }
 
 describe('Seniors', () => {
-  it('roster with filters, tiles and level chips', async () => {
+  it('default progress cards', async () => {
     renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}`)
+    await screen.findByTestId(`brief-card-${SENIOR_CAPID}`)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    await expectPageClean()
+    expectPageInvariants()
+  })
+
+  it('roster with filters, tiles and level chips', async () => {
+    renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`senior-row-${SENIOR_CAPID}`)
     await expectPageClean()
     expectPageInvariants()
   })
 
   it('keyboard: Tab to a row, Enter opens the profile, Escape returns focus to the row', async () => {
-    const { user } = renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}`)
+    const { user } = renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`senior-row-${SENIOR_CAPID}`)
     await walkRosterKeyboardPath(
       user,
@@ -333,7 +342,7 @@ describe('Seniors', () => {
   })
 
   it('stacked detail modals over the profile: Level Detail and the ES skill tree', async () => {
-    const { user } = renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}`)
+    const { user } = renderInShell(<Seniors />, `/seniors?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`senior-row-${SENIOR_CAPID}`)
     const rowButton = screen.getByTestId(`senior-row-${SENIOR_CAPID}`).closest('button') as HTMLButtonElement
     await user.click(rowButton)
@@ -373,15 +382,23 @@ describe('Seniors', () => {
 })
 
 describe('Cadets', () => {
-  it('roster with tiles, phase chips and blockers', async () => {
+  it('default progress cards', async () => {
     renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}`)
+    await screen.findByTestId(`brief-card-${CADET_CAPID}`)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    await expectPageClean()
+    expectPageInvariants()
+  })
+
+  it('roster with tiles, phase chips and blockers', async () => {
+    renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`cadet-row-${CADET_CAPID}`)
     await expectPageClean()
     expectPageInvariants()
   })
 
   it('keyboard: Tab to a row, Enter opens the profile, Escape returns focus to the row', async () => {
-    const { user } = renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}`)
+    const { user } = renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`cadet-row-${CADET_CAPID}`)
     await walkRosterKeyboardPath(
       user,
@@ -392,7 +409,7 @@ describe('Cadets', () => {
   })
 
   it('achievement detail stacked over the cadet profile', async () => {
-    const { user } = renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}`)
+    const { user } = renderInShell(<Cadets />, `/cadets?orgid=${SQUADRON_ORGID}&view=roster&filters=1`)
     await screen.findByTestId(`cadet-row-${CADET_CAPID}`)
     await user.click(screen.getByTestId(`cadet-row-${CADET_CAPID}`).closest('button') as HTMLButtonElement)
     const timeline = await screen.findByTestId('cadet-timeline')
@@ -437,11 +454,12 @@ describe('Reports', () => {
     expectPageInvariants()
   })
 
-  it('a shared link: catalog and the linked report together', async () => {
+  it('a shared link: the linked report leads with the catalog collapsed', async () => {
     renderInShell(<Reports />, `/reports?orgid=${SQUADRON_ORGID}&report=${REPORT_ID}`)
     await screen.findByTestId('report-viewer')
     await screen.findByTestId('report-row-0')
-    expect(screen.getByRole('button', { name: /ES Qualification Expirations/ })).toHaveAttribute('aria-current')
+    expect(screen.getByTestId('report-viewer')).toHaveTextContent('ES Qualification Expirations')
+    expect(screen.queryByRole('region', { name: 'Report catalog' })).not.toBeInTheDocument()
     await expectPageClean()
     expectPageInvariants()
   })
@@ -594,7 +612,7 @@ describe('Layout shell', () => {
     server.use(http.get('/api/me', () => HttpResponse.json(meDev)))
     renderInShell(<Home />, `/?orgid=${SQUADRON_ORGID}`, meDev)
     await screen.findByTestId('home-unit-verdict')
-    expect(screen.getByText(/Development auth mode is active/)).toBeInTheDocument()
+    expect(screen.getByText(/Development sign-in is active/)).toBeInTheDocument()
     await expectPageClean()
     expectPageInvariants()
   })

@@ -29,6 +29,7 @@ import {
   memberProfileNotServed,
   orgChartEmpty,
   ORGCHART_ROOT_ID,
+  orgChartSquadron,
 } from '../test/fixtures/pages-reports'
 import { http, HttpResponse, server } from '../test/msw'
 import { renderWithProviders } from '../test/render'
@@ -68,13 +69,13 @@ const GENERATED_LABEL = NOW.toLocaleDateString(undefined, {
 // --- Supplied geometry --------------------------------------------------------------
 //
 // The canvas is a 1000px viewport onto a 3000px tree by default (a third fits).
-// The root box is w-56 (224px). ROOT_CENTRED_X puts its centre at the canvas
+// The root box is w-60 (240px). ROOT_CENTRED_X puts its centre at the canvas
 // centre when scrollLeft is 0, so centring on load is a no-op; ROOT_FAR_X puts
 // the whole box past the viewport's right edge, the "tree relaid out and the
 // commander went off screen" case.
 
-const ROOT_BOX_WIDTH = 224
-const ROOT_CENTRED_X = 388
+const ROOT_BOX_WIDTH = 240
+const ROOT_CENTRED_X = 380
 const ROOT_FAR_X = 1400
 const geo = { scrollWidth: 3000, clientWidth: 1000, rootContentX: ROOT_CENTRED_X }
 
@@ -422,4 +423,83 @@ describe('OrgChart: accessibility', () => {
     await overflowBar()
     await expectNoA11yViolations(container, { pageLevel: true })
   })
+})
+
+describe('OrgChart: coverage and position directory', () => {
+  it('counts actual positions instead of grouping headers or extra assignees, independently of view filters', async () => {
+    const { user } = renderOrgChart()
+    await canvasLoaded()
+    const summary = screen.getByTestId('orgchart-staffing-summary')
+    const count = (label: string) => within(summary).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
+    expect(count('Positions')).toBe('5')
+    expect(count('Staffed')).toBe('4')
+    expect(count('Unfilled')).toBe('1')
+    await user.click(screen.getByTestId('orgchart-toggle-command-chain'))
+    await user.click(screen.getByTestId('orgchart-toggle-hide-vacant'))
+    expect(count('Positions')).toBe('5')
+    expect(count('Staffed')).toBe('4')
+    expect(within(summary).getByText(/before view filters/)).toBeInTheDocument()
+  })
+
+  it('finds people by CAPID and opens their record from a result, returning focus when closed', async () => {
+    const requested: number[] = []
+    server.use(memberProfileNotServed(capid => requested.push(capid)))
+    const { user } = renderOrgChart()
+    await canvasLoaded()
+    await user.type(screen.getByRole('searchbox', { name: 'Find a person or position' }), String(COMMANDER_CAPID))
+    const results = screen.getByRole('region', { name: 'Position search results' })
+    expect(within(results).getByRole('status')).toHaveTextContent('1 matching result')
+    const member = within(results).getByRole('button', { name: 'Maj Rivera, Elena' })
+    await user.click(member)
+    await waitFor(() => expect(requested).toEqual([COMMANDER_CAPID]))
+    await user.keyboard('{Escape}')
+    expect(member).toHaveFocus()
+  })
+
+  it('searches positions under the current filters, with clear empty and reset states', async () => {
+    const { user } = renderOrgChart()
+    await canvasLoaded()
+    const search = screen.getByRole('searchbox', { name: 'Find a person or position' })
+    await user.type(search, 'Information Technology')
+    const results = screen.getByRole('region', { name: 'Position search results' })
+    expect(within(results).getByText('Information Technology Officer')).toBeInTheDocument()
+    expect(within(results).getByRole('button', { name: 'SMSgt Park, Jae' })).toBeInTheDocument()
+    await user.click(screen.getByTestId('orgchart-toggle-command-chain'))
+    expect(within(results).getByRole('status')).toHaveTextContent('0 matching results')
+    expect(within(results).getByText(/adjust the chart filters/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear position search' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('region', { name: 'Position search results' })).not.toBeInTheDocument()
+  })
+
+  it('keeps unfilled positions searchable when vacancies are shown', async () => {
+    const { user } = renderOrgChart('?orgid=490&showVacant=1')
+    await canvasLoaded()
+    await user.type(screen.getByRole('searchbox', { name: 'Find a person or position' }), 'Deputy Commander for Seniors')
+    const results = screen.getByRole('region', { name: 'Position search results' })
+    expect(within(results).getByText('Vacant')).toBeInTheDocument()
+    expect(within(results).queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+
+
+it('excludes member collections from coverage and only shows the matched person in a collection search', async () => {
+  const chart = { ...orgChartSquadron, orgchart: { ...orgChartSquadron.orgchart!, children: [
+    ...orgChartSquadron.orgchart!.children,
+    { id: 'additional_members', title: 'Additional Members (2)', type: 'senior', vacant: false, children: [], members: [
+      { capid: 900100, display: 'Capt Synthetic, First', asst: false },
+      { capid: 900200, display: 'Lt Synthetic, Second', asst: false },
+    ] },
+  ] } }
+  server.use(http.get('/api/orgs/:orgid/orgchart', () => HttpResponse.json(chart)))
+  const { user } = renderOrgChart()
+  await canvasLoaded()
+  const summary = screen.getByTestId('orgchart-staffing-summary')
+  expect(within(summary).getByText('Positions', { selector: 'dt' }).nextElementSibling).toHaveTextContent('5')
+  expect(within(summary).getByText('Staffed', { selector: 'dt' }).nextElementSibling).toHaveTextContent('4')
+  await user.type(screen.getByRole('searchbox', { name: 'Find a person or position' }), '900200')
+  const results = screen.getByRole('region', { name: 'Position search results' })
+  expect(within(results).getByRole('button', { name: 'Lt Synthetic, Second' })).toBeInTheDocument()
+  expect(within(results).queryByRole('button', { name: 'Capt Synthetic, First' })).not.toBeInTheDocument()
 })

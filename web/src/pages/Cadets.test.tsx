@@ -50,13 +50,14 @@ function urlParams(): URLSearchParams {
   return new URLSearchParams(screen.getByTestId('location-search').textContent ?? '')
 }
 
-function renderCadets(search = `orgid=${SQUADRON_ORGID}`) {
+/** Legacy table contracts opt into the detailed view; card tests use the default route. */
+function renderCadets(search = `orgid=${SQUADRON_ORGID}`, view: 'roster' | 'cards' = 'roster') {
   return renderWithProviders(
     <main>
       <Cadets />
       <LocationProbe />
     </main>,
-    { route: `/cadets?${search}` },
+    { route: `/cadets?${search}${view === 'roster' ? '&view=roster&filters=1' : ''}` },
   )
 }
 
@@ -227,71 +228,83 @@ describe('Cadets page', () => {
     expect(within(rowOf(cadetHaddad.capid)).queryByTitle('Days since last promotion')).not.toBeInTheDocument()
   })
 
-  it('makes Ready, Blocked by TIG and In progress tiles filter toggles, while Blocked by HFZ stays a static figure', async () => {
+  it('makes Ready, HFZ follow-up and Time in grade exclusive work views with whole-scope counts', async () => {
     const { user } = renderCadets()
     await rosterLoaded()
-    const tile = (id: string) => screen.getByTestId(id)
-    const tileButton = (id: string) => within(tile(id)).getByRole('button')
-
-    // Resting counts from the shared blocker engine at the fixed clock: one cadet per bucket.
-    for (const id of ['cadets-tile-ready', 'cadets-tile-tig', 'cadets-tile-inprogress', 'cadets-tile-hfz']) {
-      expect(within(tile(id)).getByText('1')).toBeInTheDocument()
+    const ready = screen.getByTestId('cadets-tile-ready')
+    const tig = screen.getByTestId('cadets-tile-tig')
+    const hfz = screen.getByTestId('cadets-tile-hfz')
+    for (const button of [ready, tig, hfz]) {
+      expect(button.tagName).toBe('BUTTON')
+      expect(within(button).getByText('1')).toBeInTheDocument()
+      expect(button).toHaveAttribute('aria-pressed', 'false')
     }
-    const ready = tileButton('cadets-tile-ready')
-    const tig = tileButton('cadets-tile-tig')
-    const inProgress = tileButton('cadets-tile-inprogress')
-    for (const b of [ready, tig, inProgress]) {
-      expect(b).toHaveAttribute('aria-pressed', 'false')
-      expect(b).toHaveTextContent('Click to filter')
-    }
-
-    // HFZ: not a button, no pressed state, nothing that reads as clickable.
-    const hfz = tile('cadets-tile-hfz')
-    expect(within(hfz).queryByRole('button')).not.toBeInTheDocument()
-    expect(hfz.querySelector('[aria-pressed]')).toBeNull()
-    expect(hfz).toHaveTextContent('Blocked by HFZ')
-    expect(hfz).toHaveTextContent('Missing or lapsed')
-    expect(hfz.textContent).not.toMatch(/click/i)
-    expect(hfz.querySelector('[class*="cursor-pointer"]')).toBeNull()
-
-    // Ready on: URL state=READY, pressed, only the ready cadet remains, other buckets read 0.
     await user.click(ready)
     expect(urlParams().getAll('state')).toEqual(['READY'])
     expect(ready).toHaveAttribute('aria-pressed', 'true')
-    expect(ready).toHaveTextContent('Filtering · click to clear')
-    await waitFor(() =>
-      expect(screen.queryByTestId(`cadet-row-${cadetDelacroix.capid}`)).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByTestId(`cadet-row-${cadetDelacroix.capid}`)).not.toBeInTheDocument())
     expect(screen.getByTestId(`cadet-row-${cadetAchebe.capid}`)).toBeInTheDocument()
-    expect(within(tile('cadets-tile-tig')).getByText('0')).toBeInTheDocument()
-    expect(within(tile('cadets-tile-hfz')).getByText('0')).toBeInTheDocument()
+    for (const button of [ready, tig, hfz]) expect(within(button).getByText('1')).toBeInTheDocument()
+    expect(screen.getByTestId('cadets-tile-total')).toHaveTextContent(String(cadetRows.length))
+    for (const phase of ['1', '2']) {
+      expect(within(screen.getByTestId(`cadet-phase-chip-${phase}`)).getByText('2')).toBeInTheDocument()
+    }
 
-    // TIG replaces the selection (set exactly); the tiles do not stack.
+    await user.click(hfz)
+    expect(urlParams().get('focus')).toBe('hfz')
+    expect(urlParams().has('state')).toBe(false)
+    await screen.findByTestId(`cadet-row-${cadetFerreira.capid}`)
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+    expect(hfz).toHaveAttribute('aria-pressed', 'true')
+    expect(ready).toHaveAttribute('aria-pressed', 'false')
+
     await user.click(tig)
     expect(urlParams().getAll('state')).toEqual(['TIME_PENDING'])
-    expect(ready).toHaveAttribute('aria-pressed', 'false')
+    expect(urlParams().has('focus')).toBe(false)
+    await screen.findByTestId(`cadet-row-${cadetDelacroix.capid}`)
+    expect(screen.queryByTestId(`cadet-row-${cadetFerreira.capid}`)).not.toBeInTheDocument()
     expect(tig).toHaveAttribute('aria-pressed', 'true')
-    await waitFor(() => expect(screen.getByTestId(`cadet-row-${cadetDelacroix.capid}`)).toBeInTheDocument())
-    expect(screen.queryByTestId(`cadet-row-${cadetAchebe.capid}`)).not.toBeInTheDocument()
-
-    // Clicking the active tile clears the filter.
+    expect(hfz).toHaveAttribute('aria-pressed', 'false')
     await user.click(tig)
     expect(urlParams().has('state')).toBe(false)
     expect(tig).toHaveAttribute('aria-pressed', 'false')
-    await waitFor(() =>
-      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(cadetRows.length + 1),
-    )
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(cadetRows.length + 1))
   })
 
-  /*
-   * KNOWN BUG (source, not test), shared with Seniors.tsx: `resetFilters`
-   * issues four functional setSearchParams updates in a row. React Router 6's
-   * functional `setSearchParams` computes each from the render-time params
-   * (react-router-dom 6.30.6, useSearchParams: `nextInit(searchParams)`), so
-   * only the LAST one (phase) survives and `state=` stays in the URL. Fix: one
-   * setSearchParams call that deletes every filter key. `it.fails` turns red
-   * once fixed, the cue to drop the marker.
-   */
+  it('clears search and phase facets when opening HFZ follow-up without narrowing its scope count', async () => {
+    const { user } = renderCadets(`orgid=${SQUADRON_ORGID}&state=READY&phase=2&q=Achebe`)
+    await rosterLoaded()
+    const hfz = screen.getByTestId('cadets-tile-hfz')
+    expect(within(hfz).getByText('1')).toBeInTheDocument()
+    await user.click(hfz)
+    expect(urlParams().get('focus')).toBe('hfz')
+    for (const key of ['q', 'state', 'phase']) expect(urlParams().has(key)).toBe(false)
+    expect(urlParams().get('orgid')).toBe(String(SQUADRON_ORGID))
+    await screen.findByTestId(`cadet-row-${cadetFerreira.capid}`)
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+    await user.click(hfz)
+    expect(urlParams().has('focus')).toBe(false)
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(cadetRows.length + 1))
+  })
+
+  it('defaults to progress cards with member drill-down and can switch to the detailed roster', async () => {
+    const { user } = renderCadets(`orgid=${SQUADRON_ORGID}`, 'cards')
+    const card = await screen.findByTestId(`brief-card-${cadetAchebe.capid}`)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Progress cards' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId(/^brief-card-/)).toHaveLength(cadetRows.length)
+    const openRecord = within(card).getByRole('button', { name: `Open record for ${cadetAchebe.fullName}` })
+    openRecord.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'C/SSgt Achebe, Tomas' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(openRecord).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Detailed roster' }))
+    await rosterLoaded()
+    expect(urlParams().get('view')).toBe('roster')
+    expect(screen.queryByTestId(`brief-card-${cadetAchebe.capid}`)).not.toBeInTheDocument()
+  })
+
   it('"Reset all" clears every active filter in one URL update', async () => {
     const { user } = renderCadets(`orgid=${SQUADRON_ORGID}&state=READY&phase=2`)
     await rosterLoaded()
@@ -323,7 +336,7 @@ describe('Cadets page', () => {
       </main>,
       { route: `/cadets?orgid=${SQUADRON_ORGID}` },
     )
-    await rosterLoaded()
+    await screen.findByTestId(`brief-card-${cadetAchebe.capid}`)
     await expectNoA11yViolations(container, { pageLevel: true })
   })
 })

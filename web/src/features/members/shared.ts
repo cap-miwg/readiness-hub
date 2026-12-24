@@ -369,3 +369,13 @@ export function primaryTrackOf<T extends { trackLevel: string }>(tracks: readonl
 export function primaryDutyOf<T extends { asst: boolean }>(duties: readonly T[]): T | null {
   return duties.find(d => !d.asst) ?? duties[0] ?? null
 }
+
+/** Display names for source categories used in member qualification records. */
+export function esAreaLabel(area: string | null): string {
+  const labels: Record<string, string> = {
+    'OPS-Emergency_Services': 'Emergency Services',
+    'ET-Senior': 'Senior Education and Training',
+    'Cadet_Programs': 'Cadet Programs',
+  }
+  return area === null ? 'General' : labels[area] ?? area
+}

@@ -3,8 +3,9 @@ import clsx from 'clsx'
 import { Check, Circle } from 'lucide-react'
 import type { EsPrereqNodeDto, MemberEsTreeResponse } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
-import { Banner, Modal, Spinner } from '../../components/ui'
-import { fmtDate } from './shared'
+import { Banner, Button, Modal, Spinner } from '../../components/ui'
+import RecordSummary from './RecordSummary'
+import { esAreaLabel, fmtDate } from './shared'
 
 /*
  * The ES skill-tree modal (v1 ServicesESDataService drill-down, retold in
@@ -26,7 +27,7 @@ function PrereqNode({ node, depth }: { node: EsPrereqNodeDto; depth: number }) {
   return (
     <>
       <div
-        className="flex items-start gap-2 border-b border-hairline py-2"
+        className="flex items-start gap-3 border-b border-hairline py-3"
         style={{ paddingLeft: `${depth * 1.25}rem` }}
       >
         {node.held ? (
@@ -40,7 +41,7 @@ function PrereqNode({ node, depth }: { node: EsPrereqNodeDto; depth: number }) {
             <span className="sr-only">{node.held ? ': held' : ': not held'}</span>
           </div>
           <div className="tnum text-[11px] text-ink2">
-            {node.functionalArea ?? 'General'}
+            {esAreaLabel(node.functionalArea)}
             {node.note !== undefined && <span> · {node.note}</span>}
           </div>
         </div>
@@ -82,54 +83,59 @@ export default function EsSkillTreeModal({
   })
 
   const detail = q.data !== undefined && q.data.achvId === achvId ? q.data : undefined
-  const title = `${qualName} · ${memberName}`
   const hasPrereqs = detail !== undefined && detail.prerequisites.length > 0
   const hasSteps = detail !== undefined && detail.steps.length > 0
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={qualName} description={memberName} size="xl" elevated={elevated}>
       <div data-testid="es-skill-tree-modal" className="space-y-5">
         {q.isPending && open ? (
           <div className="flex justify-center py-8">
             <Spinner label="Loading skill tree..." />
           </div>
         ) : q.error ? (
-          <Banner kind="error">Could not load skill tree: {q.error.message}</Banner>
+          <Banner kind="error">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>Could not load skill tree: {q.error.message}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => { if (!q.isFetching) void q.refetch() }}
+                aria-disabled={q.isFetching || undefined}
+                aria-busy={q.isFetching || undefined}
+              >
+                Retry skill tree
+              </Button>
+            </div>
+          </Banner>
         ) : detail === undefined ? (
           <p className="text-sm text-ink2">No skill-tree detail is available for this qualification.</p>
         ) : (
           <>
-            <div className="rounded-lg bg-sunken p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="kicker text-ink2">Prerequisites on record</span>
-                {detail.eligible ? (
-                  <span className={clsx('inline-flex items-center gap-1 text-ink', MICRO_LABEL)}>
-                    <Check className="h-3.5 w-3.5 text-symbol" aria-hidden /> Met
-                  </span>
-                ) : (
-                  <span className={clsx('text-ink2', MICRO_LABEL)}>Outstanding</span>
-                )}
-              </div>
-              {detail.eligible ? (
-                <p className="mt-2 text-sm text-ink2">
-                  {hasPrereqs
-                    ? 'Every prerequisite qualification is held on record.'
-                    : 'No prerequisite qualifications are recorded for this qualification.'}
-                </p>
-              ) : (
-                <p className="mt-2 text-sm text-ink2">
-                  Not yet held on record: {detail.reasons.join(', ')}.
-                </p>
+            <RecordSummary
+              eyebrow="Prerequisites on record"
+              status={<span className={clsx('inline-flex items-center gap-1 text-ink', MICRO_LABEL)}>
+                {detail.eligible && <Check className="h-3.5 w-3.5 text-symbol" aria-hidden />}
+                {detail.eligible ? 'Met' : 'Needs review'}
+              </span>}
+              title={detail.eligible
+                ? hasPrereqs ? 'Every prerequisite qualification is held on record.' : 'No prerequisite qualifications are recorded for this qualification.'
+                : 'Prerequisites need review'}
+            >
+              {!detail.eligible && detail.reasons.length > 0 && (
+                <div>
+                  <p className="font-medium text-ink">Not yet held on record:</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {detail.reasons.map((reason, index) => <li key={`${reason}-${index}`}>{reason}</li>)}
+                  </ul>
+                </div>
               )}
-              <p className="mt-1 text-[11px] text-ink2">
-                Based on Emergency Services records. Age and currency requirements are not checked
-                here; verify eligibility in eServices.
-              </p>
-            </div>
+              <p>Based on Emergency Services records. Age and currency requirements are not checked here; verify eligibility in eServices.</p>
+            </RecordSummary>
 
             {hasPrereqs && (
               <div>
-                <div className="kicker mb-1.5 text-ink">Prerequisite tree</div>
+                <div className="mb-3 font-display text-lg font-semibold text-ink">Prerequisite tree</div>
                 <div data-testid="es-prereq-tree">
                   {detail.prerequisites.map((node, i) => (
                     <PrereqNode key={`${node.achvId}-${i}`} node={node} depth={0} />
@@ -140,13 +146,13 @@ export default function EsSkillTreeModal({
 
             {hasSteps && (
               <div>
-                <div className="kicker mb-1.5 text-ink">Training tasks by step</div>
+                <div className="mb-3 font-display text-lg font-semibold text-ink">Training tasks by step</div>
                 <div className="space-y-5" data-testid="es-task-steps">
                   {detail.steps.map(step => {
                     const done = step.tasks.filter(t => t.completed).length
                     return (
                       <div key={step.stepId}>
-                        <div className="flex items-baseline justify-between gap-2 border-b border-hairline pb-1">
+                        <div className="flex items-baseline justify-between gap-3 border-b-2 border-hairline pb-2">
                           <span className="font-display text-sm font-semibold text-ink">
                             {step.stepName}
                           </span>
@@ -161,7 +167,7 @@ export default function EsSkillTreeModal({
                             step.tasks.map(t => (
                               <div
                                 key={t.taskId}
-                                className="flex items-start gap-2 border-b border-hairline py-2 last:border-b-0"
+                                className="flex items-start gap-3 border-b border-hairline py-3 last:border-b-0"
                               >
                                 {t.completed ? (
                                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-symbol" aria-hidden />
@@ -181,7 +187,7 @@ export default function EsSkillTreeModal({
                                     </span>
                                   </div>
                                   <div className="tnum text-[11px] text-ink2">
-                                    {t.functionalArea ?? 'General'}
+                                    {esAreaLabel(t.functionalArea)}
                                     {t.completedDate !== null && (
                                       <span> · Completed {fmtDate(t.completedDate)}</span>
                                     )}

@@ -49,13 +49,14 @@ function urlParams(): URLSearchParams {
   return new URLSearchParams(screen.getByTestId('location-search').textContent ?? '')
 }
 
-function renderSeniors(search = `orgid=${SQUADRON_ORGID}`) {
+/** Legacy table contracts opt into the detailed view; card tests use the default route. */
+function renderSeniors(search = `orgid=${SQUADRON_ORGID}`, view: 'roster' | 'cards' = 'roster') {
   return renderWithProviders(
     <main>
       <Seniors />
       <LocationProbe />
     </main>,
-    { route: `/seniors?${search}` },
+    { route: `/seniors?${search}${view === 'roster' ? '&view=roster&filters=1' : ''}` },
   )
 }
 
@@ -95,7 +96,7 @@ describe('Seniors page', () => {
     }
 
     expect(screen.getByTestId('seniors-tile-total')).toHaveTextContent(String(seniorRows.length))
-    expect(screen.getByTestId('seniors-tile-showing')).toHaveTextContent('All in scope')
+    expect(screen.getByTestId('roster-result-count')).toHaveTextContent(`${seniorRows.length} members in this view`)
 
     // Promotion column: a calendar date in the viewer's locale, never raw ISO.
     const okafor = rowOf(seniorOkafor.capid)
@@ -201,7 +202,8 @@ describe('Seniors page', () => {
     expect(screen.getByTestId(`senior-row-${seniorVance.capid}`)).toBeInTheDocument()
     expect(screen.getByTestId(`senior-row-${seniorBrightwater.capid}`)).toBeInTheDocument()
     expect(screen.queryByTestId(`senior-row-${seniorLindqvist.capid}`)).not.toBeInTheDocument()
-    expect(screen.getByTestId('seniors-tile-showing')).toHaveTextContent('Matching filters')
+    expect(screen.getByTestId('roster-result-count')).toHaveTextContent('2 members in this view')
+    expect(chip).toHaveAccessibleName('Level 3: 2 complete, 2 incomplete. Filtering complete.')
   })
 
   it('names the incomplete mode in the caption when it arrives in the URL, and one click clears it', async () => {
@@ -225,24 +227,9 @@ describe('Seniors page', () => {
     expect(urlParams().has('levelIncomplete')).toBe(false)
     await waitFor(() => expect(screen.getByTestId(`senior-row-${seniorVance.capid}`)).toBeInTheDocument())
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(seniorRows.length + 1)
-    expect(screen.getByTestId('seniors-tile-showing')).toHaveTextContent('All in scope')
+    expect(screen.getByTestId('roster-result-count')).toHaveTextContent(`${seniorRows.length} members in this view`)
   })
 
-  /*
-   * KNOWN BUG (source, not test): the complete -> incomplete step of the chip
-   * cycle. Seniors.tsx `cycleLevelFilter` calls `setLevelComplete(null)` and
-   * then `setLevelIncomplete(id)`, two separate `setSearchParams(prev => ...)`
-   * updates in one handler. React Router 6's functional `setSearchParams`
-   * hands `prev` the params from the LAST RENDER (react-router-dom 6.30.6,
-   * useSearchParams: `nextInit(searchParams)`), not the pending navigation,
-   * so the second call re-adds `levelComplete`. The URL ends up
-   * `?levelComplete=L3&levelIncomplete=L3`, the caption stays on "complete",
-   * the two filters contradict and the roster empties, and every further
-   * click takes the same branch, so the chip is stuck. Fix: compose both
-   * changes into ONE setSearchParams call (a single two-key setter). This
-   * test asserts the intended behaviour; `it.fails` turns red when it is
-   * fixed, which is the cue to drop the marker.
-   */
   it('a second click on the same chip switches from complete to incomplete in one URL update', async () => {
     const { user } = renderSeniors()
     await rosterLoaded()
@@ -262,14 +249,6 @@ describe('Seniors page', () => {
     await waitFor(() => expect(screen.getByTestId(`senior-row-${seniorOkafor.capid}`)).toBeInTheDocument())
   })
 
-  /*
-   * KNOWN BUG (source, not test), same mechanism: `resetFilters` issues ten
-   * functional setSearchParams updates in a row, each computed from the
-   * render-time params, so only the LAST one (promotable) survives and every
-   * other active filter stays in the URL. Reproduced: from
-   * `?rank=Capt&promotable=1`, "Reset all (2)" leaves `?rank=Capt`. Fix: one
-   * setSearchParams call that deletes every filter key.
-   */
   it('"Reset all" clears every active filter in one URL update', async () => {
     const { user } = renderSeniors(`orgid=${SQUADRON_ORGID}&rank=Capt&promotable=1`)
     await rosterLoaded()
@@ -284,12 +263,53 @@ describe('Seniors page', () => {
     )
   })
 
-  it('gives the E&T chips cell both phone columns, returning to one from md up', async () => {
+  it('keeps all six E&T filters in the program overview with a visible mode caption', async () => {
     renderSeniors()
-    const cell = await screen.findByTestId('senior-level-chips')
-    expect(cell.className).toMatch(/\bcol-span-2\b/)
-    expect(cell.className).toMatch(/\bmd:col-span-1\b/)
-    expect(within(cell).getByTestId('senior-level-chip-caption')).toBeInTheDocument()
+    await rosterLoaded()
+    const overview = screen.getByRole('region', { name: 'Program overview' })
+    expect(within(overview).getAllByRole('button')).toHaveLength(6)
+    expect(within(overview).getByTestId('senior-level-chip-caption')).toBeVisible()
+  })
+
+  it('defaults to progress cards, opens a member record, and preserves scope when switching to the detailed roster', async () => {
+    const { user } = renderSeniors(`orgid=${SQUADRON_ORGID}`, 'cards')
+    const card = await screen.findByTestId(`brief-card-${seniorVance.capid}`)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Progress cards' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId(/^brief-card-/)).toHaveLength(seniorRows.length)
+    const openRecord = within(card).getByRole('button', { name: `Open record for ${seniorVance.fullName}` })
+    openRecord.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'Capt Vance, Rhea' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(openRecord).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Detailed roster' }))
+    await rosterLoaded()
+    expect(urlParams().get('orgid')).toBe(String(SQUADRON_ORGID))
+    expect(urlParams().get('view')).toBe('roster')
+    expect(screen.queryByTestId(`brief-card-${seniorVance.capid}`)).not.toBeInTheDocument()
+  })
+
+  it('switches follow-up views across the whole scope and clears stale search and facets atomically', async () => {
+    const { user } = renderSeniors(`orgid=${SQUADRON_ORGID}&rank=Capt&q=Vance&promotable=1`)
+    await rosterLoaded()
+    expect(screen.getByTestId('seniors-tile-total')).toHaveTextContent(String(seniorRows.length))
+    const renewals = screen.getByRole('button', { name: /^ES renewals\s*1$/ })
+    await user.click(renewals)
+    expect(urlParams().get('focus')).toBe('renewals')
+    for (const key of ['rank', 'q', 'promotable']) expect(urlParams().has(key)).toBe(false)
+    await screen.findByTestId(`senior-row-${seniorOkafor.capid}`)
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+    expect(renewals).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('seniors-tile-promotable')).toHaveTextContent(`Promotable${seniorRows.filter(row => row.promotable).length}`)
+    await user.click(screen.getByTestId('seniors-tile-promotable'))
+    expect(urlParams().has('focus')).toBe(false)
+    expect(urlParams().get('promotable')).toBe('1')
+    await rosterLoaded()
+    expect(screen.queryByTestId(`senior-row-${seniorOkafor.capid}`)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^All members\s*4$/ }))
+    await screen.findByTestId(`senior-row-${seniorOkafor.capid}`)
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(seniorRows.length + 1)
   })
 
   it('renders the common filters inline and the rare facets behind "More filters" with an active-count badge', async () => {
@@ -353,7 +373,7 @@ describe('Seniors page', () => {
       </main>,
       { route: `/seniors?orgid=${SQUADRON_ORGID}` },
     )
-    await rosterLoaded()
+    await screen.findByTestId(`brief-card-${seniorVance.capid}`)
     await expectNoA11yViolations(container, { pageLevel: true })
   })
 })

@@ -23,7 +23,7 @@ const TITLE_MAX = 120
 const BODY_MAX = 2000
 
 const INPUT =
-  'w-full rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none'
+  'w-full rounded-md border border-hairline bg-paper px-3 py-2.5 text-sm text-ink focus:border-symbol focus:outline-none'
 
 function errorText(err: ApiError): string {
   return `${err.status ? `HTTP ${err.status}: ` : ''}${err.message}`
@@ -93,7 +93,7 @@ function validate(form: FormState): string | null {
 
 function Counter({ length, max }: { length: number; max: number }) {
   return (
-    <span className={`tnum text-xs ${length > max ? 'text-scarlet' : 'text-ink2'}`}>
+    <span aria-hidden className={`tnum text-xs ${length > max ? 'text-scarlet' : 'text-ink2'}`}>
       {length}/{max}
     </span>
   )
@@ -132,8 +132,8 @@ function AnnouncementForm({
   }
 
   return (
-    <div className="space-y-3">
-      <p className="kicker text-ink">{heading}</p>
+    <div className="space-y-4">
+      <p className="text-sm leading-relaxed text-ink2">{heading}</p>
       <label className="block text-sm text-ink">
         <span className="mb-1 flex items-center justify-between">
           <span className="font-medium">Title</span>
@@ -141,6 +141,7 @@ function AnnouncementForm({
         </span>
         <input
           type="text"
+          aria-required="true"
           value={form.title}
           maxLength={TITLE_MAX}
           data-testid="announcement-title-input"
@@ -154,6 +155,7 @@ function AnnouncementForm({
           <Counter length={form.body.length} max={BODY_MAX} />
         </span>
         <textarea
+          aria-required="true"
           value={form.body}
           maxLength={BODY_MAX}
           rows={5}
@@ -184,7 +186,7 @@ function AnnouncementForm({
           />
         </label>
       </div>
-      {problem !== null && <p className="text-sm text-scarlet">{problem}</p>}
+      {problem !== null && <p role="alert" className="text-sm text-scarlet">{problem}</p>}
       <div className="flex items-center gap-2">
         <Button
           variant="primary"
@@ -223,7 +225,7 @@ function AnnouncementRow({
 }) {
   const state = lifecycleOf(a, todayIso)
   return (
-    <li data-testid={`announcement-row-${a.id}`} className="border-b border-hairline py-3.5">
+    <li data-testid={`announcement-row-${a.id}`} className="rounded-lg border border-hairline bg-paper p-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="min-w-0 flex-1 text-[15px] font-medium text-ink">{a.title}</span>
         <StateBadge state={state} />
@@ -250,7 +252,7 @@ function AnnouncementRow({
             data-testid={`announcement-edit-${a.id}`}
             onClick={onEdit}
             disabled={busy}
-            className="inline-flex items-center gap-1 font-medium text-symbol hover:underline disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1 px-1 font-medium text-symbol hover:underline disabled:opacity-50"
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
           </button>
@@ -259,7 +261,7 @@ function AnnouncementRow({
             data-testid={`announcement-archive-${a.id}`}
             onClick={onToggleArchived}
             disabled={busy}
-            className="inline-flex items-center gap-1 font-medium text-symbol hover:underline disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1 px-1 font-medium text-symbol hover:underline disabled:opacity-50"
           >
             {a.archived ? 'Restore' : 'Archive'}
           </button>
@@ -269,7 +271,7 @@ function AnnouncementRow({
             onClick={onDelete}
             disabled={busy}
             aria-label={`Delete ${a.title}`}
-            className="inline-flex items-center gap-1 font-medium text-scarlet hover:underline disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1 px-1 font-medium text-scarlet hover:underline disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden /> Delete
           </button>
@@ -286,6 +288,7 @@ export default function AnnouncementsPanel() {
   const remove = useDeleteAnnouncement()
 
   const [editing, setEditing] = useState<Announcement | null>(null)
+  const [createVersion, setCreateVersion] = useState(0)
   const [deleting, setDeleting] = useState<Announcement | null>(null)
 
   const todayIso = new Date().toISOString().slice(0, 10)
@@ -295,7 +298,14 @@ export default function AnnouncementsPanel() {
   const announcements = listQ.data?.announcements ?? []
 
   const onCreate = (form: FormState) => {
-    create.mutate(inputOf(form), { onSuccess: () => setEditing(null) })
+    create.mutate(inputOf(form), {
+      onSuccess: () => {
+        setEditing(null)
+        // Remount the draft only after publication succeeds. Failed requests
+        // retain the author's text so they can retry without retyping.
+        setCreateVersion(version => version + 1)
+      },
+    })
   }
 
   const onSaveEdit = (a: Announcement) => (form: FormState) => {
@@ -325,10 +335,10 @@ export default function AnnouncementsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card titleAs="h2" title="New announcement">
+      <Card titleAs="h3" title={editing === null ? "New announcement" : "Edit announcement"}>
         {editing === null ? (
           <AnnouncementForm
-            key="create"
+            key={`create-${createVersion}`}
             heading="Shown to every signed-in member on Home while the window is open"
             initial={EMPTY_FORM}
             pending={create.isPending}
@@ -371,8 +381,9 @@ export default function AnnouncementsPanel() {
           />
         ) : (
           <div>
-            <p className="kicker text-ink">All announcements</p>
-            <ol className="mt-2 list-none border-t border-hairline">
+            <div className="flex items-baseline justify-between gap-3"><h3 className="font-display text-lg font-semibold text-ink">Publishing record</h3><span className="tnum text-sm text-ink2">{announcements.length} total</span></div>
+            <p className="mt-1 text-sm text-ink2">Archive to take an update off Home. Its content and author stay in this record.</p>
+            <ol className="mt-4 list-none space-y-3">
               {announcements.map(a => (
                 <AnnouncementRow
                   key={a.id}

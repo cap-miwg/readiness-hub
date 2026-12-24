@@ -13,14 +13,15 @@ const { emptyReportData } = await import('../src/reports/types.js')
 const EXTRACT_ISO = '2026-08-28T03:24:16.000Z'
 
 describe('report extract provenance query', () => {
-  it('reads the latest succeeded run that carries a DownLoadDate (the /api/meta rule)', () => {
+  it('reads the current CAPWATCH snapshot without falling back to an older known date', () => {
     // The rule has three load-bearing clauses; a drive-by edit to any of them
     // silently changes which extract the exports claim as provenance.
     expect(LATEST_EXTRACT_SQL).toContain('FROM ingest_runs')
     expect(LATEST_EXTRACT_SQL).toContain("status = 'succeeded'")
-    expect(LATEST_EXTRACT_SQL).toContain('download_date IS NOT NULL')
-    expect(LATEST_EXTRACT_SQL).toMatch(/ORDER BY finished_at DESC\s+LIMIT 1/)
-    expect(LATEST_EXTRACT_SQL).toMatch(/SELECT download_date/)
+    expect(LATEST_EXTRACT_SQL).toContain("kind = 'capwatch'")
+    expect(LATEST_EXTRACT_SQL).not.toContain('download_date IS NOT NULL')
+    expect(LATEST_EXTRACT_SQL).toMatch(/ORDER BY finished_at DESC, id DESC\s+LIMIT 1/)
+    expect(LATEST_EXTRACT_SQL).toMatch(/SELECT id, finished_at, download_date/)
   })
 })
 

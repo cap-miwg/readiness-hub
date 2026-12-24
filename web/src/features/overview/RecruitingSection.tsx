@@ -1,10 +1,12 @@
-import clsx from 'clsx'
-import { Target } from 'lucide-react'
 import type { StrengthPoint } from '@shared/contracts'
-import { EmptyState, VerdictMark } from '../../components/ui'
+import { VerdictMark } from '../../components/ui'
 import type { OrgStats } from './useOverviewData'
 import { StrengthChart } from './StrengthChart'
 import {
+  EvidenceGroup,
+  MethodDisclosure,
+  NotRecordedBody,
+  SectionIntro,
   bandWord,
   DeltaTag,
   FiguresStrip,
@@ -66,11 +68,8 @@ export function RecruitingSection({
   if (orgStats === null) {
     return (
       <div data-testid="recruiting-section">
-        <EmptyState
-          title="No historical membership data"
-          message="ORGStatistics has no monthly counts for this scope, so recruiting and retention cannot be analyzed."
-          diagnostic={emptyDiagnostic}
-        />
+        <NotRecordedBody>No historical membership data is available for this scope. Recruiting and retention need monthly membership records before a trend can be assessed.</NotRecordedBody>
+        <details className="mt-3 text-xs text-ink2"><summary className="cursor-pointer">Data details</summary><p className="mt-2 break-words">{emptyDiagnostic}</p></details>
       </div>
     )
   }
@@ -80,57 +79,26 @@ export function RecruitingSection({
   const series = strengthSeries ?? []
 
   return (
-    <div className="space-y-6" data-testid="recruiting-section">
-      {sustainability !== null && (
-        <>
-          <ScoreLead
-            score={sustainability.overallScore}
-            band={bandWord[sustainability.rating as BandRating]}
-            method="Weighted composite: recruiting 25%, retention 35%, growth 25%, stability 15%. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication."
-            testid="sustainability-score"
-          />
-          <FiguresStrip
-            size="sm"
-            figures={[
-              {
-                label: 'Recruiting',
-                value: Math.round(sustainability.components.recruiting),
-                outOf: 100,
-                meter: Math.round(sustainability.components.recruiting),
-                info: 'How briskly the unit adds members, scored against a healthy monthly intake. Worth 25 of the 100 overall sustainability points. 0 to 100.',
-                testid: 'rr-metric-recruiting-rate',
-              },
-              {
-                label: 'Retention',
-                value: Math.round(sustainability.components.retention),
-                outOf: 100,
-                meter: Math.round(sustainability.components.retention),
-                info: 'Share of memberships that renew rather than lapse. The heaviest input, worth 35 of the 100 overall sustainability points. 0 to 100.',
-                testid: 'rr-metric-retention-rate',
-              },
-              {
-                label: 'Growth',
-                value: Math.round(sustainability.components.growth),
-                outOf: 100,
-                meter: Math.round(sustainability.components.growth),
-                info: 'Net change in roster size over the period, scored so flat is middling and sustained gain is high. Worth 25 of the 100 overall sustainability points. 0 to 100.',
-                testid: 'rr-metric-net-growth',
-              },
-              {
-                label: 'Stability',
-                value: Math.round(sustainability.components.stability),
-                outOf: 100,
-                meter: Math.round(sustainability.components.stability),
-                info: 'How steady the roster is month to month; less churn scores higher. Worth 15 of the 100 overall sustainability points. 0 to 100.',
-                testid: 'rr-metric-stability',
-              },
-            ]}
-          />
-        </>
+    <div className="space-y-7" data-testid="recruiting-section">
+      <SectionIntro title={growth !== null
+        ? growth.status === 'declining' ? 'Understand the change in membership'
+          : growth.status === 'growing' ? 'Keep new members moving forward' : 'Build on a stable membership base'
+        : 'Review the membership picture'}>
+        Compare recruiting, renewals, and roster changes before choosing where to focus.
+      </SectionIntro>
+      {sustainability !== null && sustainability.focusArea.score < 70 && (
+        <p className="border-l-2 border-hairline pl-4 text-sm leading-relaxed text-ink2">
+          <span className="font-semibold text-ink">Focus area: {sustainability.focusArea.label}.</span>{' '}
+          At {Math.round(sustainability.focusArea.score)} it is the lowest component. Review this area alongside the score weights and your unit's priorities.
+        </p>
       )}
-
-      <div className={clsx('lg:items-start', series.length > 1 && 'lg:grid lg:grid-cols-2 lg:gap-8')}>
-      <div>
+      {series.length > 1 && (
+        <EvidenceGroup title="Membership over time">
+          <StrengthChart series={series} delta={strengthDelta12mo} />
+        </EvidenceGroup>
+      )}
+      <EvidenceGroup title="Recruiting and retention evidence">
+      <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-3">
         <MetricStat
           label="Recruiting rate"
           value={recruiting !== null ? `${recruiting.monthlyAverage}/mo` : '--'}
@@ -141,7 +109,7 @@ export function RecruitingSection({
           }
           caption={
             recruiting !== null
-              ? `new ${plural(recruiting.monthlyAverage, 'member')} per month, 12-month average`
+              ? `new ${plural(recruiting.monthlyAverage, 'member')} per month, available history`
               : 'Insufficient data'
           }
           testid="rr-fact-recruiting"
@@ -211,25 +179,57 @@ export function RecruitingSection({
             )
           })()}
       </div>
-
-        {series.length > 1 && (
-          <div className="mt-6 lg:mt-0">
-            <StrengthChart series={series} delta={strengthDelta12mo} />
-          </div>
-        )}
-      </div>
-
-      {sustainability !== null && sustainability.focusArea.score < 70 && (
-        <div className="flex items-start gap-3 rounded-lg border border-hairline bg-sunken px-4 py-3 text-[13px] text-ink2">
-          <Target className="mt-0.5 h-4 w-4 shrink-0 text-symbol" aria-hidden />
-          <p>
-            <span className="font-semibold text-ink">Focus area: {sustainability.focusArea.label}.</span>{' '}
-            At {Math.round(sustainability.focusArea.score)} it is the lowest component; improving it
-            moves the overall score the most.
-          </p>
-        </div>
+      </EvidenceGroup>
+      {sustainability !== null && (
+        <EvidenceGroup title="Sustainability planning indicator">
+          <ScoreLead
+            score={sustainability.overallScore}
+            outOf={100}
+            band={bandWord[sustainability.rating as BandRating]}
+            testid="sustainability-score"
+          />
+          <MethodDisclosure label="How the sustainability score is computed">
+            <p>Weighted composite: recruiting 25%, retention 35%, growth 25%, stability 15%. Bands: 80 and above excellent, 65 good, 50 fair. Weights and bands are engineering judgment carried over from v1, not a CAP publication.</p>
+          <FiguresStrip
+            size="sm"
+            figures={[
+              {
+                label: 'Recruiting',
+                value: Math.round(sustainability.components.recruiting),
+                outOf: 100,
+                meter: Math.round(sustainability.components.recruiting),
+                info: 'How briskly the unit adds members, scored against a healthy monthly intake. Worth 25 of the 100 overall sustainability points. 0 to 100.',
+                testid: 'rr-metric-recruiting-rate',
+              },
+              {
+                label: 'Retention',
+                value: Math.round(sustainability.components.retention),
+                outOf: 100,
+                meter: Math.round(sustainability.components.retention),
+                info: 'Share of memberships that renew rather than lapse. The heaviest input, worth 35 of the 100 overall sustainability points. 0 to 100.',
+                testid: 'rr-metric-retention-rate',
+              },
+              {
+                label: 'Growth',
+                value: Math.round(sustainability.components.growth),
+                outOf: 100,
+                meter: Math.round(sustainability.components.growth),
+                info: 'Net change in roster size over the period, scored so flat is middling and sustained gain is high. Worth 25 of the 100 overall sustainability points. 0 to 100.',
+                testid: 'rr-metric-net-growth',
+              },
+              {
+                label: 'Stability',
+                value: Math.round(sustainability.components.stability),
+                outOf: 100,
+                meter: Math.round(sustainability.components.stability),
+                info: 'How steady the roster is month to month; less churn scores higher. Worth 15 of the 100 overall sustainability points. 0 to 100.',
+                testid: 'rr-metric-stability',
+              },
+            ]}
+          />
+          </MethodDisclosure>
+        </EvidenceGroup>
       )}
-
       <p className="text-xs text-ink2">
         Computed from {orgStats.summary.dataPointCount}{' '}
         {orgStats.summary.dataPointCount === 1 ? 'month' : 'months'} of extract history.

@@ -5,6 +5,9 @@ import { Button, InfoDot, VerdictMark, type VerdictKind } from '../../components
 import type { EsAnalysis } from './useOverviewData'
 import { esComponentFigures, esScoreMethod, ratingLabel } from './esShared'
 import {
+  EvidenceGroup,
+  MethodDisclosure,
+  SectionIntro,
   FactLedger,
   FactRow,
   FiguresStrip,
@@ -67,7 +70,7 @@ function DeepDiveLink({
       type="button"
       onClick={() => onOpen(tab)}
       data-testid={testid}
-      className="inline-flex items-center gap-0.5 text-[13px] font-medium text-symbol hover:underline"
+      className="inline-flex min-h-11 items-center gap-0.5 text-[13px] font-medium text-symbol hover:underline"
     >
       {children}
       <ChevronRight className="h-3.5 w-3.5" aria-hidden />
@@ -200,7 +203,7 @@ export function EsReadinessSection({
     >
       {es.pipeline.activeTraining.length > 0 ? (
         <>
-          {`${es.pipeline.activeTraining.length} ${plural(es.pipeline.activeTraining.length, 'member')} actively training`}
+          {`${es.pipeline.activeTraining.length} ${plural(es.pipeline.activeTraining.length, 'qualification')} in training`}
           {pipelineRanked.length > 0 && (
             <span className="text-ink2">
               (
@@ -213,7 +216,7 @@ export function EsReadinessSection({
           )}
         </>
       ) : (
-        'No members in training'
+        'No qualification training records'
       )}
     </FactRow>,
   ]
@@ -222,35 +225,19 @@ export function EsReadinessSection({
   else neutralRows.unshift(expiringRow)
 
   return (
-    <div className="space-y-6" data-testid="es-readiness-section">
-      {/* The capability sentence leads; the big score sits to its right at lg,
-          so the width carries them side by side instead of stacked left. */}
-      <div className="lg:grid lg:grid-cols-[1fr_auto] lg:gap-8">
-        <p className="max-w-[56ch] text-[19px] font-medium leading-normal text-ink">
-          {es.quickSummary}
-        </p>
-
-        <ScoreLead
-          className="mt-4 lg:mt-0 lg:justify-end"
-          score={es.readinessScore}
-          outOf={100}
-          band={ratingLabel[es.readinessRating]}
-          method={esScoreMethod}
-          testid="es-readiness-score"
-        />
-      </div>
-
-      {/* Each component is already 0 to 100; the /100 and the weight in each
-          InfoDot make clear they are inputs to the composite, not additive. */}
-      <FiguresStrip size="sm" figures={esComponentFigures(es.readinessComponents)} />
-
-      <EsTeamLedger es={es} />
-
+    <div className="space-y-7" data-testid="es-readiness-section">
+      <SectionIntro title={es.quickSummary}
+        action={<Button variant="outline" size="sm" onClick={() => setDeepDiveTab('overview')}
+          data-testid="es-deep-dive-button">Open the ES deep dive</Button>}>
+        Review qualification currency and coverage before planning training or assigning members.
+      </SectionIntro>
+      {verdictRows.length > 0 && <EvidenceGroup title="Follow-up priorities"><FactLedger>{verdictRows}</FactLedger></EvidenceGroup>}
+      <div className="border-t border-hairline pt-5"><EsTeamLedger es={es} /></div>
       {/* Qualification health as one glanceable bar: active vs in-training vs
           expired. Expired carries the scarlet verdict tone (the ACTION state
           the findings queue tracks); the rest stay identity-blue. */}
-      <div>
-        <p className="kicker inline-flex items-center gap-1.5 text-ink">
+      <EvidenceGroup title="Qualification currency">
+        <p className="inline-flex items-center gap-1.5 text-sm text-ink2">
           Qualification health
           <InfoDot label="Qualification health">
             Counts qualification records, not members: one per member per team position, so a member
@@ -280,33 +267,26 @@ export function EsReadinessSection({
             <LegendDot tone="muted">0 expired</LegendDot>
           )}
         </div>
-      </div>
+      </EvidenceGroup>
 
       {vehicles !== undefined && vehicleSummary !== undefined && (
         <AssignedVehicles vehicles={vehicles} summary={vehicleSummary} />
       )}
 
-      <FactLedger columns={2}>
-        {verdictRows}
-        {neutralRows}
-      </FactLedger>
-
-      {/* Estimate only: SET qual + 1yr holding; actual evaluator keying lives
-          in eServices (v1 ServicesESUnitAnalysisService.html:570-646). */}
-      <p className="text-xs text-ink2">
-        Evaluator counts are estimates from SET plus one year holding a qualification; verify
-        evaluator status in eServices.
-      </p>
-
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setDeepDiveTab('overview')}
-        data-testid="es-deep-dive-button"
-        className="w-fit"
-      >
-        Open the ES deep dive
-      </Button>
+      <EvidenceGroup title="Training and evaluator coverage">
+        <FactLedger>{neutralRows}</FactLedger>
+        <p className="mt-3 max-w-[68ch] text-xs leading-relaxed text-ink2">
+          Evaluator counts are estimates from SET plus one year holding a qualification; verify evaluator status in eServices.
+        </p>
+      </EvidenceGroup>
+      <EvidenceGroup title="Readiness planning indicator">
+        <ScoreLead score={es.readinessScore} outOf={100} band={ratingLabel[es.readinessRating]}
+          testid="es-readiness-score" />
+        <MethodDisclosure label="How the readiness score is computed">
+          <p>{esScoreMethod}</p>
+          <FiguresStrip size="sm" figures={esComponentFigures(es.readinessComponents)} />
+        </MethodDisclosure>
+      </EvidenceGroup>
 
       <EsDeepDiveModal
         es={es}

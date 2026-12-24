@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ChevronRight, Minus } from 'lucide-react'
 import { Figure } from '../../components/ui'
 import { fmtDate as fmtMemberDate } from '../members/shared'
 
@@ -12,6 +12,56 @@ import { fmtDate as fmtMemberDate } from '../members/shared'
  * idioms, not new components; everything chromatic still goes through
  * VerdictMark.
  */
+
+// --- Expanded-section hierarchy ---
+
+/** A section starts with its meaning and the nearby action, before evidence. */
+export function SectionIntro({ title, children, action }: {
+  title: ReactNode
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+      <div className="min-w-0 max-w-[66ch] flex-1 basis-64">
+        <h3 className="font-display text-[24px] font-semibold leading-tight text-ink">{title}</h3>
+        {children && <p className="mt-2 text-sm leading-relaxed text-ink2">{children}</p>}
+      </div>
+      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+    </div>
+  )
+}
+
+/** Evidence uses spacing and one hairline, without nesting another panel. */
+export function EvidenceGroup({ title, children, description, className }: {
+  title: ReactNode
+  children: ReactNode
+  description?: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={clsx('min-w-0 border-t border-hairline pt-5', className)}>
+      <h4 className="font-display text-lg font-semibold text-ink">{title}</h4>
+      {description && <p className="mt-1 max-w-[68ch] text-sm text-ink2">{description}</p>}
+      <div className="mt-4 min-w-0">{children}</div>
+    </section>
+  )
+}
+
+export function MethodDisclosure({ children, label = 'About these figures' }: {
+  children: ReactNode
+  label?: string
+}) {
+  return (
+    <details className="group border-t border-hairline pt-3 text-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-symbol hover:underline [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+        {label}
+      </summary>
+      <div className="space-y-4 pb-2 pt-3 leading-relaxed text-ink2">{children}</div>
+    </details>
+  )
+}
 
 // --- Band words (scores never outrank words) ---
 
@@ -315,11 +365,11 @@ export interface FactRowProps {
 export function FactRow({ label, children, testid }: FactRowProps) {
   return (
     <div
-      className="flex items-baseline justify-between gap-6 border-b border-hairline py-2.5 text-sm last:border-b-0"
+      className="grid grid-cols-1 gap-x-6 gap-y-1.5 border-b border-hairline py-3 text-sm last:border-b-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
       {...(testid !== undefined ? { 'data-testid': testid } : {})}
     >
-      <span className="shrink-0 text-ink">{label}</span>
-      <span className="tnum flex flex-wrap items-baseline justify-end gap-x-2 gap-y-1 text-right text-ink">
+      <span className="min-w-0 text-ink2">{label}</span>
+      <span className="tnum flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-ink sm:justify-end sm:text-right">
         {children}
       </span>
     </div>
@@ -376,7 +426,7 @@ export function ScoreLead({ score, band, outOf, method, testid, className }: Sco
     <div className={clsx('flex flex-wrap items-baseline gap-x-4 gap-y-1', className)}>
       <span className="flex items-baseline gap-x-1.5">
         <span
-          className="tnum font-display text-[54px] font-medium leading-none tracking-tight text-ink"
+          className="tnum font-display text-[40px] font-medium leading-none tracking-tight text-ink"
           {...(testid !== undefined ? { 'data-testid': testid } : {})}
         >
           {score}
@@ -392,7 +442,7 @@ export function ScoreLead({ score, band, outOf, method, testid, className }: Sco
       )}
       {method !== undefined && (
         <details className="text-[13px]">
-          <summary className="cursor-pointer list-none text-symbol hover:underline [&::-webkit-details-marker]:hidden">
+          <summary className="min-h-11 cursor-pointer list-none py-3 text-symbol hover:underline [&::-webkit-details-marker]:hidden">
             How this is computed
           </summary>
           <p className="mt-1.5 max-w-[62ch] text-ink2">{method}</p>
@@ -410,7 +460,7 @@ export function ScoreLead({ score, band, outOf, method, testid, className }: Sco
  */
 export function NotRecordedBody({ children }: { children: ReactNode }) {
   return (
-    <div className="max-w-[62ch] rounded-md border border-dashed border-hairline px-4 py-3.5 text-sm text-ink2">
+    <div className="max-w-[66ch] border-l-2 border-hairline py-1 pl-4 text-sm leading-relaxed text-ink2">
       {children}
     </div>
   )

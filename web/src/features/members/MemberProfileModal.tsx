@@ -7,6 +7,7 @@ import {
   Briefcase,
   Check,
   Circle,
+  ChevronRight,
   GraduationCap,
   HeartPulse,
   LifeBuoy,
@@ -31,6 +32,7 @@ import {
   LEVEL_META,
   LEVEL_STATUS_META,
   fmtDate,
+  esAreaLabel,
   type CadetDetailJson,
   type CadetState,
   type EsQualJson,
@@ -56,8 +58,8 @@ const MICRO_LABEL = 'font-display text-[11px] font-semibold uppercase tracking-[
 
 function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: ReactNode; children: ReactNode }) {
   return (
-    <section className="border-t border-hairline pt-4">
-      <h3 className="mb-3 flex items-center gap-2 font-display text-[15px] font-semibold text-ink">
+    <section className="border-t border-hairline pt-6">
+      <h3 className="mb-4 flex items-center gap-2 font-display text-xl font-semibold text-ink">
         <Icon className="h-4 w-4 text-ink2" aria-hidden />
         {title}
       </h3>
@@ -109,7 +111,7 @@ function CadetStateMark({ state }: { state: CadetState }) {
 function HeaderBlock({ m }: { m: MemberProfileResponse }) {
   const unitName = m.detail.senior?.memberUnitName ?? m.detail.cadet?.unitName ?? `Org ${m.orgid}`
   return (
-    <div className="border-b border-hairline pb-4">
+    <div className="rounded-lg bg-sunken px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         {/* The name is the modal's title bar, a few pixels above this line, so
             the identity row leads the sheet. */}
@@ -131,10 +133,10 @@ function HeaderBlock({ m }: { m: MemberProfileResponse }) {
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-hairline pt-3 text-sm">
-        <span className="inline-flex items-center gap-1.5 text-ink">
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 text-ink">
           <Mail className="h-3.5 w-3.5 text-ink2" aria-hidden />
           {m.email !== null ? (
-            <a className="text-symbol hover:underline" href={`mailto:${m.email}`}>
+            <a className="break-all text-symbol hover:underline" href={`mailto:${m.email}`}>
               {m.email}
             </a>
           ) : (
@@ -143,9 +145,9 @@ function HeaderBlock({ m }: { m: MemberProfileResponse }) {
           {m.doNotContact && <Badge tone="red">Do not contact</Badge>}
         </span>
         {m.restricted?.parentEmail != null && (
-          <span className="inline-flex items-center gap-1.5 text-ink">
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 text-ink">
             <span className="kicker text-ink">Parent/Guardian</span>
-            <a className="text-symbol hover:underline" href={`mailto:${m.restricted.parentEmail}`}>
+            <a className="break-all text-symbol hover:underline" href={`mailto:${m.restricted.parentEmail}`}>
               {m.restricted.parentEmail}
             </a>
           </span>
@@ -175,7 +177,7 @@ function SeniorEtSection({
           <span className="text-ink2">Level 2 track: {senior.level2Track ?? 'Not selected'}</span>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
         {LEVEL_META.map(meta => {
           const p = senior.levelsProgress[meta.id]
           return (
@@ -184,12 +186,13 @@ function SeniorEtSection({
               type="button"
               data-testid={`profile-level-card-${meta.id}`}
               onClick={() => onLevelClick(meta.id)}
-              className="rounded-md border border-hairline bg-sunken p-3 text-left transition-shadow hover:shadow-panel"
+              className="group min-h-24 border-b border-hairline px-1 py-4 text-left transition-colors hover:bg-sunken"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="kicker text-ink2">Level {meta.label}</div>
-                  <div className="font-display text-sm font-semibold text-ink">{meta.name}</div>
+                  <div className="flex items-center gap-2 font-display text-base font-semibold text-ink">
+                    {meta.name}<ChevronRight className="h-4 w-4 shrink-0 text-muted group-hover:text-symbol" aria-hidden />
+                  </div>
                 </div>
                 <LevelStatusMark status={p.status} />
               </div>
@@ -265,17 +268,17 @@ function SeniorPromotionSection({
         </p>
       ) : (
         <div className="space-y-2" data-testid="promotion-detail">
-          <div className="border-b border-hairline pb-3">
-            <div className="kicker text-ink">Next grade</div>
+          <div className="rounded-lg border-l-4 border-symbol bg-sunken p-4 sm:p-5">
+            <div className="kicker text-ink2">Next grade</div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
-              <span className="font-display text-[26px] font-medium leading-none text-ink">
+              <span className="font-display text-3xl font-semibold leading-none text-ink">
                 {promotion.nextRank}
               </span>
               {promotableNow ? (
                 <span className={clsx('text-symbol', MICRO_LABEL)}>Eligible now</span>
               ) : (
                 <span className="tnum text-xs text-ink2">
-                  TIG met on: {fmtDate(promotion.eligibleDate)}
+                  TIG eligible on: {fmtDate(promotion.eligibleDate)}
                 </span>
               )}
             </div>
@@ -404,12 +407,17 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
     opportunity !== null && !opportunity.earned && !(opportunity.reason ?? '').startsWith('N/A')
 
   const hfzStatus = cadet.hfz?.status ?? null
+  const tigNotRequired = cadet.nextRequirements?.requirements.some(requirement =>
+    requirement.key === 'timeInGrade' && requirement.value === 'No time in grade requirement',
+  ) ?? false
+  const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const duplicateStateMessage = stateKey !== null && normalized(CADET_STATE_META[stateKey].label) === normalized(cadet.promotion.message)
 
   return (
     <Section icon={GraduationCap} title="Cadet Program">
-      <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-md border border-hairline bg-sunken p-3">
-          <div className="kicker text-ink">Current</div>
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="order-2 border-l border-hairline pl-4 sm:order-1">
+          <div className="kicker text-ink2">Current achievement</div>
           <div className="mt-1 font-display text-lg font-semibold leading-tight text-ink">
             {cadet.rank ?? 'No rank'}
           </div>
@@ -419,18 +427,20 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
               <span className="tnum ml-1">(Achv {cadet.publicAchievementNumber})</span>
             )}
           </div>
-          <div className="tnum mt-1 text-xs text-ink2">Phase {cadet.phase || '0'}</div>
+          <div className="tnum mt-1 text-xs text-ink2">{cadet.phase > 0 ? `Phase ${cadet.phase}` : 'Phase not recorded'}</div>
         </div>
-        <div className="rounded-md border border-hairline bg-sunken p-3">
-          <div className="kicker text-ink">Next</div>
+        <div className="order-1 rounded-lg border-l-4 border-symbol bg-sunken p-4 sm:order-2">
+          <div className="kicker text-ink2">Next achievement</div>
           <div className="mt-1 font-display text-lg font-semibold leading-tight text-ink">
             {cadet.nextAchievement !== null
               ? `${nextRank ?? ''} ${cadet.nextAchievementName ?? ''}`.trim()
               : 'Spaatz Award achieved'}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            {stateKey !== null && <CadetStateMark state={stateKey} />}
-            <span className="text-xs text-ink2">{cadet.promotion.message}</span>
+            {stateKey !== null && <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink2">
+              <span>Promotion readiness:</span><CadetStateMark state={stateKey} />
+            </span>}
+            {!duplicateStateMessage && <span className="text-xs text-ink2">{cadet.promotion.message}</span>}
           </div>
           {cadet.nextRequirements !== null && (
             <ProgressBar
@@ -443,23 +453,24 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
       </div>
 
       <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-md border border-hairline bg-sunken p-3" data-testid="cadet-tig">
+        <div className="border-y border-hairline py-4" data-testid="cadet-tig">
           <div className="flex items-center justify-between">
             <span className="kicker text-ink">Time in Grade</span>
-            {cadet.timeInGrade.isEligible && (
+            {tigNotRequired ? <span className={clsx('text-ink2', MICRO_LABEL)}>Not required</span> : cadet.timeInGrade.isEligible && (
               <span className={clsx('inline-flex items-center gap-1 text-ink', MICRO_LABEL)}>
                 <Check className="h-3.5 w-3.5 text-symbol" aria-hidden /> Met
               </span>
             )}
           </div>
           <div className="tnum mt-1 text-sm text-ink">
-            {cadet.timeInGrade.weeks}w {cadet.timeInGrade.days % 7}d ({cadet.timeInGrade.days} days)
+            {tigNotRequired && 'Elapsed: '}{cadet.timeInGrade.weeks}w {cadet.timeInGrade.days % 7}d ({cadet.timeInGrade.days} days)
           </div>
           <div className="tnum text-xs text-ink2">
-            Eligible on: {fmtDate(cadet.timeInGrade.eligibleOn)}
+            {tigNotRequired ? 'Standard TIG date:' : 'Eligible on:'} {fmtDate(cadet.timeInGrade.eligibleOn)}
           </div>
+          {tigNotRequired && <p className="mt-2 text-xs text-ink2">The next achievement record has no time in grade requirement.</p>}
         </div>
-        <div className="rounded-md border border-hairline bg-sunken p-3" data-testid="cadet-hfz">
+        <div className="border-y border-hairline py-4" data-testid="cadet-hfz">
           <div className="flex items-center justify-between">
             <span className="kicker inline-flex items-center gap-1 text-ink">
               <HeartPulse className="h-3.5 w-3.5 text-ink2" aria-hidden /> HFZ
@@ -476,7 +487,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
           {cadet.hfz !== null ? (
             <>
               <div className="mt-1 text-sm text-ink">{cadet.hfz.message}</div>
-              <div className="tnum text-xs text-ink2">Valid until: {fmtDate(cadet.hfz.validUntil)}</div>
+              {cadet.hfz.validUntil !== null && <div className="tnum text-xs text-ink2">Valid until: {fmtDate(cadet.hfz.validUntil)}</div>}
             </>
           ) : (
             <div className="mt-1 text-sm text-ink2">Not applicable</div>
@@ -523,7 +534,7 @@ function CadetSection({ cadet, stateNow }: { cadet: CadetDetailJson; stateNow: s
       )}
 
       {showOpportunity && opportunity !== null && (
-        <div className="mb-3 rounded-md border border-hairline bg-sunken p-3">
+        <div className="mb-3 border-l-2 border-hairline pl-4">
           <div className="flex items-center gap-1.5 font-display text-sm font-semibold text-ink">
             <Star className="h-4 w-4 text-ink2" aria-hidden /> Honor Credit Opportunity
           </div>
@@ -580,6 +591,7 @@ function CadetPhaseProgressSection({
   return (
     <Section icon={TrendingUp} title="Phase Progression">
       <div data-testid="cadet-timeline">
+        <p className="mb-4 text-sm text-ink2">Select an achievement to review its requirements and recorded progress.</p>
         <PhaseProgressTimeline cadet={cadet} onSelectAchievement={onSelectAchievement} />
         {cadet.honorCreditAchievements.length > 0 && (
           <div className="mt-3 border-t border-hairline pt-2 text-xs text-ink2">
@@ -623,10 +635,10 @@ function EsSection({
           {quals.map((q, i) => (
             <div
               key={`${q.achvId}-${i}`}
-              className="flex items-center justify-between gap-2 border-b border-hairline py-2"
+              className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline py-4"
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1 truncate text-sm font-medium text-ink">
+                <div className="flex flex-wrap items-center gap-1.5 break-words text-sm font-medium text-ink">
                   {q.name}
                   {/* The evaluator's glyph is the shield the roster's EsCell
                       already uses; the star stays the cadet honor-credit mark
@@ -645,7 +657,7 @@ function EsSection({
                   )}
                 </div>
                 <div className="tnum text-[11px] text-ink2">
-                  {q.functionalArea ?? 'General'}
+                  {esAreaLabel(q.functionalArea)}
                   {q.expiration !== null && <span> · Expires {fmtDate(q.expiration)}</span>}
                 </div>
                 <Button
@@ -653,7 +665,7 @@ function EsSection({
                   size="sm"
                   data-testid={`es-skill-tree-open-${q.achvId}`}
                   onClick={() => onOpenTree(q.achvId, q.name)}
-                  className="mt-1 w-fit"
+                  className="mt-3 w-fit"
                 >
                   View skill tree
                 </Button>
@@ -716,19 +728,30 @@ export default function MemberProfileModal({
           )}
           {q.error && (
             <Banner kind="error">
-              Could not load member {capid}: {q.error.message}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>Could not load member {capid}: {q.error.message}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => { if (!q.isFetching) void q.refetch() }}
+                  aria-disabled={q.isFetching || undefined}
+                  aria-busy={q.isFetching || undefined}
+                >
+                  Retry member profile
+                </Button>
+              </div>
             </Banner>
           )}
           {m !== undefined && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <HeaderBlock m={m} />
               {m.detail.senior !== null && (
                 <>
-                  <SeniorEtSection senior={m.detail.senior} onLevelClick={setLevelSel} />
                   <SeniorPromotionSection
                     promotion={m.detail.senior.promotion}
                     promotableNow={m.promotable}
                   />
+                  <SeniorEtSection senior={m.detail.senior} onLevelClick={setLevelSel} />
                   <SeniorAssignmentsSection senior={m.detail.senior} />
                 </>
               )}

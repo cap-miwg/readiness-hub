@@ -6,6 +6,8 @@
  */
 import type pg from 'pg'
 import { pool } from '../db/pool.js'
+import { publishDataRevision } from './provenance.js'
+import { lockPublication } from '../db/snapshot.js'
 import { config } from '../config.js'
 import { runCompute } from '../domain/compute.js'
 import { ADOPTION_TABLES, TABLES } from './tables.js'
@@ -123,10 +125,11 @@ async function insertRunRow(
   client: pg.PoolClient,
   source: IngestSource,
   forced: boolean,
+  kind: 'capwatch' | 'adoption' = 'capwatch',
 ): Promise<number> {
   const res = await client.query(
-    `INSERT INTO ingest_runs (status, source, forced) VALUES ('running', $1, $2) RETURNING id`,
-    [source, forced],
+    `INSERT INTO ingest_runs (status, source, forced, kind) VALUES ('running', $1, $2, $3) RETURNING id`,
+    [source, forced, kind],
   )
   return res.rows[0].id as number
 }
@@ -266,12 +269,14 @@ export async function ingestZip(
 
       await client.query('BEGIN')
       try {
+        await lockPublication(client)
         await swapIncomingTables(client, log)
         await rebuildOrgClosure(client, tree.closureRows)
         // Same transaction as the swap: run status and the dataset flip
         // atomically, so a crash here can never leave a live dataset whose
         // run row still says 'running'.
         await finishRunRow(client, runId, { status: 'succeeded', error: null, downloadDate, fileStats, skippedEntries: skipped })
+        await publishDataRevision(client)
         await client.query('COMMIT')
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {})
@@ -322,7 +327,9 @@ export async function recompute(log: IngestLog = consoleLog): Promise<void> {
       await runCompute(client, INCOMING_SUFFIX, log)
       await client.query('BEGIN')
       try {
+        await lockPublication(client)
         await swapIncomingTables(client, log)
+        await publishDataRevision(client)
         await client.query('COMMIT')
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {})
@@ -382,13 +389,15 @@ export async function ingestAdoptionCsvs(
     await client.query('SELECT pg_advisory_lock($1)', [INGEST_LOCK_KEY])
     try {
       await dropIncomingTables(client)
-      runId = await insertRunRow(client, opts.source, opts.force ?? false)
+      runId = await insertRunRow(client, opts.source, opts.force ?? false, 'adoption')
       for (const parsed of parsedList) await loadParsedTable(client, parsed, log)
       await client.query('BEGIN')
       try {
+        await lockPublication(client)
         await swapIncomingTables(client, log)
         // Same transaction as the swap; see ingestZip.
         await finishRunRow(client, runId, { status: 'succeeded', error: null, downloadDate: null, fileStats, skippedEntries: [] })
+        await publishDataRevision(client)
         await client.query('COMMIT')
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {})

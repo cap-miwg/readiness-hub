@@ -12,6 +12,9 @@ import {
   Image,
   Network,
   RefreshCw,
+  Search,
+  Users,
+  X,
 } from 'lucide-react'
 import clsx from 'clsx'
 import type { OrgChartResponse, OrgTreeNode } from '@shared/contracts'
@@ -24,7 +27,6 @@ import {
   Button,
   EmptyState,
   ExpandCollapseAllControl,
-  PageHeader,
   Spinner,
 } from '../components/ui'
 import MemberProfileModal from '../features/members/MemberProfileModal'
@@ -79,6 +81,12 @@ function isCommandChainNode(node: OrgChartNode): boolean {
   if (COMMAND_CHAIN_IDS.has(id)) return true
   if (id.startsWith('group_cmdr_') || id.startsWith('squadron_cmdr_')) return true
   return COMMAND_CHAIN_SUFFIXES.some(suffix => id.endsWith(suffix))
+}
+
+// These source nodes collect people; they are not individual duty positions.
+const MEMBER_COLLECTION_IDS = new Set(['additional_members', 'other_staff', 'flight_officers', 'flight_enlisted'])
+function isDutyPosition(node: OrgChartNode): boolean {
+  return node.type !== 'grouping' && !MEMBER_COLLECTION_IDS.has(node.id)
 }
 
 function collectNodeIds(node: OrgChartNode, out: string[] = []): string[] {
@@ -330,14 +338,15 @@ function ChartNode({
   // The whole header is the expand/collapse target, not the chevron alone: on a
   // Wing-sized tree this is the primary navigation control.
   const headerClass = clsx(
-    'flex w-full items-center justify-center gap-1 bg-gray20 px-3 py-2 text-center',
+    'flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-center',
+    isChain ? 'bg-symbol text-paper' : isGrouping ? 'bg-ink text-paper' : 'bg-sunken text-ink',
     !isGrouping && 'border-b border-hairline',
   )
   const headerTitle = (
     <span
       className={clsx(
-        'kicker flex-1 whitespace-normal text-center leading-tight',
-        isChain ? 'font-bold text-ink' : 'text-ink',
+        'flex-1 whitespace-normal text-center leading-snug',
+        isGrouping ? 'kicker text-paper' : 'font-display text-base font-semibold',
       )}
     >
       {node.title}
@@ -349,7 +358,7 @@ function ChartNode({
       <div
         ref={boxRef}
         data-testid={`orgchart-node-${node.id}`}
-        className="relative z-10 mb-3 w-56 overflow-hidden rounded-md border border-hairline bg-paper"
+        className={clsx("relative z-10 mb-4 w-60 overflow-hidden rounded-xl border bg-paper shadow-panel", isChain ? "border-symbol" : "border-hairline")}
       >
         {hasChildren ? (
           <button
@@ -360,14 +369,14 @@ function ChartNode({
             title={node.title}
             className={clsx(
               headerClass,
-              'transition-colors hover:bg-symbol-20 focus-visible:outline-offset-[-2px]',
+              'transition-opacity hover:opacity-90 focus-visible:outline-offset-[-2px]',
             )}
           >
             {headerTitle}
             {isCollapsed ? (
-              <ChevronDown className="h-4 w-4 shrink-0 text-ink2" aria-hidden />
+              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
             ) : (
-              <ChevronUp className="h-4 w-4 shrink-0 text-ink2" aria-hidden />
+              <ChevronUp className="h-4 w-4 shrink-0" aria-hidden />
             )}
           </button>
         ) : (
@@ -376,7 +385,7 @@ function ChartNode({
           </div>
         )}
         {!isGrouping && (
-        <div className="flex min-h-[40px] flex-col justify-center p-2">
+        <div className="flex min-h-16 flex-col justify-center px-3 py-2">
           {node.members.length > 0 ? (
             node.members.map((m, i) => {
               const capid = m.capid
@@ -386,7 +395,7 @@ function ChartNode({
                   type="button"
                   data-testid={`orgchart-member-${capid}`}
                   onClick={() => onMemberClick(capid)}
-                  className="cursor-pointer rounded border-b border-hairline px-1 py-1 text-left text-xs font-medium text-ink transition-colors last:border-0 hover:bg-gray20"
+                  className="min-h-11 cursor-pointer rounded-md border-b border-hairline px-2 py-2 text-left text-sm font-medium text-ink transition-colors last:border-0 hover:bg-sunken"
                   title="View profile"
                 >
                   {m.display}
@@ -476,7 +485,7 @@ function PositionMembers({
             type="button"
             data-testid={`orgchart-list-member-${m.capid}`}
             onClick={() => onMemberClick(m.capid as number)}
-            className="py-0.5 text-left text-sm text-symbol underline-offset-2 hover:underline"
+            className="min-h-11 py-2 text-left text-sm font-medium text-symbol underline-offset-2 hover:underline"
             title="View profile"
           >
             {m.display}
@@ -507,37 +516,38 @@ function PositionGroup({
     () => flattenVisible(node, hideVacant, commandChainOnly),
     [node, hideVacant, commandChainOnly],
   )
-  const vacant = rows.filter(r => r.node.type !== 'grouping' && r.node.members.length === 0).length
+  const positions = rows.filter(r => isDutyPosition(r.node))
+  const vacant = positions.filter(r => r.node.members.length === 0).length
   const bodyId = `orgchart-group-${node.id}`
 
   return (
-    <section className="border-t border-hairline">
+    <section className="overflow-hidden rounded-xl border border-hairline bg-paper">
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
         aria-controls={bodyId}
         data-testid={`orgchart-group-toggle-${node.id}`}
-        className="flex w-full items-center gap-3 py-3.5 text-left"
+        className="flex min-h-16 w-full flex-wrap items-center gap-x-3 gap-y-1 bg-sunken px-4 py-4 text-left"
       >
         <ChevronRight
           aria-hidden
           className={clsx('h-3.5 w-3.5 shrink-0 text-muted transition-transform', open && 'rotate-90')}
         />
-        <span className="min-w-0 flex-1 font-display text-[15px] font-semibold text-ink">
+        <span className="min-w-0 flex-1 font-display text-base font-semibold text-ink">
           {node.title}
         </span>
         <span className="tnum shrink-0 text-[13px] text-ink">
-          {rows.length} {rows.length === 1 ? 'position' : 'positions'}
+          {positions.length > 0 ? `${positions.length} ${positions.length === 1 ? 'position' : 'positions'}` : `${rows.reduce((count, row) => count + row.node.members.length, 0)} members`}
           {vacant > 0 && <span className="text-ink2"> · {vacant} vacant</span>}
         </span>
       </button>
-      <div id={bodyId} hidden={!open} className="pb-4">
+      <div id={bodyId} hidden={!open} className="px-4 pb-4">
         {rows.map(({ node: n, depth }) => (
           <div
             key={n.id}
             className="border-t border-hairline py-2"
-            style={{ marginLeft: depth * 16 }}
+            style={{ marginLeft: Math.min(depth, 3) * 12 }}
           >
             <div className="kicker text-ink">{n.title}</div>
             <div className="mt-1">
@@ -563,8 +573,9 @@ function MobilePositionList({
 }) {
   const groups = visibleChildrenOf(root, hideVacant, commandChainOnly)
   return (
-    <div data-testid="orgchart-mobile-list" className="lg:hidden">
-      <div className="border-t border-hairline py-3.5">
+    <div data-testid="orgchart-mobile-list" className="space-y-3 lg:hidden">
+      <div className="flex items-center gap-2 pb-1"><Users className="h-5 w-5 text-ink2" aria-hidden /><h2 className="font-display text-2xl font-semibold text-ink">Position directory</h2></div>
+      <div className="rounded-xl border border-symbol bg-paper px-4 py-4">
         <div className="kicker text-ink">{root.title}</div>
         <div className="mt-1">
           <PositionMembers node={root} onMemberClick={onMemberClick} />
@@ -601,6 +612,8 @@ export default function OrgChart() {
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
+  const [search, setSearch] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [exportingPng, setExportingPng] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
@@ -636,6 +649,22 @@ export default function OrgChart() {
 
   const root = chartQ.data?.orgchart ?? null
   const allIds = useMemo(() => (root ? collectNodeIds(root) : []), [root])
+  const scopePositions = useMemo(() => root ? flattenVisible(root, false, false).filter(row => isDutyPosition(row.node)) : [], [root])
+  const staffed = scopePositions.filter(row => row.node.members.length > 0).length
+  const vacancies = scopePositions.length - staffed
+  const searchQuery = search.trim().toLocaleLowerCase()
+  const searchResults = useMemo(() => {
+    if (!root || !searchQuery) return []
+    return flattenVisible(root, hideVacant, commandChainOnly).flatMap(({ node, depth }) => {
+      if (node.type === 'grouping' || (hideVacant && node.vacant)) return []
+      if (node.title.toLocaleLowerCase().includes(searchQuery)) return [{ node, depth }]
+      const members = node.members.filter(member =>
+        [member.display, String(member.capid ?? '')].some(value => value.toLocaleLowerCase().includes(searchQuery)),
+      )
+      return members.length > 0 ? [{ node: { ...node, members }, depth }] : []
+    })
+  }, [root, hideVacant, commandChainOnly, searchQuery])
+  useEffect(() => { setSearch('') }, [orgid, scope.descendants])
 
   useEffect(() => {
     setExpanded(new Set(allIds))
@@ -942,19 +971,53 @@ export default function OrgChart() {
   const allInViewVacant = root !== null && hideVacant && root.vacant
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Org Chart"
-        subtitle={`Duty position chart for ${displayOrgName}${scope.descendants ? ' including sub-units' : ''}`}
-      />
+    <div className="space-y-6">
+      <header className="grid gap-6 border-b border-hairline pb-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.7fr)] xl:items-end">
+        <div>
+          <p className="kicker mb-3 text-ink2">People &amp; Positions</p>
+          <h1 className="font-display text-[42px] font-semibold leading-none tracking-tight text-ink">Org Chart</h1>
+          <p className="mt-3 max-w-prose text-sm leading-relaxed text-ink2">Explore the people, responsibilities, and reporting relationships that keep your unit moving.</p>
+          <p className="mt-3 text-sm font-medium text-ink">{displayOrgName}{scope.descendants ? ' · Including sub-units' : ' · Selected unit'}</p>
+        </div>
+        {root && <div data-testid="orgchart-staffing-summary" className="rounded-xl border border-hairline bg-paper px-5 py-4">
+          <dl className="grid grid-cols-3 gap-4">
+            {([['Positions', scopePositions.length], ['Staffed', staffed], ['Unfilled', vacancies]] as const).map(([label, value]) => <div key={label}>
+              <dt className="text-xs font-medium text-ink2">{label}</dt>
+              <dd className="tnum mt-1 font-display text-4xl font-semibold text-ink">{value}</dd>
+            </div>)}
+          </dl>
+          <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden><div className="h-full bg-symbol" style={{ width: `${scopePositions.length ? staffed / scopePositions.length * 100 : 0}%` }} /></div>
+          <p className="mt-2 text-xs text-ink2">Charted duty positions, before view filters.</p>
+        </div>}
+      </header>
 
-      <div className="flex flex-col gap-3 border-y border-hairline py-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="rounded-xl border border-hairline bg-paper p-4 sm:p-5">
+        <label htmlFor="orgchart-search" className="mb-2 block font-display text-lg font-semibold text-ink">Find a person or position</label>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-3.5 h-5 w-5 text-muted" aria-hidden />
+          <input ref={searchRef} id="orgchart-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, CAPID, or duty position" className="min-h-12 w-full rounded-lg border border-hairline bg-sunken pl-10 pr-12 text-sm text-ink placeholder:text-muted focus:border-symbol focus:outline-none [&::-webkit-search-cancel-button]:hidden" />
+          {search && <button type="button" aria-label="Clear position search" onClick={() => { setSearch(''); searchRef.current?.focus() }} className="absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-md text-ink2 hover:bg-paper"><X className="h-4 w-4" aria-hidden /></button>}
+        </div>
+        {searchQuery && <section aria-label="Position search results" className="mt-4">
+          <p role="status" className="mb-3 text-sm text-ink2">{searchResults.length} matching {searchResults.length === 1 ? 'result' : 'results'} within the current chart filters.</p>
+          {searchResults.length > 0 ? <div className="max-h-96 overflow-y-auto rounded-lg border border-hairline">
+            {searchResults.slice(0, 20).map(({ node }) => <div key={node.id} className="grid gap-1 border-b border-hairline px-4 py-3 last:border-0 sm:grid-cols-2 sm:gap-4">
+              <div className="font-display text-base font-semibold text-ink">{node.title}</div>
+              <PositionMembers node={node} onMemberClick={setProfileCapid} />
+            </div>)}
+          </div> : <p className="rounded-lg bg-sunken px-4 py-3 text-sm text-ink2">Try a different name or position, or adjust the chart filters below.</p>}
+          {searchResults.length > 20 && <p className="mt-2 text-xs text-ink2">Showing the first 20 matches. Refine your search to narrow the list.</p>}
+        </section>}
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-xl border border-edge bg-paper p-4 sm:p-5">
         <div className="flex items-center gap-2">
           <Network className="h-4 w-4 text-ink2" aria-hidden />
-          <h2 className="kicker whitespace-nowrap text-ink">Organizational Chart</h2>
+          <h2 className="font-display text-xl font-semibold text-ink">Build your view</h2>
+          <span className="ml-auto hidden text-xs text-ink2 lg:inline">Select a person to open their record</span>
         </div>
-        <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:gap-3 lg:justify-end">
-          <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-ink">
+        <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:gap-3 lg:justify-start">
+          <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 rounded-md border border-hairline px-3 text-sm text-ink hover:bg-sunken">
             <input
               type="checkbox"
               data-testid="orgchart-toggle-hide-vacant"
@@ -964,7 +1027,7 @@ export default function OrgChart() {
             />
             <span>Hide Vacant Positions</span>
           </label>
-          <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-ink">
+          <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 rounded-md border border-hairline px-3 text-sm text-ink hover:bg-sunken">
             <input
               type="checkbox"
               data-testid="orgchart-toggle-command-chain"
@@ -976,7 +1039,7 @@ export default function OrgChart() {
           </label>
           <label
             className={clsx(
-              'hidden select-none items-center gap-2 text-sm text-ink lg:flex',
+              'hidden min-h-11 select-none items-center gap-2 rounded-md border border-hairline px-3 text-sm text-ink lg:flex',
               fitDisabled ? 'cursor-default opacity-50' : 'cursor-pointer',
             )}
           >
@@ -1020,6 +1083,7 @@ export default function OrgChart() {
             {exportingPdf ? <Spinner /> : <FileDown className="h-4 w-4" aria-hidden />} PDF
           </Button>
         </div>
+        {hideVacant && <p className="text-xs text-ink2">Unfilled positions remain visible when they connect to staffed positions below.</p>}
       </div>
 
       {exportError && <Banner kind="error">{exportError}</Banner>}
@@ -1076,10 +1140,10 @@ export default function OrgChart() {
 
       {root && !allInViewVacant && (
         <>
-          <div className="relative hidden lg:block">
+          <div className="relative hidden overflow-hidden rounded-xl border border-edge bg-paper shadow-panel lg:block">
             <ChartHeaderBand
               testId="orgchart-header-band"
-              className="mb-3"
+              className="rounded-none"
               title={bandTitle}
               filterSummary={filterSummary}
               generatedLabel={generatedLabel}
@@ -1091,7 +1155,7 @@ export default function OrgChart() {
                 // 60px is the app header (3px accent + h-14 + 1px hairline), so
                 // this bar parks directly under it and stays on screen for the
                 // whole height of the canvas.
-                className="sticky top-[60px] z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-paper py-2"
+                className="sticky top-[60px] z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-paper px-4 py-3"
               >
                 <p className="min-w-0 flex-1 text-xs text-ink">
                   <span className="font-semibold">
@@ -1127,7 +1191,7 @@ export default function OrgChart() {
               ref={canvasRef}
               data-testid="orgchart-canvas"
               onScroll={onCanvasScroll}
-              className="min-h-[400px] overflow-auto border-t border-hairline bg-paper px-3 pb-6 pt-6 sm:min-h-[600px] sm:px-6 sm:pb-10 sm:pt-10 lg:px-10"
+              className="min-h-[520px] max-h-[75vh] overflow-auto border-t border-hairline bg-sunken px-6 py-10 lg:px-10"
             >
               <div ref={contentRef} className="inline-block min-w-full">
                 {capturing && (

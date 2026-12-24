@@ -39,6 +39,26 @@ describe('Modal', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Level detail' })).toBeInTheDocument()
   })
 
+  it('keeps background scrolling locked until the final nested dialog closes', () => {
+    document.body.style.overflow = 'auto'
+    const dialogs = (outer: boolean, inner: boolean) => <>
+      <Modal open={outer} onClose={() => {}} title="Member" description="Record details"><p>Member body</p></Modal>
+      <Modal open={inner} onClose={() => {}} title="Level"><p>Level body</p></Modal>
+    </>
+    const { rerender, unmount } = render(dialogs(true, false))
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Record details')
+    expect(document.body.style.overflow).toBe('hidden')
+    rerender(dialogs(true, true))
+    rerender(dialogs(true, false))
+    expect(document.body.style.overflow).toBe('hidden')
+    rerender(dialogs(false, false))
+    expect(document.body.style.overflow).toBe('auto')
+    rerender(dialogs(true, true))
+    unmount()
+    expect(document.body.style.overflow).toBe('auto')
+    document.body.style.overflow = ''
+  })
+
   it('moves focus into the panel on open and restores it to the opener on Escape', async () => {
     const user = userEvent.setup()
     render(<Harness />)

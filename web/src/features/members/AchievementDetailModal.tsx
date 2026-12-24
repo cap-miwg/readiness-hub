@@ -3,7 +3,8 @@ import clsx from 'clsx'
 import { Check, Circle } from 'lucide-react'
 import type { MemberAchievementDetailResponse } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
-import { Banner, Modal, ProgressBar, Spinner } from '../../components/ui'
+import { Banner, Button, Modal, Spinner } from '../../components/ui'
+import RecordSummary from './RecordSummary'
 import { groupCadetRequirements } from './cadetAchievements'
 
 /*
@@ -45,44 +46,52 @@ export default function AchievementDetailModal({
 
   const detail = q.data !== undefined && q.data.achievementId === achievementId ? q.data : undefined
   const heading = detail?.name ?? (achievementId !== null ? `Achievement ${achievementId}` : 'Achievement')
-  const title = `${heading} · ${memberName}`
   const groups = detail !== undefined ? groupCadetRequirements(detail.requirements) : []
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={heading} description={memberName} size="xl" elevated={elevated}>
       <div data-testid="cadet-achievement-modal" className="space-y-4">
         {q.isPending && open ? (
           <div className="flex justify-center py-8">
             <Spinner label="Loading achievement detail..." />
           </div>
         ) : q.error ? (
-          <Banner kind="error">Could not load achievement detail: {q.error.message}</Banner>
+          <Banner kind="error">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>Could not load achievement detail: {q.error.message}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => { if (!q.isFetching) void q.refetch() }}
+                aria-disabled={q.isFetching || undefined}
+                aria-busy={q.isFetching || undefined}
+              >
+                Retry achievement detail
+              </Button>
+            </div>
+          </Banner>
         ) : detail === undefined ? (
           <p className="text-sm text-ink2">No requirement detail is available for this achievement.</p>
         ) : (
           <>
-            <div className="rounded-lg bg-sunken p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="kicker text-ink2">
-                  {detail.rank !== null ? `${detail.rank} · ` : ''}
-                  {detail.approved ? 'Approved' : 'In progress'}
-                </span>
-                <span className="tnum text-xs font-semibold text-ink2">
-                  {detail.completed} of {detail.total} complete
-                </span>
-              </div>
-              {/* Decorative: "N of M complete" above it already states the figure. */}
-              <ProgressBar className="mt-2" value={detail.completionPercent} decorative />
-            </div>
+            <RecordSummary
+              eyebrow="Achievement record"
+              status={<span className="kicker text-ink">{detail.approved ? 'Approval recorded' : 'Approval not recorded'}</span>}
+              title={detail.total > 0 ? `${detail.completed} of ${detail.total} requirements complete` : 'No requirement detail recorded'}
+              progress={detail.total > 0 ? detail.completionPercent : undefined}
+            >
+              {detail.rank !== null && <p>Associated grade: {detail.rank}</p>}
+              <p>{detail.approved ? 'Approval is recorded for this achievement.' : 'Review the recorded requirements below.'}</p>
+            </RecordSummary>
 
             {groups.length === 0 ? (
               <p className="text-sm text-ink2">No requirements are recorded for this achievement.</p>
             ) : (
-              <div className="space-y-5" data-testid="cadet-achievement-groups">
+              <div className="space-y-6" data-testid="cadet-achievement-groups">
                 {groups.map(group => (
                   <div key={group.id}>
-                    <div className="flex items-baseline justify-between gap-2 border-b border-hairline pb-1">
-                      <span className="font-display text-sm font-semibold text-ink">
+                    <div className="flex items-baseline justify-between gap-3 border-b-2 border-hairline pb-2">
+                      <span className="font-display text-base font-semibold text-ink">
                         {group.label}
                       </span>
                       <span className="tnum text-xs text-ink2">
@@ -93,7 +102,7 @@ export default function AchievementDetailModal({
                       {group.reqs.map(req => (
                         <div
                           key={req.key}
-                          className="flex items-start gap-2 border-b border-hairline py-2 last:border-b-0"
+                          className="flex items-start gap-3 border-b border-hairline py-3 last:border-b-0"
                         >
                           {req.completed ? (
                             <Check className="mt-0.5 h-4 w-4 shrink-0 text-symbol" aria-hidden />

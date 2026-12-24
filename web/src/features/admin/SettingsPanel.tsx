@@ -68,10 +68,10 @@ function ChipListEditor({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3 border-t border-hairline pt-4">
       <div>
-        <div className="font-display text-sm font-semibold text-ink">{label}</div>
-        <p className="text-xs text-ink2">{description}</p>
+        <label htmlFor={testId} className="block font-display text-lg font-semibold text-ink">{label}</label>
+        <p id={`${testId}-description`} className="mt-1 text-sm leading-relaxed text-ink2">{description}</p>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {values.length === 0 && <span className="text-xs text-muted">none</span>}
@@ -85,7 +85,7 @@ function ChipListEditor({
               type="button"
               onClick={() => remove(v)}
               aria-label={`Remove ${v}`}
-              className="rounded-full p-0.5 text-muted hover:bg-gray20 hover:text-ink"
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full text-muted hover:bg-gray20 hover:text-ink max-lg:min-h-11 max-lg:min-w-11"
             >
               <X className="h-3 w-3" aria-hidden />
             </button>
@@ -94,7 +94,10 @@ function ChipListEditor({
       </div>
       <div className="flex items-center gap-2">
         <input
+          id={testId}
           type="text"
+          aria-describedby={`${testId}-description${error ? ` ${testId}-error` : ''}`}
+          aria-invalid={error ? true : undefined}
           value={draft}
           data-testid={testId}
           onChange={e => {
@@ -108,13 +111,13 @@ function ChipListEditor({
             }
           }}
           placeholder={placeholder}
-          className="w-48 rounded-md border border-hairline bg-paper px-3 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-hairline bg-paper px-3 py-2.5 text-sm text-ink focus:border-symbol focus:outline-none"
         />
         <Button variant="secondary" data-testid={`${testId}-add`} onClick={add}>
           <Plus className="h-4 w-4" aria-hidden /> Add
         </Button>
       </div>
-      {error && <p className="text-xs font-medium text-scarlet">{error}</p>}
+      {error && <p id={`${testId}-error`} role="alert" className="text-xs font-medium text-scarlet">{error}</p>}
     </div>
   )
 }
@@ -163,16 +166,17 @@ export default function SettingsPanel() {
   }
 
   return (
-    <Card titleAs="h2" title="Application Settings">
+    <Card titleAs="h3" title="Application Settings">
       <div className="space-y-6">
         <Banner kind="info">
           The unit picker exclusion applies immediately. Member type and exclusion effects on
           computed data apply at the next ingest.
         </Banner>
 
+        <div className="grid gap-8 xl:grid-cols-2">
         <ChipListEditor
           label="Excluded units"
-          description="Charter unit numbers hidden from the unit picker (their members stay in every member-scoped view, v1 parity)."
+          description="Hide these charter unit numbers from the unit picker. Their members remain in member-scoped views."
           values={excludedUnits}
           onChange={next => {
             setExcludedUnits(next)
@@ -205,8 +209,9 @@ export default function SettingsPanel() {
           placeholder="e.g. SENIOR"
           testId="settings-member-types-input"
         />
+        </div>
 
-        <div className="flex items-center gap-3 border-t border-hairline pt-4">
+        <div className="flex flex-wrap items-center gap-3 border-t border-hairline pt-4">
           <Button
             size="lg"
             data-testid="settings-save"

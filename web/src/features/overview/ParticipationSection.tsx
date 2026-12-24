@@ -1,7 +1,10 @@
 import type { ParticipationResponse, QuietMemberEntry } from '@shared/participationContracts'
-import { DataTable, Sparkline, VerdictMark, type Column } from '../../components/ui'
+import { DataTable, LinkButton, Sparkline, VerdictMark, type Column } from '../../components/ui'
 import { formatMonthKey } from '../../components/dates'
 import {
+  EvidenceGroup,
+  MethodDisclosure,
+  SectionIntro,
   FactLedger,
   FactRow,
   FiguresStrip,
@@ -83,8 +86,16 @@ export function ParticipationSection({ participation }: { participation: Partici
   const hasRecentMeetings = last90.meetings > 0
 
   return (
-    <div className="space-y-6" data-testid="participation-section">
-      <FiguresStrip
+    <div className="space-y-7" data-testid="participation-section">
+      <SectionIntro title={quietMembers.count > 0 ? 'Check in with members who have gone quiet'
+        : !hasRecentMeetings ? 'Recent meeting records are needed' : 'Review the pattern of participation'}
+        action={<LinkButton variant="outline" size="sm"
+          to={`/reports?report=quiet-members&orgid=${participation.orgid}${participation.descendants ? '&descendants=1' : ''}`}>Open follow-up report</LinkButton>}>
+        {hasRecentMeetings ? 'Use recorded attendance to start a conversation and plan follow-up.'
+          : 'No meetings were logged in the last 90 days. These records cannot establish current engagement.'}
+      </SectionIntro>
+      <EvidenceGroup title="Recent attendance" description="Recorded meetings in the last 90 days">
+      <FiguresStrip size="sm"
         figures={[
           { label: 'Meetings, 90 days', value: last90.meetings },
           { label: 'Avg attendance', value: fmtRate(last90.avgRate) },
@@ -121,22 +132,24 @@ export function ParticipationSection({ participation }: { participation: Partici
         )
       )}
 
+      </EvidenceGroup>
+      <EvidenceGroup title="Member follow-up">
       <FactLedger>
         <FactRow label="Quiet members">
           {quietMembers.count > 0 ? (
             <VerdictMark
               kind="watch"
-              label={`${quietMembers.count} ${plural(quietMembers.count, 'member')} not marked present in 60 days`}
+              label={`${quietMembers.count} ${plural(quietMembers.count, 'member')} without a present or excused mark in 60 days`}
             />
           ) : (
-            'Every active member has been marked present in the last 60 days'
+            hasRecentMeetings ? 'No quiet members identified by the available records' : 'Not assessed without recent meeting records'
           )}
         </FactRow>
       </FactLedger>
 
       {quietMembers.members !== undefined && quietMembers.members.length > 0 && (
         <div>
-          <DataTable
+          <DataTable variant="plain"
             columns={quietColumns}
             rows={quietMembers.members}
             rowKey={m => m.capid}
@@ -157,10 +170,14 @@ export function ParticipationSection({ participation }: { participation: Partici
         </div>
       )}
 
-      <p className="max-w-[62ch] text-xs text-ink2">
+      </EvidenceGroup>
+      <MethodDisclosure label="About attendance and follow-up">
+      <p>Quiet-member checks include units with a meeting recorded in the last 60 days. Excused members and those who joined within that window are excluded.</p>
+      <p>
         Attendance reflects what the unit logs in the eServices attendance module; a meeting that
         was held but not logged does not appear here.
       </p>
+      </MethodDisclosure>
     </div>
   )
 }

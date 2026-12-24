@@ -4,6 +4,61 @@ The What's New panel on the Home page is built from this file at build time.
 Format: one `## version` heading per release, `### area` subheadings, short
 plain-language entries members can understand.
 
+## 2.0.0-review.20260905.5 (local review)
+
+### Member workspaces
+- Senior and Cadet Dashboards now open with progress cards showing the next education stage or achievement, requirement progress, and member context. Detailed rosters remain one click away.
+- Follow-up views turn promotion readiness, approvals, ES renewals, track gaps, HFZ needs, and 90-day cadet check-ins into working lists.
+- Unit summaries stay stable as you filter. Search, removable filter chips, and paginated cards keep larger units manageable.
+
+### Reports and people
+- Reports now has a searchable library, category navigation, and shortcuts for training, renewals, and promotions. Open reports get a focused output view with CSV and PDF actions.
+- Org Chart now pairs staffing coverage with a searchable people-and-positions directory, clearer command hierarchy, and a bounded chart canvas. Phone layouts emphasize the position directory.
+
+## 2.0.0-review.20260905.4 (local review)
+
+### Readiness details
+- Every readiness area now leads with its meaning and next action, followed by grouped evidence and an expandable explanation of the figures.
+- Member records make promotion readiness, checklist completion, and recorded approvals easier to distinguish. Longer detail sheets keep their title and controls in reach.
+
+### Everyday use
+- Find seniors and cadets by name or CAPID directly in the roster. Empty searches offer a quick reset.
+- ES details separate training records from member counts and explain when names are unavailable in the selected scope.
+- Cadet phase totals account for records without a phase. Findings show the full open total even when only the top priorities are listed.
+
+### Administration
+- Admin work is grouped into data operations, member experience, and governance. Audit history is searchable, and import file results are readable on phones.
+- Import controls now reflect the server's existing permissions and explain when imports are disabled.
+
+## 2.0.0-review.20260905.3 (local review)
+
+### Design
+- A persistent desktop navigation rail, calmer surfaces, and clearer page headings make the Hub easier to scan. The unit action list sits beside a compact readiness snapshot.
+- Preferences now saves table spacing and reduced motion in your browser, with a section-layout reset.
+
+### Everyday use
+- Member, level, achievement, and ES detail sheets can retry failed requests without closing.
+- Clearing report filters resets search and categories together. Report actions fit narrow phones, and roster tables keep scrolling inside their own area.
+- Publishing an announcement clears the draft after success, while a failed submission keeps your work for retry.
+
+## 2.0.0-review.20260905.2 (local review)
+
+### Unit Overview
+- Findings now lead the unit brief, with scope controls beside the unit name and smaller indicators below the worklist.
+- Jump directly to a readiness area. Unavailable data and missing recent attendance remain visible when sections are collapsed.
+
+### Reliability
+- Open-finding totals include items beyond the five displayed priorities. Pages load individually and offer recovery if loading is interrupted.
+
+## 2.0.0-review.20260905 (local review)
+
+### Data freshness
+- Open dashboards check for new imports and refresh their figures. Refresh data on Home checks again immediately.
+- Extract dates and ingest status now distinguish CAPWATCH from adoption imports. The data panel shows the configured schedule and timezone.
+
+### Home
+- Handled findings remain distinct from resolved conditions. Failed data requests offer retry controls.
+
 ## 2.0.0 (unreleased)
 
 ### Home
@@ -14,7 +69,7 @@ plain-language entries members can understand.
 ### Unit Overview
 - A ranked Needs Attention queue leads the page: the three to five things
   worth acting on this week, each with a link that goes there.
-- Clear or annotate a finding with a reason so your dashboard reads clean.
+- Clear or annotate a finding with a reason to record how it is being handled.
   Cleared items move to a log with who cleared them and why, and roll up
   into a wing report.
 - Every score shows what it is out of (like 66/100) with a small info

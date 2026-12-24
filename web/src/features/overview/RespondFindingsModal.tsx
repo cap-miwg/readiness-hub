@@ -53,15 +53,9 @@ function OpenFinding({
     <li className="rounded-lg border border-hairline bg-paper p-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 sm:flex-nowrap">
         <FindingChip category={finding.category} />
-        <span className="min-w-0 flex-1 text-base text-ink">{finding.text}</span>
-        {/* Below sm the action drops onto its own full-width line, exactly as in
-            FindingRow. `basis-full` is what does it: the sentence is flex-1
-            (basis 0), so it never grows enough to push anything off line one,
-            and a merely `shrink-0` action stayed beside it and took the row's
-            whole width, leaving the finding text ~47px, about one word per
-            line. A basis of 100% cannot share a line, so it wraps and the
-            sentence keeps the first line to itself. From sm up `basis-auto`
-            plus `ml-auto` restores the single right-aligned row. */}
+        <span className="min-w-0 flex-1 text-base text-ink max-sm:basis-full">{finding.text}</span>
+        {/* On phones, category, sentence, and action occupy separate lines so
+            long findings can use the whole width. Desktop stays one row. */}
         {finding.href !== '' && (
           <span className="basis-full shrink-0 whitespace-nowrap sm:basis-auto sm:ml-auto">
             <LinkButton variant="outline" size="sm" to={finding.href}>
@@ -76,7 +70,7 @@ function OpenFinding({
           htmlFor={`respond-reason-${finding.id}`}
           className="mb-1 block text-xs font-semibold text-ink2"
         >
-          Reason or context (recorded with your name; shown in the Cleared Findings Log)
+          Reason or context
         </label>
         <textarea
           id={`respond-reason-${finding.id}`}
@@ -168,6 +162,7 @@ export interface RespondFindingsModalProps {
   onClose: () => void
   unitName: string
   findings: Finding[]
+  openFindingCount?: number
   cleared: ClearedFinding[]
   orgid: number
   descendants: boolean
@@ -178,13 +173,21 @@ export function RespondFindingsModal({
   onClose,
   unitName,
   findings,
+  openFindingCount,
   cleared,
   orgid,
   descendants,
 }: RespondFindingsModalProps) {
   return (
-    <Modal open={open} onClose={onClose} title={`Manage findings for ${unitName}`} size="xl">
+    <Modal open={open} onClose={onClose} title="Manage findings" description={unitName} size="xl"
+      footer={<div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-ink2">Handling a finding does not change the source record.</p><Button variant="secondary" onClick={onClose}>Done</Button></div>}>
       <div className="space-y-6" data-testid="respond-findings-modal">
+        <div className="border-b border-hairline pb-5">
+          <p className="font-display text-xl font-semibold text-ink">Record the follow-up</p>
+          <p className="mt-2 max-w-prose text-sm leading-relaxed text-ink2">Add a reason when a finding has been handled. Your name and context stay with the record; restore it when further attention is needed.</p>
+          <p className="tnum mt-3 text-sm font-medium text-ink2" role="status">{openFindingCount ?? findings.length} open · {cleared.length} handled</p>
+          {(openFindingCount ?? findings.length) > findings.length && <p className="mt-2 text-sm text-ink2">Showing the top {findings.length} priorities. Other open findings appear as these are handled.</p>}
+        </div>
         <section>
           <p className="kicker mb-2 text-ink">Open findings</p>
           {findings.length === 0 ? (

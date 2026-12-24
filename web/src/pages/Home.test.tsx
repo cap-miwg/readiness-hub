@@ -16,7 +16,7 @@ import { buttonClass } from '../components/ui'
 import { CHANGELOG_URL, WHATS_NEW, WHATS_NEW_CAP } from '../features/home/changelog'
 import { longDate } from '../features/home/format'
 import { expectNoA11yViolations } from '../test/axe'
-import { meMember, meta, myProgress, myProgressUnmatched } from '../test/fixtures'
+import { findings, meMember, meta, myProgress, myProgressUnmatched } from '../test/fixtures'
 import {
   announcementsHostile,
   handlers as pagesHomeHandlers,
@@ -165,7 +165,7 @@ describe('Home My Progress (matched member)', () => {
   it('describes the member unit with its meeting line, verdict link and three figures', async () => {
     renderHome()
     const verdict = await screen.findByTestId('home-unit-verdict')
-    expect(verdict).toHaveTextContent('2 findings need attention.')
+    expect(verdict).toHaveTextContent('2 open findings')
     expect(screen.getByTestId('home-unit-findings')).toHaveAttribute('href', '/unit?orgid=490')
 
     const unit = screen.getByTestId('home-unit')
@@ -287,5 +287,42 @@ describe('Home accessibility', () => {
     await screen.findByTestId('home-unit-verdict')
     await screen.findByTestId('home-whats-new')
     await expectNoA11yViolations(container, { pageLevel: true })
+  })
+})
+
+
+describe('Home data trust and recovery', () => {
+  it('does not describe handled findings as a clean unit', async () => {
+    server.use(http.get('/api/orgs/:orgid/findings', () => HttpResponse.json({
+      ...findings, findings: [], clearedFindings: [{ ...findings.findings[0], ack: {
+        actorName: 'Test Member', reason: 'Follow-up assigned', createdAt: '2026-09-02T00:00:00Z',
+      } }],
+    })))
+    renderHome()
+    const verdict = await screen.findByTestId('home-unit-verdict')
+    expect(verdict).toHaveTextContent('1 finding marked handled; source records may still need correction.')
+    expect(verdict).not.toHaveTextContent(/healthy|clean/)
+  })
+
+  it('shows a failed findings check and recovers through its retry button', async () => {
+    let failing = true
+    server.use(http.get('/api/orgs/:orgid/findings', () => failing
+      ? HttpResponse.json({ error: 'Temporarily unavailable' }, { status: 503 })
+      : HttpResponse.json(findings)))
+    const { user } = renderHome()
+    await screen.findByText('Findings could not be checked. Unit readiness is unconfirmed.')
+    failing = false
+    await user.click(screen.getByRole('button', { name: 'Retry findings' }))
+    expect(await screen.findByTestId('home-unit-verdict')).toHaveTextContent('2 open findings')
+  })
+
+  it('refreshes dashboard requests without reloading the page', async () => {
+    let requests = 0
+    server.use(http.get('/api/meta', () => { requests++; return HttpResponse.json(meta) }))
+    const { user } = renderHome()
+    await waitFor(() => expect(requests).toBe(1))
+    await user.click(screen.getByRole('button', { name: 'Refresh data' }))
+    await waitFor(() => expect(requests).toBe(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh data' })).toBeEnabled())
   })
 })

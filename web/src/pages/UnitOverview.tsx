@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Building2, ChevronRight, ListChecks } from 'lucide-react'
+import { Building2 } from 'lucide-react'
 import type {
   CadetsResponse,
   FindingsResponse,
@@ -14,25 +14,19 @@ import {
   Banner,
   Button,
   EmptyState,
-  FindingRow,
-  FindingsList,
-  LinkButton,
   Panel,
-  PanelHeader,
   Spinner,
   VerdictMark,
 } from '../components/ui'
-import { ExpandCollapseAll, Section, sectionDomId } from '../components/Section'
+import { Section, sectionDomId } from '../components/Section'
 import type { ApiError } from '../api/client'
-import { useOrgScope } from '../lib/urlState'
 import { AdoptionSection, aggregateAdoption } from '../features/overview/AdoptionSection'
 import { AggregateStatsHeader, ComparisonTable } from '../features/overview/ComparisonTable'
 import { EsReadinessSection, esStatus } from '../features/overview/EsReadinessSection'
 import { LogisticsSection, logisticsStatus } from '../features/overview/LogisticsSection'
 import { ParticipationSection, participationStatus } from '../features/overview/ParticipationSection'
 import { RecruitingSection, recruitingStatus } from '../features/overview/RecruitingSection'
-import { ratingLabel } from '../features/overview/esShared'
-import { bandWord, FiguresStrip, plural, type BandRating } from '../features/overview/overviewShared'
+import { plural } from '../features/overview/overviewShared'
 import {
   awaitingApprovalCount,
   cadetProgramRollup,
@@ -43,13 +37,7 @@ import {
   PersonnelBody,
 } from '../features/overview/rosterSections'
 import {
-  adoptionPath,
-  cadetsPath,
-  findingsPath,
-  logisticsPath,
   overviewPath,
-  participationPath,
-  seniorsPath,
   useAdoption,
   useCadetsOverview,
   useEffectiveScope,
@@ -59,230 +47,25 @@ import {
   useParticipation,
   useSeniorsOverview,
 } from '../features/overview/useOverviewData'
-import { RespondFindingsModal } from '../features/overview/RespondFindingsModal'
+import { NeedsAttention } from '../features/overview/NeedsAttention'
+import { UnitMasthead, UnitIndicators } from '../features/overview/UnitBrief'
+import { ReadinessNavigator } from '../features/overview/ReadinessNavigator'
+import { QueryFailure, QueryStatus } from '../features/overview/QueryFailure'
 
 /*
  * Unit Overview in the Quiet Authority grammar (V2-DESIGN-PLAN.md section 6;
  * docs/design/mockups/quiet-authority/unit-overview.html): calm masthead,
- * verdict sentence, figures strip, the ranked Needs Attention queue, then
+ * compact identity and scope, ranked Needs Attention queue, quiet indicators, then
  * collapsible sections whose collapsed headers are themselves a complete
  * brief. A healthy unit reads as a colorless page.
  */
 
 const SECTION_PAGE = 'unit'
 
-// --- Masthead ---
-
-function verdictSentence(findings: FindingsResponse): {
-  lead: string
-  linkText: string | null
-  tail: string
-} {
-  const n = findings.findings.length
-  if (n === 0) {
-    return { lead: 'Broadly healthy.', linkText: null, tail: ' Everything reads clean.' }
-  }
-  // With action findings the queue link IS the sentence; a "Needs attention"
-  // lead would say "attention" twice in six words.
-  const anyAction = findings.findings.some(f => f.category === 'action')
-  return {
-    lead: anyAction ? '' : 'Broadly healthy.',
-    linkText: `${n} ${plural(n, 'finding needs', 'findings need')} attention`,
-    tail: '; everything else reads clean.',
-  }
-}
-
-function Masthead({
-  overview,
-  findings,
-}: {
-  overview: OverviewResponse
-  findings: FindingsResponse | undefined
-}) {
-  const kicker = [
-    overview.org.unitLabel,
-    overview.org.type,
-    overview.meetingLine ?? null,
-    overview.descendants ? 'Including sub-units' : null,
-  ]
-    .filter((part): part is string => part !== null && part !== '')
-    .join(' · ')
-
-  const sustainability = overview.orgStats?.metrics.sustainability ?? null
-  const verdict = findings !== undefined ? verdictSentence(findings) : null
-
-  return (
-    <section aria-label="Unit masthead" data-testid="overview-masthead">
-      <p className="kicker tnum text-ink2">{kicker}</p>
-      <h1 className="mt-1.5 font-display text-[32px] font-semibold leading-tight tracking-tight text-ink">
-        {overview.org.name}
-      </h1>
-      {/* Findings live in the Needs Attention box below; the masthead only
-          affirms a clean unit and never restates the count (avoids saying
-          "findings" three times on one screen). */}
-      {verdict !== null && verdict.linkText === null && (
-        <p className="mt-2 max-w-[58ch] text-[19px] leading-normal text-ink" data-testid="overview-verdict">
-          {verdict.lead}
-          {verdict.tail}
-        </p>
-      )}
-
-      <FiguresStrip
-        size="lg"
-        className="mt-8"
-        figures={[
-          {
-            label: 'Members',
-            value: overview.totals.members.toLocaleString(),
-            testid: 'overview-stat-total-members',
-            info: 'Current assigned strength of this unit. The caption shows the change over the last 12 months.',
-            ...(typeof overview.strengthDelta12mo === 'number' && overview.strengthDelta12mo !== 0
-              ? {
-                  delta: `${overview.strengthDelta12mo > 0 ? '+' : ''}${overview.strengthDelta12mo} / 12 mo`,
-                }
-              : {}),
-          },
-          {
-            label: 'Sustainability',
-            value: sustainability?.overallScore ?? '--',
-            outOf: 100,
-            testid: 'overview-stat-sustainability',
-            info: 'A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair.',
-            ...(sustainability !== null
-              ? { delta: bandWord[sustainability.rating as BandRating] }
-              : {}),
-          },
-          {
-            label: 'ES readiness',
-            value: overview.es.readinessScore,
-            outOf: 100,
-            testid: 'overview-stat-es-readiness',
-            info: 'A 0 to 100 measure of emergency-services qualification depth and currency across the roles this unit needs.',
-            delta: ratingLabel[overview.es.readinessRating],
-          },
-          {
-            label: 'Open findings',
-            // The figure summarises the queue below, so the numeral is the way
-            // into it rather than a dead restatement of it.
-            value:
-              findings !== undefined ? (
-                <a
-                  href="#queue"
-                  className="rounded-sm transition-colors hover:text-symbol focus-visible:text-symbol"
-                >
-                  {findings.findings.length}
-                  <span className="sr-only"> open findings, jump to the Needs attention list</span>
-                </a>
-              ) : (
-                '--'
-              ),
-            testid: 'overview-stat-open-findings',
-            info: 'How many items are in the Needs Attention list below. Zero means nothing needs action right now.',
-            ...(findings !== undefined ? { delta: 'Jump to the list' } : {}),
-          },
-        ]}
-      />
-    </section>
-  )
-}
-
-// --- Needs Attention queue ---
-
-function NeedsAttention({
-  findingsQ,
-  orgid,
-  descendants,
-  unitName,
-}: {
-  findingsQ: UseQueryResult<FindingsResponse, ApiError>
-  orgid: number
-  descendants: boolean
-  unitName: string
-}) {
-  const [respondOpen, setRespondOpen] = useState(false)
-  const data = findingsQ.data
-  // The single Respond control shows whenever there is something to act on OR a
-  // handled history to review/restore; a truly empty, never-touched scope hides
-  // it. It is the only entry point into the clear/annotate flow now.
-  const showRespond = data !== undefined && (data.findings.length > 0 || data.clearedFindings.length > 0)
-
-  return (
-    <section className="scroll-mt-24" id="queue" aria-labelledby="lbl-queue" data-testid="findings-queue">
-      {/* The queue is a peer of the collapsible sections below it, so it wears
-          the same titled header strip rather than a bare kicker. */}
-      <PanelHeader
-        as="h2"
-        id="lbl-queue"
-        title="Needs attention"
-        className="rounded-t-xl"
-        actions={
-          <>
-            <span className="text-xs text-ink2">Ranked by severity</span>
-            {showRespond && (
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="respond-findings-open"
-                onClick={() => setRespondOpen(true)}
-              >
-                <ListChecks className="h-3.5 w-3.5" aria-hidden />
-                Manage findings
-              </Button>
-            )}
-          </>
-        }
-      />
-      <div className="px-5 pb-6 pt-5">
-        {findingsQ.error !== null && (
-          <Banner kind="warn">
-            The findings queue could not be loaded from {findingsPath(orgid, descendants)}:{' '}
-            {findingsQ.error.message}
-          </Banner>
-        )}
-        {findingsQ.isPending && (
-          <div className="border-t border-hairline py-4">
-            <Spinner label="Ranking findings..." />
-          </div>
-        )}
-        {data !== undefined && (
-          <>
-            <FindingsList empty="Nothing needs your attention. The unit is healthy.">
-              {data.findings.map(f => (
-                <FindingRow
-                  key={f.id}
-                  category={f.category}
-                  index={f.rank}
-                  action={
-                    <LinkButton variant="outline" size="sm" to={f.href}>
-                      {f.actionLabel}
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                    </LinkButton>
-                  }
-                >
-                  {f.text}
-                </FindingRow>
-              ))}
-            </FindingsList>
-            <RespondFindingsModal
-              open={respondOpen}
-              onClose={() => setRespondOpen(false)}
-              unitName={unitName}
-              findings={data.findings}
-              cleared={data.clearedFindings}
-              orgid={orgid}
-              descendants={descendants}
-            />
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
 // --- Section status slots (budget: one score, one word, one alert count) ---
 
 function NoAlerts() {
-  return <span className="text-muted">No alerts</span>
+  return <span className="text-ink2">No alerts</span>
 }
 
 // --- Page body ---
@@ -304,7 +87,6 @@ function OverviewBody({
   seniorsQ: UseQueryResult<SeniorsResponse, ApiError>
   deepLinkSection: string | null
 }) {
-  const { setDescendants } = useOrgScope()
   const adoptionQ = useAdoption(overview.orgid, overview.descendants)
 
   const recruiting = recruitingStatus(overview.orgStats)
@@ -358,37 +140,19 @@ function OverviewBody({
 
   return (
     <div className="space-y-4">
-      <Panel className="overflow-hidden border-t-2 border-t-symbol">
-        <Masthead overview={overview} findings={findingsQ.data} />
-      </Panel>
+      <div className="pb-2">
+        <UnitMasthead overview={overview} />
+      </div>
 
-      {overview.viewMode === 'command-only' && (
-        <Banner
-          kind="info"
-          action={
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setDescendants(true)}
-              data-testid="enable-subunits-button"
-            >
-              Include Sub-Units
-            </Button>
-          }
-        >
-          This is a command headquarters with few members of its own. Include sub-units to see
-          aggregate data for everything under it.
-        </Banner>
-      )}
-
-      <Panel padded={false}>
-        <NeedsAttention
-          findingsQ={findingsQ}
-          orgid={overview.orgid}
-          descendants={overview.descendants}
-          unitName={overview.org.name}
-        />
-      </Panel>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_248px]">
+        <Panel padded={false}>
+          <NeedsAttention findingsQ={findingsQ} orgid={overview.orgid} descendants={overview.descendants} unitName={overview.org.name} />
+        </Panel>
+        <Panel>
+          <h2 className="kicker mb-5 text-ink2">Readiness snapshot</h2>
+          <UnitIndicators overview={overview} />
+        </Panel>
+      </div>
 
       {overview.viewMode === 'aggregate' && overview.comparison !== null && (
         <Panel as="section" className="space-y-5">
@@ -400,9 +164,7 @@ function OverviewBody({
         </Panel>
       )}
 
-      <div className="flex justify-end pt-2">
-        <ExpandCollapseAll page={SECTION_PAGE} ids={sectionIds} />
-      </div>
+      <ReadinessNavigator page={SECTION_PAGE} ids={sectionIds} />
 
       <Section
         page={SECTION_PAGE}
@@ -466,7 +228,7 @@ function OverviewBody({
         title="Cadet Program"
         forceOpen={deepLinkSection === 'cadet-program'}
         status={
-          cadetRollup === null ? undefined : cadetRollup.total === 0 ? (
+          cadetsQ.isError || cadetsQ.isPending ? <QueryStatus query={cadetsQ} /> : cadetRollup === null ? undefined : cadetRollup.total === 0 ? (
             <VerdictMark kind="notRecorded" label={<span className="text-ink2">No cadets</span>} />
           ) : (
             <>
@@ -482,12 +244,7 @@ function OverviewBody({
         }
       >
         {cadetsQ.isPending && <Spinner label="Loading the cadet roster..." />}
-        {cadetsQ.error !== null && (
-          <Banner kind="warn">
-            The cadet roster could not be loaded from{' '}
-            {cadetsPath(overview.orgid, overview.descendants)}: {cadetsQ.error.message}
-          </Banner>
-        )}
+        {cadetsQ.error !== null && <QueryFailure query={cadetsQ} label="Cadet roster" />}
         {cadetsQ.data !== undefined && cadetRollup !== null && (
           <CadetProgramBody
             cadets={cadetsQ.data}
@@ -504,7 +261,7 @@ function OverviewBody({
         title="Professional Development"
         forceOpen={deepLinkSection === 'pd'}
         status={
-          pdAwaiting === null ? undefined : pdAwaiting > 0 ? (
+          seniorsQ.isError || seniorsQ.isPending ? <QueryStatus query={seniorsQ} /> : pdAwaiting === null ? undefined : pdAwaiting > 0 ? (
             <VerdictMark kind="plan" label={`${pdAwaiting} awaiting approval`} />
           ) : (
             <NoAlerts />
@@ -512,12 +269,7 @@ function OverviewBody({
         }
       >
         {seniorsQ.isPending && <Spinner label="Loading the senior roster..." />}
-        {seniorsQ.error !== null && (
-          <Banner kind="warn">
-            The senior roster could not be loaded from{' '}
-            {seniorsPath(overview.orgid, overview.descendants)}: {seniorsQ.error.message}
-          </Banner>
-        )}
+        {seniorsQ.error !== null && <QueryFailure query={seniorsQ} label="Senior roster" />}
         {seniorsQ.data !== undefined && pdAwaiting !== null && (
           <PdBody
             seniors={seniorsQ.data}
@@ -536,7 +288,8 @@ function OverviewBody({
         status={
           // Expiring-soon is already the queue's WATCH item; the header leads
           // with the past-due ACTION count, which nothing else surfaces.
-          buckets === null ? undefined : buckets.pastDue > 0 ? (
+          cadetsQ.isError || seniorsQ.isError ? <span className="text-ink2">Unavailable</span> :
+          cadetsQ.isPending || seniorsQ.isPending ? <span className="text-ink2">Checking…</span> : buckets === null ? undefined : buckets.pastDue > 0 ? (
             <>
               <span className="font-semibold">{buckets.pastDue}</span>
               <span>past due</span>
@@ -546,7 +299,7 @@ function OverviewBody({
             <>
               <span className="font-semibold">{expiringSoonCount(buckets)}</span>
               <span>expiring soon</span>
-              <NoAlerts />
+              <span className="text-ink2">No expired memberships</span>
             </>
           )
         }
@@ -554,18 +307,8 @@ function OverviewBody({
         {(cadetsQ.isPending || seniorsQ.isPending) && (
           <Spinner label="Loading membership expirations..." />
         )}
-        {cadetsQ.error !== null && (
-          <Banner kind="warn">
-            The cadet roster could not be loaded from{' '}
-            {cadetsPath(overview.orgid, overview.descendants)}: {cadetsQ.error.message}
-          </Banner>
-        )}
-        {seniorsQ.error !== null && (
-          <Banner kind="warn">
-            The senior roster could not be loaded from{' '}
-            {seniorsPath(overview.orgid, overview.descendants)}: {seniorsQ.error.message}
-          </Banner>
-        )}
+        {cadetsQ.error !== null && <QueryFailure query={cadetsQ} label="Cadet roster" />}
+        {seniorsQ.error !== null && <QueryFailure query={seniorsQ} label="Senior roster" />}
         {buckets !== null && (
           <PersonnelBody
             buckets={buckets}
@@ -581,8 +324,10 @@ function OverviewBody({
         title="Participation"
         forceOpen={deepLinkSection === 'participation'}
         status={
-          pStatus === null ? undefined : !pStatus.recorded ? (
+          participationQ.isError || participationQ.isPending ? <QueryStatus query={participationQ} /> : pStatus === null ? undefined : !pStatus.recorded ? (
             <VerdictMark kind="notRecorded" label={<span className="text-ink2">Not recorded</span>} />
+          ) : participationQ.data?.last90.meetings === 0 ? (
+            <VerdictMark kind="notRecorded" label="No recent records" />
           ) : (
             <>
               {pStatus.score !== null && <span className="font-semibold">{pStatus.score}</span>}
@@ -597,13 +342,7 @@ function OverviewBody({
         }
       >
         {participationQ.isPending && <Spinner label="Loading attendance..." />}
-        {participationQ.error !== null && (
-          <Banner kind="warn">
-            Attendance data could not be loaded from{' '}
-            {participationPath(overview.orgid, overview.descendants)}:{' '}
-            {participationQ.error.message}
-          </Banner>
-        )}
+        {participationQ.error !== null && <QueryFailure query={participationQ} label="Attendance" />}
         {participationQ.data !== undefined && (
           <ParticipationSection participation={participationQ.data} />
         )}
@@ -615,7 +354,7 @@ function OverviewBody({
         title="Logistics"
         forceOpen={deepLinkSection === 'logistics'}
         status={
-          lStatus === null ? undefined : !lStatus.recorded ? (
+          logisticsQ.isError || logisticsQ.isPending ? <QueryStatus query={logisticsQ} /> : lStatus === null ? undefined : !lStatus.recorded ? (
             <VerdictMark kind="notRecorded" label={<span className="text-ink2">Not recorded</span>} />
           ) : (
             <>
@@ -633,12 +372,7 @@ function OverviewBody({
         }
       >
         {logisticsQ.isPending && <Spinner label="Loading logistics..." />}
-        {logisticsQ.error !== null && (
-          <Banner kind="warn">
-            Logistics data could not be loaded from{' '}
-            {logisticsPath(overview.orgid, overview.descendants)}: {logisticsQ.error.message}
-          </Banner>
-        )}
+        {logisticsQ.error !== null && <QueryFailure query={logisticsQ} label="Logistics" />}
         {logisticsQ.data !== undefined && <LogisticsSection logistics={logisticsQ.data} />}
       </Section>
 
@@ -658,12 +392,7 @@ function OverviewBody({
           <AdoptionSection adoption={adoption} />
         </Section>
       )}
-      {adoptionQ.error !== null && (
-        <Banner kind="warn" className="mt-4">
-          Google adoption data could not be loaded from{' '}
-          {adoptionPath(overview.orgid, overview.descendants)}: {adoptionQ.error.message}
-        </Banner>
-      )}
+      {adoptionQ.error !== null && <QueryFailure query={adoptionQ} label="Workspace adoption" />}
     </div>
   )
 }

@@ -73,6 +73,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
       open={open}
       onClose={close}
       title="Send feedback"
+      description="Share a problem, an idea, or a question."
       footer={
         result === null ? (
           <div className="flex items-center justify-end gap-2">
@@ -108,14 +109,14 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-5">
           {error && (
             <Banner kind="error" className="text-sm">
               <span data-testid="feedback-error">{error}</span>
             </Banner>
           )}
           <div>
-            <label htmlFor="feedback-category" className="mb-1 block text-xs font-semibold text-ink2">
+            <label htmlFor="feedback-category" className="mb-1 block text-sm font-semibold text-ink">
               Category
             </label>
             <select
@@ -123,7 +124,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
               data-testid="feedback-category"
               value={category}
               onChange={e => setCategory(e.target.value as FeedbackCategory)}
-              className="w-full rounded-md border border-hairline bg-paper px-2 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
+              className="w-full rounded-md border border-hairline bg-paper px-3 py-2.5 text-sm text-ink focus:border-symbol focus:outline-none"
             >
               {CATEGORIES.map(c => (
                 <option key={c.value} value={c.value}>
@@ -134,7 +135,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
           </div>
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label htmlFor="feedback-title" className="text-xs font-semibold text-ink2">
+              <label htmlFor="feedback-title" className="text-sm font-semibold text-ink">
                 Title
               </label>
               <span className={`text-xs ${counterClass(title.length, FEEDBACK_TITLE_MAX)}`}>
@@ -145,16 +146,17 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
               id="feedback-title"
               data-testid="feedback-title"
               type="text"
+              aria-required="true"
               value={title}
               maxLength={FEEDBACK_TITLE_MAX}
               onChange={e => setTitle(e.target.value)}
               placeholder="One-line summary"
-              className="w-full rounded-md border border-hairline px-2 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
+              className="w-full rounded-md border border-hairline px-3 py-2.5 text-sm text-ink focus:border-symbol focus:outline-none"
             />
           </div>
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label htmlFor="feedback-body" className="text-xs font-semibold text-ink2">
+              <label htmlFor="feedback-body" className="text-sm font-semibold text-ink">
                 Details
               </label>
               <span className={`text-xs ${counterClass(body.length, FEEDBACK_BODY_MAX)}`}>
@@ -165,14 +167,19 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
               id="feedback-body"
               data-testid="feedback-body"
               value={body}
+              aria-required="true"
               maxLength={FEEDBACK_BODY_MAX}
               onChange={e => setBody(e.target.value)}
-              rows={6}
+              rows={7}
+              aria-describedby="feedback-detail-help"
               placeholder="What happened, what you expected, or what you would like to see"
-              className="w-full rounded-md border border-hairline px-2 py-1.5 text-sm text-ink focus:border-symbol focus:outline-none"
+              className="w-full rounded-md border border-hairline px-3 py-2.5 text-sm text-ink focus:border-symbol focus:outline-none"
             />
           </div>
-          <p className="text-xs text-ink2">
+          <p id="feedback-detail-help" className="text-sm leading-relaxed text-ink2">
+            {category === 'bug' ? 'Helpful details: which page, what you did, what happened, and what you expected.' : category === 'feature' ? 'Describe the task you want to accomplish and how this change would help.' : 'Tell us what you need to understand or what you would like to share.'}
+          </p>
+          <p className="border-t border-hairline pt-3 text-xs text-ink2">
             Your name and email are recorded with the feedback so we can follow up.
           </p>
         </div>

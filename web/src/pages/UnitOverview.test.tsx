@@ -23,6 +23,7 @@ import {
   cadetsEmpty,
   handlers as pagesHomeHandlers,
   MEETING_LINE,
+  participationNotRecorded,
   seniorsOverviewQuiet,
   UNIT_NAME,
 } from '../test/fixtures/pages-home'
@@ -67,72 +68,50 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('UnitOverview masthead', () => {
-  it('renders the unit, its kicker, and the four figures with an InfoDot each', async () => {
-    await renderUnit()
+describe('UnitOverview action-first brief', () => {
+  it('puts the queue before indicators and keeps meeting information in a disclosure', async () => {
+    const { user } = await renderUnit()
     const masthead = screen.getByTestId('overview-masthead')
     expect(within(masthead).getByRole('heading', { level: 1 })).toHaveTextContent(UNIT_NAME)
-    expect(masthead).toHaveTextContent(`GLR-MI-104 · SQUADRON · ${MEETING_LINE}`)
-
-    const members = within(masthead).getByTestId('overview-stat-total-members')
-    expect(within(members).getByText('29')).toBeInTheDocument()
-    expect(members).toHaveTextContent('+3 / 12 mo')
-
-    const sustainability = within(masthead).getByTestId('overview-stat-sustainability')
-    expect(within(sustainability).getByText('72')).toBeInTheDocument()
-    expect(sustainability).toHaveTextContent('/100')
-    expect(sustainability).toHaveTextContent('Good')
-
-    const es = within(masthead).getByTestId('overview-stat-es-readiness')
-    expect(within(es).getByText('62')).toBeInTheDocument()
-    expect(es).toHaveTextContent('/100')
-    expect(es).toHaveTextContent('Fair')
-
-    const open = within(masthead).getByTestId('overview-stat-open-findings')
-    await within(open).findByRole('link')
-
-    const dots = within(masthead).getAllByRole('button', { name: /^About / })
-    expect(dots.map(b => b.getAttribute('aria-label'))).toEqual([
-      'About Members',
-      'About Sustainability',
-      'About ES readiness',
-      'About Open findings',
-    ])
-    for (const dot of dots) expect(dot).toHaveAttribute('aria-expanded', 'false')
-
-    // With an ACTION finding open, the queue link IS the verdict sentence:
-    // the masthead does not restate it.
-    expect(screen.queryByTestId('overview-verdict')).not.toBeInTheDocument()
+    expect(masthead).toHaveTextContent('GLR-MI-104 · SQUADRON')
+    const meeting = within(masthead).getByText(MEETING_LINE)
+    expect(meeting).not.toBeVisible()
+    await user.click(within(masthead).getByText('Meeting and office information'))
+    expect(meeting).toBeVisible()
+    const indicators = screen.getByTestId('overview-indicators')
+    expect(screen.getByTestId('findings-queue').compareDocumentPosition(indicators) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(indicators).getByTestId('overview-stat-total-members')).toHaveTextContent('29')
+    expect(within(indicators).getByTestId('overview-stat-total-members')).toHaveTextContent('+3 / 12 mo')
+    expect(within(indicators).getByTestId('overview-stat-sustainability')).toHaveTextContent('72/100')
+    expect(within(indicators).getByTestId('overview-stat-es-readiness')).toHaveTextContent('62/100')
+    expect(within(indicators).getAllByRole('button', { name: /^About / })).toHaveLength(3)
+    await user.click(within(indicators).getByRole('button', { name: 'About Sustainability' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('recruiting 25%, retention 35%, growth 25%, stability 15%')
   })
 
-  it('makes the Open findings figure a jump link to the queue anchor', async () => {
+  it('reports the total open queue separately from the visible priorities', async () => {
+    server.use(http.get('/api/orgs/:orgid/findings', () => HttpResponse.json({ ...findings, openFindingCount: 8 })))
     await renderUnit()
-    const open = screen.getByTestId('overview-stat-open-findings')
-    const link = await within(open).findByRole('link', {
-      name: /2\s*open findings, jump to the Needs attention list/,
-    })
-    expect(link).toHaveAttribute('href', '#queue')
-    expect(open).toHaveTextContent('Jump to the list')
-    const queue = screen.getByTestId('findings-queue')
-    expect(queue).toHaveAttribute('id', 'queue')
-    expect(document.getElementById('queue')).toBe(queue)
+    expect(await screen.findByTestId('findings-summary')).toHaveTextContent('8 open findings')
+    expect(screen.getByTestId('findings-summary')).toHaveTextContent('Showing the top 2 of 8 open findings.')
+    expect(within(screen.getByTestId('findings-queue')).getAllByRole('listitem')).toHaveLength(2)
   })
 })
 
 describe('UnitOverview Needs Attention', () => {
-  it('renders Manage findings as a primary button with the ListChecks icon that opens the modal', async () => {
+  it('keeps Manage findings secondary to the first review action with the ListChecks icon that opens the modal', async () => {
     const { user } = await renderUnit()
     const button = await screen.findByTestId('respond-findings-open')
     expect(button).toHaveAccessibleName('Manage findings')
-    expect(button.className).toMatch(/\bbg-symbol\b/)
-    expect(button.className).toBe(buttonClass('primary', 'sm'))
+        expect(button.className).toBe(buttonClass('secondary', 'sm'))
     const icon = button.querySelector('svg.lucide-list-checks')
     expect(icon).not.toBeNull()
     expect(icon).toHaveAttribute('aria-hidden', 'true')
 
     await user.click(button)
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveAccessibleName(`Manage findings for ${UNIT_NAME}`)
+    expect(dialog).toHaveAccessibleName("Manage findings")
+    expect(dialog).toHaveAccessibleDescription(UNIT_NAME)
     expect(screen.getByTestId('respond-findings-modal')).toBeInTheDocument()
     expect(dialog).toHaveFocus()
 
@@ -153,7 +132,7 @@ describe('UnitOverview Needs Attention', () => {
       expect(row).toHaveTextContent(finding.text)
       const link = within(row).getByRole('link', { name: finding.actionLabel })
       expect(link).toHaveAttribute('href', finding.href)
-      expect(link.className).toBe(buttonClass('outline', 'sm'))
+      expect(link.className).toBe(buttonClass(i === 0 ? 'primary' : 'outline', 'sm'))
       // The action wrapper stacks below the sentence on phones (FindingRow contract).
       expect(link.parentElement?.className).toMatch(/\bbasis-full\b/)
       expect(link.parentElement?.className).toMatch(/\bsm:basis-auto\b/)
@@ -175,7 +154,7 @@ describe('UnitOverview Professional Development header', () => {
 
     await user.click(header)
     const body = await screen.findByTestId('pd-section')
-    expect(body).toHaveTextContent('1 completed level awaits approval in eServices')
+    expect(body).toHaveTextContent('1 senior member has a level awaiting approval in eServices')
     expect(within(body).getByRole('link', { name: 'Open Senior Dashboard' })).toHaveAttribute(
       'href',
       '/seniors?orgid=490',
@@ -193,7 +172,7 @@ describe('UnitOverview Professional Development header', () => {
 
     await user.click(header)
     const body = await screen.findByTestId('pd-section')
-    expect(within(body).getByText('Awaiting approval').parentElement).toHaveTextContent('None')
+    expect(within(body).getByText('Awaiting approval').parentElement).toHaveTextContent('No pending level approvals recorded')
   })
 })
 
@@ -229,7 +208,7 @@ describe('UnitOverview Personnel and Expirations', () => {
     await renderUnit()
     const header = sectionHeader(/Personnel and Expirations/)
     await waitFor(() => expect(header).toHaveTextContent(/1\s*expiring soon/))
-    expect(header).toHaveTextContent('No alerts')
+    expect(header).toHaveTextContent('No expired memberships')
     expect(header).not.toHaveTextContent('past due')
   })
 })
@@ -334,5 +313,60 @@ describe('UnitOverview accessibility', () => {
     await screen.findByTestId('es-readiness-section')
     await screen.findByTestId('personnel-section')
     await expectNoA11yViolations(container, { pageLevel: true })
+  })
+})
+
+
+describe('UnitOverview navigation and uncertainty', () => {
+  it('does not call old attendance records a current clean result', async () => {
+    server.use(http.get('/api/orgs/:orgid/participation', () => HttpResponse.json({
+      ...participationNotRecorded, recorded: true,
+    })))
+    await renderUnit()
+    const header = sectionHeader(/Participation/)
+    await waitFor(() => expect(header).toHaveTextContent('No recent records'))
+    expect(header).not.toHaveTextContent('No alerts')
+  })
+
+  it('opens and focuses a duty area, including selecting it again after collapse', async () => {
+    const { user } = await renderUnit()
+    const picker = screen.getByRole('combobox', { name: 'Jump to readiness area' })
+    await user.selectOptions(picker, 'pd')
+    const header = sectionHeader(/Professional Development/)
+    await waitFor(() => expect(header).toHaveAttribute('aria-expanded', 'true'))
+    await waitFor(() => expect(header).toHaveFocus())
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    await user.selectOptions(picker, 'pd')
+    await waitFor(() => expect(header).toHaveAttribute('aria-expanded', 'true'))
+  })
+
+  it('exposes an unavailable roster in its collapsed header and retries the request', async () => {
+    let failing = true
+    server.use(http.get('/api/orgs/:orgid/seniors', () => failing
+      ? HttpResponse.json({ error: 'Temporarily unavailable' }, { status: 503 })
+      : HttpResponse.json(seniorsOverviewQuiet)))
+    const { user } = await renderUnit()
+    const header = sectionHeader(/Professional Development/)
+    await waitFor(() => expect(header).toHaveTextContent('Unavailable'))
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    await user.click(header)
+    failing = false
+    await user.click(screen.getByRole('button', { name: 'Retry senior roster' }))
+    await waitFor(() => expect(header).toHaveTextContent('No alerts'))
+    expect(header).not.toHaveTextContent('Unavailable')
+  })
+
+  it('never calls handled findings a healthy unit', async () => {
+    server.use(http.get('/api/orgs/:orgid/findings', () => HttpResponse.json({
+      ...findings, findings: [], openFindingCount: 0,
+      clearedFindings: [{ ...findings.findings[0], ack: { actorName: 'Test Member', reason: 'Follow-up assigned', createdAt: '2026-09-02T00:00:00Z' } }],
+    })))
+    await renderUnit()
+    const summary = await screen.findByTestId('findings-summary')
+    expect(summary).toHaveTextContent('No open findings')
+    expect(summary).toHaveTextContent('1 finding marked handled; source records may still need correction.')
+    expect(screen.getByTestId('overview-masthead')).not.toHaveTextContent(/healthy|clean/)
+    expect(screen.getByTestId('findings-queue')).not.toHaveTextContent(/unit is healthy|everything reads clean/)
   })
 })

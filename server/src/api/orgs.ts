@@ -6,6 +6,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { pool } from '../db/pool.js'
+import { snapshotRoute, type DatabaseReader } from '../db/snapshot.js'
 import { requireAuth } from '../auth/guard.js'
 import type {
   AdoptionResponse,
@@ -69,6 +70,7 @@ export interface OrgScopeContext {
 export async function resolveOrgScope(
   req: FastifyRequest,
   reply: FastifyReply,
+  db: DatabaseReader = pool,
 ): Promise<OrgScopeContext | null> {
   const params = req.params as Record<string, unknown>
   const query = req.query as Record<string, unknown>
@@ -78,7 +80,7 @@ export async function resolveOrgScope(
     return null
   }
   const descendants = parseBoolParam(query['descendants'])
-  const closure = await loadClosure()
+  const closure = await loadClosure(db)
   const anchorOrgid = anchorOrgidOf(closure)
   if (anchorOrgid === null) {
     reply.code(404).send({ error: 'no dataset ingested yet' })
@@ -169,8 +171,8 @@ export function keepEsNamesFor(orgType: string, descendants: boolean): boolean {
   return !descendants && !isCommandHqType(orgType)
 }
 
-async function handleOrgs(_req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const closure = await loadClosure()
+async function handleOrgs(_req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const closure = await loadClosure(db)
   const anchorOrgid = anchorOrgidOf(closure)
   if (anchorOrgid === null) {
     reply.code(404).send({ error: 'no dataset ingested yet' })
@@ -183,9 +185,9 @@ async function handleOrgs(_req: FastifyRequest, reply: FastifyReply): Promise<vo
     if (row.depth === 0 && row.descendant !== UNASSIGNED_ORGID) subtree.push(row.descendant)
   }
   const [orgs, counts, settings] = await Promise.all([
-    loadOrgInfo(subtree),
-    loadMemberCounts(),
-    loadOrgSettings(),
+    loadOrgInfo(subtree, db),
+    loadMemberCounts(db),
+    loadOrgSettings(db),
   ])
   const tree = buildOrgTree({
     anchorOrgid,
@@ -206,8 +208,8 @@ interface DbOrgMeetingRow {
 }
 
 /** OrgMeetings rows for the requested org itself (masthead line, never aggregated). */
-async function loadMeetingRows(orgid: number): Promise<OrgMeetingSourceRow[]> {
-  const res = await pool.query<DbOrgMeetingRow>(
+async function loadMeetingRows(orgid: number, db: DatabaseReader): Promise<OrgMeetingSourceRow[]> {
+  const res = await db.query<DbOrgMeetingRow>(
     'SELECT meet_day, meet_time, descr, activity_date FROM org_meetings WHERE orgid = $1',
     [orgid],
   )
@@ -219,11 +221,11 @@ async function loadMeetingRows(orgid: number): Promise<OrgMeetingSourceRow[]> {
   }))
 }
 
-async function handleOverview(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply)
+async function handleOverview(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const ctx = await resolveOrgScope(req, reply, db)
   if (ctx === null) return
   const scope = ctx.descendants ? 'subtree' : 'self'
-  const computed = await loadComputedOrg(ctx.orgid, scope)
+  const computed = await loadComputedOrg(ctx.orgid, scope, db)
   if (computed === null) {
     reply.code(404).send({ error: `no computed data for org ${ctx.orgid}` })
     return
@@ -231,9 +233,9 @@ async function handleOverview(req: FastifyRequest, reply: FastifyReply): Promise
 
   const realScopeOrgids = ctx.scopeOrgids.filter(id => id !== UNASSIGNED_ORGID)
   const [info, settings, meetingRows] = await Promise.all([
-    loadOrgInfo(realScopeOrgids),
-    loadOrgSettings(),
-    loadMeetingRows(ctx.orgid),
+    loadOrgInfo(realScopeOrgids, db),
+    loadOrgSettings(db),
+    loadMeetingRows(ctx.orgid, db),
   ])
   const excluded = new Set(settings.excludedUnits.map(normalizeUnit))
   const includedOrgids = realScopeOrgids.filter(id => {
@@ -253,7 +255,7 @@ async function handleOverview(req: FastifyRequest, reply: FastifyReply): Promise
       if (id === ctx.orgid) return false
       return !isCommandHqType(info.get(id)?.type ?? '')
     })
-    const selfRows = await loadComputedOrgSelfRows(operational)
+    const selfRows = await loadComputedOrgSelfRows(operational, db)
     comparison = selfRows
       .map(row => {
         const rowInfo = info.get(row.orgid)
@@ -297,13 +299,13 @@ async function handleOverview(req: FastifyRequest, reply: FastifyReply): Promise
   reply.send(body)
 }
 
-async function handleEs(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply)
+async function handleEs(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const ctx = await resolveOrgScope(req, reply, db)
   if (ctx === null) return
   const scope = ctx.descendants ? 'subtree' : 'self'
   const [computed, info] = await Promise.all([
-    loadComputedOrg(ctx.orgid, scope),
-    loadOrgInfo([ctx.orgid]),
+    loadComputedOrg(ctx.orgid, scope, db),
+    loadOrgInfo([ctx.orgid], db),
   ])
   if (computed === null) {
     reply.code(404).send({ error: `no computed data for org ${ctx.orgid}` })
@@ -321,11 +323,11 @@ async function handleEs(req: FastifyRequest, reply: FastifyReply): Promise<void>
   reply.send(body)
 }
 
-async function handleOrgChart(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply)
+async function handleOrgChart(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const ctx = await resolveOrgScope(req, reply, db)
   if (ctx === null) return
   const scope = ctx.descendants ? 'subtree' : 'self'
-  const computed = await loadComputedOrg(ctx.orgid, scope)
+  const computed = await loadComputedOrg(ctx.orgid, scope, db)
   if (computed === null) {
     reply.code(404).send({ error: `no computed data for org ${ctx.orgid}` })
     return
@@ -391,11 +393,11 @@ function adoptionUserOf(r: DbAdoptionUserRow): AdoptionUserRow {
   }
 }
 
-async function handleAdoption(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply)
+async function handleAdoption(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const ctx = await resolveOrgScope(req, reply, db)
   if (ctx === null) return
 
-  const countRes = await pool.query<{ n: number }>(
+  const countRes = await db.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM adoption_units',
   )
   if ((countRes.rows[0]?.n ?? 0) === 0) {
@@ -404,7 +406,7 @@ async function handleAdoption(req: FastifyRequest, reply: FastifyReply): Promise
   }
 
   const realScopeOrgids = ctx.scopeOrgids.filter(id => id !== UNASSIGNED_ORGID)
-  const info = await loadOrgInfo(realScopeOrgids)
+  const info = await loadOrgInfo(realScopeOrgids, db)
   const requested = info.get(ctx.orgid)
   const unitKey = requested ? adoptionUnitKey(requested.wing, requested.unit) : null
   const keys = [...new Set(realScopeOrgids.flatMap(id => {
@@ -416,12 +418,12 @@ async function handleAdoption(req: FastifyRequest, reply: FastifyReply): Promise
     return
   }
 
-  const unitsRes = await pool.query<DbAdoptionUnitRow>(
+  const unitsRes = await db.query<DbAdoptionUnitRow>(
     'SELECT * FROM adoption_units WHERE unit = ANY($1::text[]) ORDER BY unit',
     [keys],
   )
   const usersRes = unitKey
-    ? await pool.query<DbAdoptionUserRow>(
+    ? await db.query<DbAdoptionUserRow>(
         'SELECT * FROM adoption_users WHERE unit = $1 ORDER BY full_name',
         [unitKey],
       )
@@ -438,9 +440,9 @@ async function handleAdoption(req: FastifyRequest, reply: FastifyReply): Promise
 }
 
 export function registerOrgRoutes(app: FastifyInstance): void {
-  app.get('/api/orgs', { preHandler: requireAuth }, handleOrgs)
-  app.get('/api/orgs/:orgid/overview', { preHandler: requireAuth }, handleOverview)
-  app.get('/api/orgs/:orgid/es', { preHandler: requireAuth }, handleEs)
-  app.get('/api/orgs/:orgid/orgchart', { preHandler: requireAuth }, handleOrgChart)
-  app.get('/api/orgs/:orgid/adoption', { preHandler: requireAuth }, handleAdoption)
+  app.get('/api/orgs', { preHandler: requireAuth }, snapshotRoute(handleOrgs))
+  app.get('/api/orgs/:orgid/overview', { preHandler: requireAuth }, snapshotRoute(handleOverview))
+  app.get('/api/orgs/:orgid/es', { preHandler: requireAuth }, snapshotRoute(handleEs))
+  app.get('/api/orgs/:orgid/orgchart', { preHandler: requireAuth }, snapshotRoute(handleOrgChart))
+  app.get('/api/orgs/:orgid/adoption', { preHandler: requireAuth }, snapshotRoute(handleAdoption))
 }

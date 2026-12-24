@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { Meta } from '../api/client'
 import { formatExtractDateTime, formatExtractDay, formatStampDateTime } from './dates'
+import { ingestScheduleLabel } from './ingestSchedule'
 import { VerdictGlyph } from './ui'
 
 /*
@@ -72,6 +73,23 @@ export interface AsOfChipProps {
 export default function AsOfChip({ meta, pending, nowMs, compact = false, className }: AsOfChipProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const [popoverRight, setPopoverRight] = useState(0)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const position = () => {
+      const root = rootRef.current
+      if (!root) return
+      const edge = root.getBoundingClientRect().right
+      const width = Math.min(320, window.innerWidth - 32)
+      // Prefer the trigger's right edge, but keep both edges inside the viewport.
+      const target = Math.min(window.innerWidth - 16, Math.max(edge, width + 16))
+      setPopoverRight(edge - target)
+    }
+    position()
+    window.addEventListener('resize', position)
+    return () => window.removeEventListener('resize', position)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -97,7 +115,9 @@ export default function AsOfChip({ meta, pending, nowMs, compact = false, classN
   const state = chipStateOf(chipMeta, nowMs)
   const staleAfterHours = chipMeta.staleAfterHours ?? DEFAULT_STALE_AFTER_HOURS
 
-  const asOf = meta.downloadDate !== null ? `As of ${formatExtractDay(meta.downloadDate)}` : 'No data yet'
+  const asOf = meta.downloadDate !== null
+    ? `As of ${formatExtractDay(meta.downloadDate)}`
+    : meta.lastIngestAt ? 'Extract date unknown' : 'No data yet'
   const label = state === 'failed' ? 'Ingest failed' : state === 'aging' ? `${asOf} · aging` : asOf
   const sr =
     state === 'failed'
@@ -119,32 +139,27 @@ export default function AsOfChip({ meta, pending, nowMs, compact = false, classN
     <div
       role="dialog"
       aria-label="About the data"
-      className="absolute right-0 top-[calc(100%+8px)] z-50 w-80 rounded-lg border border-hairline bg-paper p-4 shadow-lg"
+      style={{ right: popoverRight }}
+      className="absolute right-0 top-[calc(100%+8px)] z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-hairline bg-paper p-4 shadow-lg"
     >
       <p className="kicker text-ink">About the data</p>
       <div className="mt-2">
         <FactRow
           label="Extract date"
-          value={meta.downloadDate ? formatExtractDateTime(meta.downloadDate) : 'No extract ingested yet'}
+          value={meta.downloadDate ? formatExtractDateTime(meta.downloadDate) : meta.lastIngestAt ? 'Not supplied in this extract' : 'No extract ingested yet'}
         />
         <FactRow
           label="Last ingest"
           value={meta.lastIngestAt ? formatStampDateTime(meta.lastIngestAt) : 'Never'}
         />
         <FactRow
-          label="Next expected"
-          value={
-            meta.lastIngestAt
-              ? formatStampDateTime(
-                  new Date(new Date(meta.lastIngestAt).getTime() + 24 * 3_600_000).toISOString(),
-                )
-              : 'After the first ingest'
-          }
+          label="Ingest schedule"
+          value={ingestScheduleLabel(meta)}
         />
       </div>
       <p className="mt-3 text-xs leading-relaxed text-ink2">
-        Figures reflect the CAPWATCH extract above (dated in UTC); a new extract arrives with the
-        nightly ingest. An ingest older than {staleAfterHours} hours is marked aging because the
+        Figures reflect the CAPWATCH extract above (dated in UTC); new data appears after a successful
+        ingest. An ingest older than {staleAfterHours} hours is marked aging because the
         pipeline has likely stalled; scarlet appears only when the last ingest run failed. Records
         are corrected in eServices and appear here with the next extract.
       </p>

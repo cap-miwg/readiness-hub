@@ -121,7 +121,7 @@ describe('RecruitingSection', () => {
       />,
     )
     expect(screen.getByTestId('recruiting-section')).toBeInTheDocument()
-    expect(screen.getByText('No historical membership data')).toBeInTheDocument()
+    expect(screen.getByText(/No historical membership data is available/)).toBeInTheDocument()
     expect(screen.getByText(DIAG)).toBeInTheDocument()
     expect(screen.queryByTestId('sustainability-score')).not.toBeInTheDocument()
   })

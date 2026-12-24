@@ -1,12 +1,16 @@
 import type { LogisticsResponse, VehicleRow } from '@shared/logisticsContracts'
 import {
   DataTable,
+  LinkButton,
   VerdictGlyph,
   VerdictMark,
   type Column,
 } from '../../components/ui'
 import { formatMonthKey } from '../../components/dates'
 import {
+  EvidenceGroup,
+  MethodDisclosure,
+  SectionIntro,
   FactLedger,
   FactRow,
   FiguresStrip,
@@ -111,9 +115,15 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
   const eq = logistics.equipmentSummary
 
   return (
-    <div className="space-y-6" data-testid="logistics-section">
+    <div className="space-y-7" data-testid="logistics-section">
+      <SectionIntro title={v.downCount > 0 ? `${v.downCount} ${plural(v.downCount, 'vehicle needs', 'vehicles need')} a status review` : 'Review the assets available to your unit'}
+        action={<LinkButton variant="outline" size="sm"
+          to={`/reports?report=logistics-property&orgid=${logistics.orgid}${logistics.descendants ? '&descendants=1' : ''}`}>Open asset report</LinkButton>}>
+        Check vehicle status and recorded use, then review equipment and property. ORMS remains the source of record.
+      </SectionIntro>
       {v.total > 0 && (
-        <FiguresStrip
+        <EvidenceGroup title="Vehicle availability">
+        <FiguresStrip size="sm"
           figures={[
             { label: 'Vehicles', value: v.total },
             { label: 'Roadable', value: v.roadable },
@@ -147,10 +157,11 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
             },
           ]}
         />
+        </EvidenceGroup>
       )}
 
       {logistics.vehicles.length > 0 && (
-        <DataTable
+        <DataTable variant="plain"
           columns={vehicleColumns}
           rows={logistics.vehicles}
           rowKey={veh => veh.capId}
@@ -168,6 +179,7 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
         />
       )}
 
+      <EvidenceGroup title="Equipment and property">
       <FactLedger columns={2}>
         <FactRow label="Equipment">
           {eq.total > 0
@@ -203,10 +215,13 @@ export function LogisticsSection({ logistics }: { logistics: LogisticsResponse }
         </div>
       )}
 
-      <p className="max-w-[62ch] text-xs text-ink2">
+      </EvidenceGroup>
+      <MethodDisclosure label="About asset records">
+      <p>
         Read-only view of ORMS data from the CAPWATCH extract; corrections are made in ORMS and
         arrive with the next ingest.
       </p>
+      </MethodDisclosure>
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { Check, Download, FileDown, FileX, RefreshCw, X } from 'lucide-react'
 import type { ReportMeta, ReportResult } from '@shared/reportContracts'
 import { ApiError, apiFetch } from '../../api/client'
 import { formatExtractDay } from '../../components/dates'
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Spinner, type Column } from '../../components/ui'
+import { Badge, Banner, Button, DataTable, EmptyState, Panel, Spinner, type Column } from '../../components/ui'
 import { exportReportCsv } from './exportCsv'
 import { exportReportPdf } from './exportPdf'
 import { formatCell, reportIcon } from './format'
@@ -125,158 +125,164 @@ export default function ReportViewer({ report, orgid, descendants, onClose }: Re
   const chips = metaChips(result?.meta)
 
   return (
-    <Card
-      titleAs="h2"
-      data-testid="report-viewer"
-      title={
-        <span className="flex items-center gap-2.5">
-          <Icon className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.5} aria-hidden />
-          {report.title}
-        </span>
-      }
-      actions={
-        <>
-          {result && (
+    <Panel padded={false} data-testid="report-viewer">
+      <div className="flex flex-wrap items-start justify-between gap-5 border-b border-hairline px-5 py-6 sm:px-7">
+        <div className="min-w-0 flex-1 basis-72">
+          <p className="kicker mb-3 text-symbol">Report output</p>
+          <h2 className="flex items-start gap-3 font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl"><Icon className="mt-1 h-6 w-6 shrink-0" strokeWidth={1.5} aria-hidden />{report.title}</h2>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink2">{report.description}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <>
+            {result && (
+              <>
+                <span
+                  className="tnum mr-2 text-sm font-medium text-ink2"
+                  title={`Generated ${new Date(result.generatedAt).toLocaleString()}`}
+                >
+                  {result.rows.length} rows
+                </span>
+                <Button variant="outline" size="sm" data-testid="report-export-csv" onClick={onExportCsv}>
+                  <Download className="h-4 w-4" aria-hidden /> CSV
+                </Button>
+                {/* Busy is announced, never enforced by the `disabled`
+                    attribute: Chrome blurs a disabled element, so disabling the
+                    focused button mid-export drops the keyboard operator onto
+                    <body> and leaves them there (WCAG 2.4.3). aria-disabled +
+                    aria-busy carry the same semantics while the button keeps
+                    focus; the handler's `if (pdfBusy) return` stops the second
+                    generation the disabled state used to stop. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="report-export-pdf"
+                  onClick={() => void onExportPdf()}
+                  aria-disabled={pdfBusy || undefined}
+                  aria-busy={pdfBusy || undefined}
+                  className="aria-disabled:opacity-50"
+                >
+                  {pdfBusy ? (
+                    <>
+                      <Spinner /> Preparing PDF...
+                    </>
+                  ) : (
+                    <>
+                      <FileDown className="h-4 w-4" aria-hidden /> PDF
+                    </>
+                  )}
+                </Button>
+              </>
+            )}
+            <button
+              type="button"
+              data-testid="report-viewer-close"
+              onClick={onClose}
+              aria-label="Close report"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-ink2 hover:bg-gray20 hover:text-ink"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </>
+        </div>
+      </div>
+      <div className="p-5 sm:p-7">
+        {resultQ.isPending && (
+          <div className="flex justify-center py-10">
+            <Spinner label={`Generating ${report.title}...`} />
+          </div>
+        )}
+
+        {resultQ.error && (
+          <Banner
+            kind="error"
+            action={
+              <Button variant="secondary" onClick={() => void resultQ.refetch()}>
+                <RefreshCw className="h-3 w-3" aria-hidden /> Retry
+              </Button>
+            }
+          >
+            Could not generate this report ({resultQ.error.status || 'network'}):{' '}
+            {resultQ.error.message}
+          </Banner>
+        )}
+
+        {exportError !== null && (
+          <Banner kind="error" className="mb-3">
+            {exportError} Try the export again.
+          </Banner>
+        )}
+
+        {/* Terminal step of the flow: browsers that hide the download shelf give
+            no sign the file was produced, so the app says so itself. */}
+        <p
+          role="status"
+          data-testid="report-export-status"
+          className="mb-3 flex items-center gap-1.5 text-sm text-ink2 empty:hidden"
+        >
+          {exported !== null && (
             <>
-              <span
-                className="tnum hidden text-xs text-ink2 sm:inline"
-                title={`Generated ${new Date(result.generatedAt).toLocaleString()}`}
-              >
-                {result.rows.length} rows
-              </span>
-              <Button variant="outline" size="sm" data-testid="report-export-csv" onClick={onExportCsv}>
-                <Download className="h-4 w-4" aria-hidden /> CSV
-              </Button>
-              {/* Busy is announced, never enforced by the `disabled`
-                  attribute: Chrome blurs a disabled element, so disabling the
-                  focused button mid-export drops the keyboard operator onto
-                  <body> and leaves them there (WCAG 2.4.3). aria-disabled +
-                  aria-busy carry the same semantics while the button keeps
-                  focus; the handler's `if (pdfBusy) return` stops the second
-                  generation the disabled state used to stop. */}
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="report-export-pdf"
-                onClick={() => void onExportPdf()}
-                aria-disabled={pdfBusy || undefined}
-                aria-busy={pdfBusy || undefined}
-                className="aria-disabled:opacity-50"
-              >
-                {pdfBusy ? (
-                  <>
-                    <Spinner /> Preparing PDF...
-                  </>
-                ) : (
-                  <>
-                    <FileDown className="h-4 w-4" aria-hidden /> PDF
-                  </>
-                )}
-              </Button>
+              <Check className="h-4 w-4 shrink-0 text-symbol" aria-hidden />
+              Downloaded {exported.filename}
             </>
           )}
-          <button
-            type="button"
-            data-testid="report-viewer-close"
-            onClick={onClose}
-            aria-label="Close report"
-            className="rounded p-1.5 text-ink2 hover:bg-gray20 hover:text-ink"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </>
-      }
-    >
-      {resultQ.isPending && (
-        <div className="flex justify-center py-10">
-          <Spinner label={`Generating ${report.title}...`} />
-        </div>
-      )}
+        </p>
 
-      {resultQ.error && (
-        <Banner
-          kind="error"
-          action={
-            <Button variant="secondary" onClick={() => void resultQ.refetch()}>
-              <RefreshCw className="h-3 w-3" aria-hidden /> Retry
-            </Button>
-          }
-        >
-          Could not generate this report ({resultQ.error.status || 'network'}):{' '}
-          {resultQ.error.message}
-        </Banner>
-      )}
-
-      {exportError !== null && (
-        <Banner kind="error" className="mb-3">
-          {exportError} Try the export again.
-        </Banner>
-      )}
-
-      {/* Terminal step of the flow: browsers that hide the download shelf give
-          no sign the file was produced, so the app says so itself. */}
-      <p
-        role="status"
-        data-testid="report-export-status"
-        className="mb-3 flex items-center gap-1.5 text-sm text-ink2 empty:hidden"
-      >
-        {exported !== null && (
-          <>
-            <Check className="h-4 w-4 shrink-0 text-symbol" aria-hidden />
-            Downloaded {exported.filename}
-          </>
-        )}
-      </p>
-
-      {result && (
-        <div className="space-y-3">
-          <div className="tnum flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink2">
-            <span className="font-medium text-ink">{result.scope.orgName}</span>
-            {result.scope.descendants && <Badge tone="blue">including sub-units</Badge>}
-            <span aria-hidden className="text-muted">
-              |
-            </span>
-            <span>{result.scope.memberCount} members in scope</span>
-            <span aria-hidden className="text-muted">
-              |
-            </span>
-            {/* "As of" is reserved for extract dates; generation time is secondary. */}
-            <span className="text-ink">
-              {result.extractDate != null
-                ? `Data as of ${formatExtractDay(result.extractDate)}`
-                : 'Extract date unknown'}
-            </span>
-            <span className="text-xs">
-              generated {new Date(result.generatedAt).toLocaleString()}
-            </span>
-          </div>
-
-          {chips.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {chips.map(([key, value]) => (
-                <Badge key={key} tone="slate" title={key}>
-                  {key}: {value}
-                </Badge>
-              ))}
+        {result && (
+          <div className="space-y-3">
+            <div className="tnum flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink2">
+              <span className="font-medium text-ink">{result.scope.orgName}</span>
+              {result.scope.descendants && <Badge tone="blue">including sub-units</Badge>}
+              <span aria-hidden className="text-muted">
+                |
+              </span>
+              <span>{result.scope.memberCount} members in scope</span>
+              <span aria-hidden className="text-muted">
+                |
+              </span>
+              {/* "As of" is reserved for extract dates; generation time is secondary. */}
+              <span className="text-ink">
+                {result.extractDate != null
+                  ? `Data as of ${formatExtractDay(result.extractDate)}`
+                  : 'Extract date unknown'}
+              </span>
+              <span className="text-xs">
+                generated {new Date(result.generatedAt).toLocaleString()}
+              </span>
             </div>
-          )}
 
-          <DataTable<IndexedRow>
-            columns={columns}
-            rows={rows}
-            rowKey={row => row.i}
-            maxHeight="65vh"
-            empty={
-              <EmptyState
-                icon={FileX}
-                title="No rows in this report"
-                message="The report generated successfully but produced no rows for the current scope."
-                diagnostic={`report=${report.id} orgid=${result.scope.orgid} descendants=${result.scope.descendants ? '1' : '0'} members=${result.scope.memberCount} generatedAt=${result.generatedAt}`}
-              />
-            }
-          />
-        </div>
-      )}
-    </Card>
+            {chips.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {chips.map(([key, value]) => (
+                  <Badge key={key} tone="slate" title={key}>
+                    {key}: {value}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {result.columns.length > 4 && result.rows.length > 0 && (
+              <p className="text-xs text-ink2 md:hidden">Scroll across the table to see all {result.columns.length} columns. Tap a column heading to sort.</p>
+            )}
+            <div className={result.columns.length > 4 ? '[&_table]:min-w-[760px]' : undefined}>
+            <DataTable<IndexedRow>
+              variant="plain"
+              columns={columns}
+              rows={rows}
+              rowKey={row => row.i}
+              maxHeight="65vh"
+              empty={
+                <EmptyState
+                  icon={FileX}
+                  title="No rows in this report"
+                  message="The report generated successfully but produced no rows for the current scope."
+                  diagnostic={`report=${report.id} orgid=${result.scope.orgid} descendants=${result.scope.descendants ? '1' : '0'} members=${result.scope.memberCount} generatedAt=${result.generatedAt}`}
+                />
+              }
+            />
+            </div>
+          </div>
+        )}
+      </div>
+    </Panel>
   )
 }

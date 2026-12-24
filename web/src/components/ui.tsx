@@ -474,7 +474,7 @@ export function FindingRow({ category, index, children, action, footer }: Findin
           </span>
         )}
         <FindingChip category={category} />
-        <span className="min-w-0 flex-1 text-base text-ink">{children}</span>
+        <span className="min-w-0 flex-1 text-base text-ink max-sm:basis-full">{children}</span>
         {/* Below sm the action drops onto its own full-width line: sharing the
             row with the sentence starved the finding text to a word per line. */}
         {action !== undefined && (
@@ -497,7 +497,7 @@ export interface FindingsListProps {
   className?: string
 }
 
-export function FindingsList({ children, empty = 'Unit is healthy.', className }: FindingsListProps) {
+export function FindingsList({ children, empty = 'No open findings.', className }: FindingsListProps) {
   if (Children.toArray(children).length === 0) {
     return <p className={clsx('border-t border-hairline py-4 text-base text-ink2', className)}>{empty}</p>
   }
@@ -526,7 +526,7 @@ export function Panel({ as = 'div', padded = true, className, children, ...rest 
   return (
     <Tag
       className={clsx(
-        'rounded-xl border border-edge bg-paper shadow-panel',
+        'rounded-lg border border-edge bg-paper shadow-panel',
         padded && 'p-5 sm:p-6',
         className,
       )}
@@ -557,12 +557,12 @@ export function PanelHeader({ title, as: Tag = 'h3', id, actions, className }: P
   return (
     <div
       className={clsx(
-        'flex items-center justify-between gap-3 border-b border-headerBorder bg-headerTint px-5 py-3',
+        'flex items-center justify-between gap-3 border-b border-headerBorder bg-headerTint px-5 py-4',
         className,
       )}
     >
       <Tag id={id} className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
-        <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
+
         {title}
       </Tag>
       {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
@@ -581,7 +581,7 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'>
 /** Titled panel surface: same elevation as Panel, with a header strip. */
 export function Card({ title, titleAs, actions, padded = true, className, children, ...rest }: CardProps) {
   return (
-    <div className={clsx('rounded-xl border border-edge bg-paper shadow-panel', className)} {...rest}>
+    <div className={clsx('rounded-lg border border-edge bg-paper shadow-panel', className)} {...rest}>
       {(title !== undefined || actions !== undefined) && (
         <PanelHeader title={title} as={titleAs} actions={actions} className="rounded-t-xl" />
       )}
@@ -658,16 +658,17 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon = Inbox, title, message, diagnostic, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-edge bg-paper px-6 py-12 text-center shadow-panel">
+    <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-edge bg-paper px-6 py-9 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sunken">
         <Icon className="h-6 w-6 text-ink2" aria-hidden />
       </div>
       <div className="font-display text-base font-semibold text-ink">{title}</div>
       {message && <div className="max-w-md text-sm text-ink2">{message}</div>}
       {diagnostic && (
-        <div className="mt-2 max-w-lg rounded-md bg-gray20 px-3 py-2 font-mono text-xs text-ink2">
-          {diagnostic}
-        </div>
+        <details className="mt-2 max-w-full text-left text-xs text-ink2">
+          <summary className="min-h-11 cursor-pointer py-3 text-center font-medium text-symbol">Technical details</summary>
+          <div className="max-w-lg break-words rounded-md bg-sunken px-3 py-2 font-mono">{diagnostic}</div>
+        </details>
       )}
       {action && <div className="mt-3">{action}</div>}
     </div>
@@ -680,6 +681,9 @@ export interface ModalProps {
   title: ReactNode
   children: ReactNode
   footer?: ReactNode
+  /** Stable context beneath the title, outside the scrolling evidence. */
+  description?: ReactNode
+  navigation?: ReactNode
   size?: 'md' | 'lg' | 'xl'
   /** Raise above another open modal (e.g. a detail modal over the profile). */
   elevated?: boolean
@@ -701,10 +705,24 @@ const FOCUSABLE =
  * same way so the focus trap never fights across two open layers.
  */
 const modalStack: symbol[] = []
+let modalBodyLocks = 0
+let originalBodyOverflow = ''
 
-export function Modal({ open, onClose, title, children, footer, size = 'md', elevated = false }: ModalProps) {
+export function Modal({ open, onClose, title, children, footer, description, navigation, size = 'md', elevated = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const descriptionId = useId()
+
+  useEffect(() => {
+    if (!open) return
+    if (modalBodyLocks++ === 0) {
+      originalBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    return () => {
+      if (--modalBodyLocks === 0) document.body.style.overflow = originalBodyOverflow
+    }
+  }, [open])
 
   // Focus lifecycle, keyed on `open` alone so a re-render (onClose is usually a
   // fresh closure) never re-steals focus or restores it mid-flow: the panel
@@ -760,39 +778,34 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', ele
 
   if (!open) return null
   return (
-    <div className={clsx('fixed inset-0 flex items-center justify-center p-4', elevated ? 'z-[110]' : 'z-[100]')}>
-      <div className="absolute inset-0 bg-ink/55" aria-hidden onMouseDown={onClose} />
+    <div className={clsx('fixed inset-0 flex items-center justify-center p-3 sm:p-6', elevated ? 'z-[110]' : 'z-[100]')}>
+      <div className="absolute inset-0 bg-ink opacity-[0.55]" aria-hidden onMouseDown={onClose} />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={description !== undefined ? descriptionId : undefined}
         tabIndex={-1}
         className={clsx(
-          'relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-edge border-t-2 border-t-symbol bg-paper shadow-raised outline-none',
+          'relative flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden rounded-xl border border-edge bg-paper shadow-raised outline-none sm:max-h-[90dvh]',
           modalSize[size],
         )}
       >
-        <PanelHeader
-          as="h2"
-          id={titleId}
-          title={title}
-          actions={
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex items-center justify-center rounded p-1 text-ink2 hover:bg-sunken hover:text-ink max-lg:h-11 max-lg:w-11"
-            >
+        <div className="shrink-0 border-b border-hairline px-5 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 self-center">
+              <h2 id={titleId} className="font-display text-2xl font-semibold leading-tight text-ink">{title}</h2>
+              {description !== undefined && <div id={descriptionId} className="mt-1 text-sm text-ink2">{description}</div>}
+            </div>
+            <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-hairline text-ink2 hover:bg-sunken hover:text-ink">
               <X className="h-5 w-5" aria-hidden />
             </button>
-          }
-        />
-        {/* The body is white (not the well tint): sub-panels use bg-sunken to
-            recess ON white, so the modal reads as layered cards rather than one
-            light-blue field. The blue top rule + tinted header carry identity. */}
-        <div className="overflow-y-auto bg-paper px-4 py-4">{children}</div>
-        {footer && <div className="border-t border-headerBorder bg-sunken px-5 py-3">{footer}</div>}
+          </div>
+        </div>
+        {navigation && <div className="shrink-0 border-b border-hairline bg-paper px-4 sm:px-6">{navigation}</div>}
+        <div className="min-h-0 overflow-y-auto overscroll-contain bg-paper px-5 py-5 sm:px-6 sm:py-6">{children}</div>
+        {footer && <div className="shrink-0 border-t border-headerBorder bg-headerTint px-5 py-4 sm:px-6">{footer}</div>}
       </div>
     </div>
   )
@@ -819,9 +832,9 @@ const BUTTON_BASE =
 // phones. (`md`/`lg` never carried a floor at any width and still do not; that
 // is a kit-wide call, not one to make inside a breakpoint fix.)
 const buttonSizeClass: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-xs max-lg:min-h-11',
-  md: 'px-3 py-1.5 text-sm',
-  lg: 'px-4 py-2 text-sm',
+  sm: 'min-h-9 px-3 py-1.5 text-xs max-lg:min-h-11',
+  md: 'min-h-11 px-3 py-2 text-sm',
+  lg: 'min-h-11 px-4 py-2.5 text-sm',
 }
 
 /*
@@ -833,7 +846,7 @@ const buttonSizeClass: Record<ButtonSize, string> = {
  * links stay plain 'text-symbol hover:underline' and never route through here.
  */
 const buttonVariantClass: Record<ButtonVariant, string> = {
-  primary: 'bg-symbol text-paper hover:bg-symbol/90',
+  primary: 'bg-symbol text-paper hover:brightness-90',
   secondary: 'border border-hairline bg-paper font-medium text-ink hover:border-muted',
   outline: 'border border-symbol bg-paper text-symbol hover:bg-symbol-20',
   danger: 'border border-scarlet bg-paper font-medium text-scarlet hover:bg-scarlet-20',
@@ -1009,6 +1022,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 placeholder="Search..."
+                aria-label={`Search ${label.toLowerCase()}`}
                 className="w-full rounded-md border border-hairline py-1.5 pl-7 pr-2 text-sm focus:border-symbol focus:outline-none"
               />
             </div>
@@ -1067,7 +1081,7 @@ export function FilterMenu({ label, options, selected, onChange, searchable }: F
               data-testid="filter-menu-done"
               // Sheet-only control (the wrapper is `md:hidden`), so it exists
               // only on touch layouts and takes the 44px floor unconditionally.
-              className="min-h-11 w-full rounded-md bg-symbol px-3 py-2 text-sm font-semibold text-paper hover:bg-symbol/90"
+              className="min-h-11 w-full rounded-md bg-symbol px-3 py-2 text-sm font-semibold text-paper hover:brightness-90"
             >
               Done
             </button>
@@ -1138,6 +1152,8 @@ export interface SortState {
 
 export interface DataTableProps<T> {
   columns: readonly Column<T>[]
+  /** Inline evidence can omit the outer panel without losing table scrolling. */
+  variant?: 'panel' | 'plain'
   rows: readonly T[]
   rowKey: (row: T) => string | number
   onRowClick?: (row: T) => void
@@ -1162,6 +1178,7 @@ export interface DataTableProps<T> {
 const alignClass = { left: 'text-left', right: 'text-right', center: 'text-center' } as const
 
 export function DataTable<T>({
+  variant = 'panel',
   columns,
   rows,
   rowKey,
@@ -1208,7 +1225,8 @@ export function DataTable<T>({
   const table = (
     <div
       className={clsx(
-        'overflow-auto rounded-xl border border-edge bg-paper shadow-panel',
+        'relative overflow-auto bg-paper',
+        variant === 'panel' ? 'rounded-lg border border-edge shadow-panel' : 'border-y border-hairline',
         mobileCard && 'hidden md:block',
       )}
       style={maxHeight ? { maxHeight } : undefined}
@@ -1312,7 +1330,7 @@ export function DataTable<T>({
               key={rowKey(row)}
               type="button"
               onClick={() => onRowClick(row)}
-              className="block w-full rounded-xl border border-edge bg-paper p-4 text-left shadow-panel transition-shadow hover:shadow-raised"
+              className="block w-full rounded-lg border border-edge bg-paper p-4 text-left transition-colors hover:bg-sunken"
             >
               {mobileCard(row)}
             </button>
@@ -1482,7 +1500,7 @@ export function PageHeader({
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="font-display text-[28px] font-semibold leading-tight text-ink">{title}</h1>
+        <h1 className="rh-page-title">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-ink2">{subtitle}</p>}
       </div>
       {/* `min-w-0`: without it this wrapper keeps its content's intrinsic width,

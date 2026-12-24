@@ -13,9 +13,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:8080',
-      '/auth': 'http://localhost:8080',
-      '/healthz': 'http://localhost:8080',
+      '/api': process.env.RH_DEV_API ?? 'http://localhost:8080',
+      '/auth': process.env.RH_DEV_API ?? 'http://localhost:8080',
+      '/healthz': process.env.RH_DEV_API ?? 'http://localhost:8080',
+      '/brand': 'http://localhost:8080',
     },
     fs: { allow: [path.resolve(__dirname, '..')] },
   },

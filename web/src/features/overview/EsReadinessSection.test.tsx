@@ -45,9 +45,10 @@ describe('EsReadinessSection', () => {
     // Verdicts first, then the neutral rows: SPOF, expiring, GES, evaluators, pipeline.
     expect(rows[0]).toBe(spofRow)
     expect(rows[1]).toHaveTextContent('Expiring within 90 days')
-    expect(rows[2]).toHaveTextContent('General Emergency Services')
-    expect(rows[3]).toHaveTextContent('Evaluator coverage')
-    expect(rows[4]).toHaveTextContent('Training pipeline')
+    expect(rows).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Training and evaluator coverage' })).toBeInTheDocument()
+    expect(screen.getByText('General Emergency Services')).toBeInTheDocument()
+    expect(screen.getByText('Evaluator coverage')).toBeInTheDocument()
 
     // SPOF names the position at rest as an ACTION mark (the member name lives in the deep dive).
     expect(spofRow).toHaveTextContent('Single point of failure')
@@ -66,7 +67,7 @@ describe('EsReadinessSection', () => {
 
     const openAndCheck = async (testid: string, tabName: string) => {
       await user.click(screen.getByTestId(testid))
-      const modal = screen.getByTestId('es-deep-dive-modal')
+      const modal = screen.getByRole('dialog')
       expect(within(modal).getByRole('tab', { name: tabName })).toHaveAttribute('aria-selected', 'true')
       expect(within(modal).getAllByRole('tab', { selected: true })).toHaveLength(1)
       await user.keyboard('{Escape}')
@@ -79,7 +80,7 @@ describe('EsReadinessSection', () => {
 
     await user.click(screen.getByTestId('es-deep-dive-button'))
     expect(
-      within(screen.getByTestId('es-deep-dive-modal')).getByRole('tab', { name: 'Overview' }),
+      within(screen.getByRole('dialog')).getByRole('tab', { name: 'Overview' }),
     ).toHaveAttribute('aria-selected', 'true')
   })
 
@@ -114,7 +115,7 @@ describe('EsReadinessSection', () => {
 
   it('caps the training pipeline breakdown at four positions with a "+N more" tail', () => {
     renderSection()
-    expect(screen.getByText('11 members actively training')).toBeInTheDocument()
+    expect(screen.getByText('11 qualifications in training')).toBeInTheDocument()
     const breakdown = screen.getByText(/\+2 more/)
     expect(breakdown).toHaveTextContent('(GTM3 3, GTL 2, MRO 2, UDF 2, +2 more)')
     expect(breakdown).not.toHaveTextContent('MP 1')

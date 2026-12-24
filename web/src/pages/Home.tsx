@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ingestScheduleLabel } from '../components/ingestSchedule'
 import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import type { MyProgressMember, MyProgressResponse } from '@shared/contracts'
@@ -23,12 +25,12 @@ import {
   fractionOf,
   fullDateLong,
   greetingFor,
-  humanizeCron,
   longDate,
   nextActionLead,
 } from '../features/home/format'
 import { useAnnouncements, useMyProgress, useUnitFindings } from '../features/home/useHomeData'
 import { overviewPath, useEffectiveScope, useOverview } from '../features/overview/useOverviewData'
+import { summarizeFindings } from '../features/overview/findingsSummary'
 import { orgScopeSearch } from '../lib/urlState'
 
 /*
@@ -250,6 +252,19 @@ function UnmatchedHint() {
 }
 
 export default function Home() {
+  const queryClient = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshData = async () => {
+    setRefreshing(true)
+    try { await queryClient.invalidateQueries() }
+    finally { setRefreshing(false) }
+  }
+  const retryButton = (label: string, retry: () => unknown, pending: boolean) => (
+    <button type="button" onClick={() => { void retry() }} disabled={pending}
+      className="mt-2 min-h-11 rounded-md border border-hairline px-3 text-sm font-semibold text-symbol disabled:opacity-50">
+      {pending ? (label.includes('Refresh') ? 'Refreshing…' : 'Retrying…') : label}
+    </button>
+  )
   const meQ = useMe()
   const metaQ = useMeta()
   const progressQ = useMyProgress()
@@ -287,6 +302,7 @@ export default function Home() {
     unitOrgid !== null ? orgScopeSearch({ orgid: unitOrgid, descendants: false }) : ''
 
   const findings = findingsQ.data?.findings
+  const findingSummary = findingsQ.data ? summarizeFindings(findingsQ.data) : null
   const announcements = announcementsQ.data?.announcements ?? []
 
   const sustainability = overview?.orgStats?.metrics.sustainability ?? null
@@ -295,9 +311,7 @@ export default function Home() {
   const nextExpected =
     metaQ.isPending || meta === undefined
       ? '...'
-      : meta.ingestSchedule !== null
-        ? (humanizeCron(meta.ingestSchedule) ?? `On schedule ${meta.ingestSchedule}`)
-        : 'Manual ingest only'
+      : ingestScheduleLabel(meta)
 
   // Nothing personal to lead with (an unmatched address, typically a shared or
   // admin mailbox, or a record that failed to load): My Unit takes the prime
@@ -326,9 +340,10 @@ export default function Home() {
       {progressQ.isPending ? (
         <Spinner label="Loading your record..." />
       ) : progressQ.error ? (
-        <p className="max-w-[62ch] text-sm text-ink2">
-          My Progress could not load ({progressQ.error.message}).
-        </p>
+        <div role="status" className="max-w-[62ch] text-sm text-ink2">
+          <p>My Progress could not load ({progressQ.error.message}).</p>
+          {retryButton('Retry My Progress', () => progressQ.refetch(), progressQ.isFetching)}
+        </div>
       ) : progress !== undefined && progress.matched && member !== undefined ? (
         <ProgressCard progress={progress} />
       ) : (
@@ -367,23 +382,21 @@ export default function Home() {
               {overview.meetingLine}
             </p>
           )}
-          {findings !== undefined && (
+          {findingsQ.isError ? (
+            <div role="status" className="mt-2 text-sm text-ink2">
+              <p>Findings could not be checked. Unit readiness is unconfirmed.</p>
+              {retryButton('Retry findings', () => findingsQ.refetch(), findingsQ.isFetching)}
+            </div>
+          ) : findingsQ.isPending && unitOrgid !== null ? (
+            <p role="status" className="mt-2 text-sm text-ink2">Checking findings…</p>
+          ) : findings !== undefined && (
             <p className="mt-2 max-w-[62ch] text-[15px] text-ink" data-testid="home-unit-verdict">
-              {findings.length === 0 ? (
-                'Broadly healthy; everything reads clean.'
-              ) : (
-                <>
-                  <Link
-                    to={{ pathname: '/unit', search: unitSearch }}
-                    className={linkClass}
-                    data-testid="home-unit-findings"
-                  >
-                    {findings.length} finding{findings.length === 1 ? '' : 's'}{' '}
-                    {findings.length === 1 ? 'needs' : 'need'} attention
-                  </Link>
-                  .
-                </>
+              {findings.length === 0 ? findingSummary?.headline : (
+                <Link to={{ pathname: '/unit', search: unitSearch }} className={linkClass} data-testid="home-unit-findings">
+                  {findingSummary?.headline}
+                </Link>
               )}
+              {findingSummary?.detail && <span className="mt-1 block text-sm text-ink2">{findingSummary.detail}</span>}
             </p>
           )}
           <FigureStrip>
@@ -398,7 +411,7 @@ export default function Home() {
               outOf={sustainability !== null ? 100 : undefined}
               band={bandWordOf(sustainability?.rating)}
               label="Sustainability"
-              info="A 0 to 100 composite of membership strength, retention, leadership coverage, and participation. 80+ Excellent, 65+ Good, 50+ Fair."
+              info="A planning indicator, not a CAP compliance rating: recruiting 25%, retention 35%, growth 25%, stability 15%. 80+ Excellent, 65+ Good, 50+ Fair."
             />
             <Figure
               className={figureCell}
@@ -416,15 +429,16 @@ export default function Home() {
 
   return (
     <div className="space-y-4">
-      <Panel as="section" aria-label="Greeting" data-testid="home-greeting" className="overflow-hidden border-t-2 border-t-symbol">
+      <section aria-label="Greeting" data-testid="home-greeting" className="pb-3">
         <p className="kicker tnum text-ink2">{kickerLine}</p>
-        <h1 className="mt-2 font-display text-[32px] font-semibold leading-tight text-ink max-sm:text-[26px]">
+        <h1 className="rh-page-title mt-2">
           {greeting}
         </h1>
-      </Panel>
+        <p className="mt-2 text-base text-ink2">Your next steps and your unit’s current picture.</p>
+      </section>
 
       {loadError !== null && (
-        <Banner kind={noDataset ? 'warn' : 'error'}>
+        <Banner kind={noDataset ? 'warn' : 'error'} action={retryButton('Retry unit data', refreshData, refreshing)}>
           {noDataset
             ? `No dashboard data yet: ${loadError.message}. An admin can run the first CAPWATCH ingest from the Admin page.`
             : `Could not load unit stats${unitOrgid !== null ? ` from ${overviewPath(unitOrgid, false)}` : ' (unit list unavailable)'}: ${loadError.message}`}
@@ -443,10 +457,13 @@ export default function Home() {
         </>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         <HomeSection id="announcements" label="Announcements" testid="home-announcements">
           {announcementsQ.isPending ? null : announcementsQ.error ? (
-            <p className="text-sm text-ink2">Announcements are unavailable right now.</p>
+            <div role="status" className="text-sm text-ink2">
+              <p>Announcements are unavailable right now.</p>
+              {retryButton('Retry announcements', () => announcementsQ.refetch(), announcementsQ.isFetching)}
+            </div>
           ) : announcements.length === 0 ? (
             <p className="text-sm text-ink2">No announcements.</p>
           ) : (
@@ -494,7 +511,9 @@ export default function Home() {
         </HomeSection>
       </div>
 
-      <HomeSection id="data" label="About the data" testid="home-about-data">
+      <HomeSection id="data" label="About the data" testid="home-about-data"
+        link={retryButton(refreshing ? 'Refreshing…' : 'Refresh data', refreshData, refreshing)}>
+        {metaQ.isError && <p role="status" className="mb-3 text-sm text-ink2">Data status is unavailable. Refresh to check again.</p>}
         <div className="sm:grid sm:grid-cols-2 sm:gap-x-10">
           <FactRow
             label="Current extract"
@@ -503,7 +522,7 @@ export default function Home() {
                 ? '...'
                 : meta?.downloadDate
                   ? fullDateLong(meta.downloadDate)
-                  : 'No extract ingested yet'
+                  : meta?.lastIngestAt ? 'Extract date not supplied' : meta ? 'No extract ingested yet' : 'Unavailable'
             }
           />
           <FactRow
@@ -512,7 +531,7 @@ export default function Home() {
               metaQ.isPending ? '...' : meta?.lastIngestAt ? dateTimeShort(meta.lastIngestAt) : 'Never'
             }
           />
-          <FactRow label="Next expected" value={nextExpected} />
+          <FactRow label="Ingest schedule" value={nextExpected} />
         </div>
         <p className="mt-4 max-w-[68ch] text-sm text-ink2">
           The Hub is read only. Records are corrected in eServices and appear here with the next

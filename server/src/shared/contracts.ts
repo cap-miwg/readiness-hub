@@ -23,6 +23,8 @@ export interface MeResponse {
   name: string
   role: Role
   authMode: 'dev' | 'google'
+  /** Existing admin/ingest guards, exposed so the UI can explain unavailable actions. */
+  ingestAllowed?: boolean
   /**
    * The viewer's home unit ORGID, resolved by parsing the email local part as
    * an integer CAPID and looking up computed_member.orgid. A Workspace
@@ -33,6 +35,10 @@ export interface MeResponse {
 }
 
 export interface MetaResponse {
+  /** Changes atomically on ingest, adoption sideload and recompute. */
+  dataRevision?: string | null
+  /** IANA timezone in which ingestSchedule runs. */
+  ingestTimezone?: string
   appVersion: string
   /** Deployment-configurable display name; defaults to "Readiness Hub". */
   appName: string
@@ -49,8 +55,8 @@ export interface MetaResponse {
    */
   ingestSchedule: string | null
   /**
-   * Outcome of the LATEST ingest_runs row of any kind (fetch, upload,
-   * adoption, demo), for the as-of ladder: a failed run must surface even
+   * Outcome of the LATEST CAPWATCH ingest_runs row (fetch, upload, cli,
+   * demo), excluding adoption-only sideloads, for the as-of ladder: a failed run must surface even
    * while lastIngestAt still points at the last success. 'failed' covers
    * failed and aborted runs; null before the first run or while one is
    * still running.
@@ -280,6 +286,8 @@ export interface ClearedFinding extends Finding {
  * cleared or annotated for this exact scope, surfaced below the list.
  */
 export interface FindingsResponse {
+  /** All currently open findings, before the top-five display cap. */
+  openFindingCount?: number
   orgid: number
   descendants: boolean
   findings: Finding[]

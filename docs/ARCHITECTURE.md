@@ -83,6 +83,21 @@ PostgreSQL 16. Plain SQL migrations, journaled in `schema_migrations`, applied a
 
 ## API
 
+Core multi-query reads (metadata, organization tree, overview, ES, org chart,
+adoption, and findings) use `withDatasetSnapshot`: one connection and a read-only
+repeatable-read transaction. Because publication replaces tables by rename, a
+shared advisory publication lock is acquired before starting the snapshot. Each
+publication transaction obtains the corresponding exclusive lock before its
+final swap. The lock does not span staging or computation. Failed readers roll
+back and release their lock; a connection is discarded if cleanup fails. Other
+API families retain their existing read semantics, and separate HTTP responses
+are not one shared snapshot.
+
+`FindingsResponse.openFindingCount` reports the full uncleared count before the
+five-item display cap. Clients distinguish the total, selected priorities, and
+handled history. No open findings is not proof of complete unit readiness.
+
+
 REST under `/api`, session-authenticated, org-scoped by `orgid` + `descendants` query params:
 
 `/api/me`, `/api/meta` (includes app version; the SPA prompts reload on mismatch), `/api/orgs` (anchor-subtree tree), `/api/orgs/:orgid/overview`, `/es`, `/seniors`, `/cadets`, `/orgchart`, `/adoption`, `/api/members/:capid`, `/api/reports` + `/api/reports/:id`, `POST /api/feedback`, `/api/admin/*` (ingest upload + fetch trigger, runs, settings, audit). List endpoints serve single-valued filters from `computed_member` columns and multi-valued filters (duty, track, functional area) by joining the computed junctions; both are indexed reads.
@@ -95,7 +110,11 @@ v1's Workspace adoption view is fed by two CSVs an Apps Script generates from th
 
 ## Frontend
 
-React 18 + TypeScript + Vite + Tailwind (built, pinned, no CDN scripts, no runtime Babel). React Router with the six v1 tabs as routes; filter state in the URL so views are shareable. TanStack Query. Chart.js, Lucide icons, jsPDF + autotable for report export, `html-to-image` for the Org Chart PNG/PDF export (v1 parity). The v1 look stays recognizable; the port is a cleanup, not a redesign. Unit selector defaults to the viewer's unit when the email local part resolves to a member CAPID (a Workspace convention documented as such), else prompts. Hashed assets ship `Cache-Control: immutable`; `index.html` ships `no-store`.
+React 18 + TypeScript + Vite + Tailwind (built, pinned, no CDN scripts, no runtime Babel). React Router with six primary routes, a persistent desktop navigation rail, and a mobile drawer; filter state in the URL so views are shareable. TanStack Query. Chart.js, Lucide icons, jsPDF + autotable for report export, `html-to-image` for the Org Chart PNG/PDF export (v1 parity). The interface uses CAP identity colors, Rajdhani/Ubuntu typography, neutral surfaces, and an action-first unit view. Browser-local preferences control table spacing and reduced motion. Unit selector defaults to the viewer's unit when the email local part resolves to a member CAPID (a Workspace convention documented as such), else prompts. Hashed assets ship `Cache-Control: immutable`; `index.html` ships `no-store`.
+
+Page modules load on demand behind route-local Suspense and error boundaries.
+The authenticated shell stays mounted during loading and failures; a failed page
+can be reloaded without discarding the URL's selected unit and filters.
 
 ## Testing and CI
 

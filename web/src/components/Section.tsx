@@ -46,6 +46,16 @@ function broadcast(page: string, ids: readonly string[] | null, open: boolean): 
   for (const fn of listeners) fn(page, ids, open)
 }
 
+/** Open a duty area from the navigator, even if the same deep link was just collapsed. */
+export function revealSection(page: string, id: string): void {
+  broadcast(page, [id], true)
+  window.requestAnimationFrame(() => {
+    const section = document.getElementById(sectionDomId(page, id))
+    section?.querySelector<HTMLButtonElement>('button[aria-controls]')?.focus({ preventScroll: true })
+    section?.scrollIntoView({ block: 'start' })
+  })
+}
+
 export interface SectionProps {
   /** Persistence namespace, one per page (e.g. "unit-overview"). */
   page: string
@@ -122,7 +132,7 @@ export function Section({
     <section
       id={sectionDomId(page, id)}
       className={clsx(
-        'scroll-mt-24 overflow-hidden rounded-xl border border-edge bg-paper shadow-panel',
+        'scroll-mt-24 overflow-hidden rounded-lg border border-edge bg-paper shadow-panel',
         flash && 'rh-flash',
         className,
       )}
@@ -140,7 +150,7 @@ export function Section({
           // viewport and the section's own `overflow-hidden` ate the tail, so
           // "No alerts" rendered as "No ale" without ever showing as page
           // scroll. Wrapping is inert above `sm`, where the row always fits.
-          'flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl bg-headerTint px-5 py-4 text-left transition-colors hover:bg-sunken',
+          'flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-lg bg-paper px-5 py-4 text-left transition-colors hover:bg-sunken',
           open && 'border-b border-headerBorder',
         )}
       >
@@ -156,7 +166,6 @@ export function Section({
             same place. No `min-w-0`: the min-content floor is what keeps the
             title inside its box instead of spilling under the status. */}
         <span className="flex flex-1 items-center gap-2.5 font-display text-lg font-semibold text-ink">
-          <span aria-hidden className="h-4 w-[3px] shrink-0 rounded-full bg-symbol" />
           {title}
         </span>
         {status !== undefined && (

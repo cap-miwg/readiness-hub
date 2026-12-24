@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CalendarClock, CheckCircle2 } from 'lucide-react'
-import { EmptyState, Modal, Tabs, VerdictMark, type VerdictKind } from '../../components/ui'
+import { Button, EmptyState, Modal, Tabs, VerdictMark, type VerdictKind } from '../../components/ui'
+import { fmtDate } from '../members/shared'
 import type { EsAnalysis } from './useOverviewData'
 import {
   esComponentFigures,
@@ -12,7 +13,7 @@ import {
   ratingLabel,
   type ExpiringQual,
 } from './esShared'
-import { FactLedger, FactRow, FiguresStrip, ScoreLead } from './overviewShared'
+import { EvidenceGroup, MethodDisclosure, SectionIntro, FactLedger, FactRow, FiguresStrip, ScoreLead } from './overviewShared'
 
 /*
  * The ES deep dive, swept to the Quiet Authority tokens: same six tabs and
@@ -64,6 +65,10 @@ function DroneGlyph({ className }: { className?: string }) {
       <line x1="16.2" y1="16.2" x2="15" y2="15" />
     </svg>
   )
+}
+
+function esMemberLabel(member: { name: string; rank: string; capid: number }): string {
+  return member.name.trim() ? `${member.rank} ${member.name}`.trim() : `Member ${member.capid}`
 }
 
 function GapMarks({ gaps }: { gaps: readonly string[] }) {
@@ -119,36 +124,25 @@ export function EsTeamLedger({ es }: { es: EsAnalysis }) {
 
 function OverviewTab({ es }: { es: EsAnalysis }) {
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg bg-sunken p-4">
-        <ScoreLead
-          score={es.readinessScore}
-          outOf={100}
-          band={ratingLabel[es.readinessRating]}
-          method={esScoreMethod}
-        />
-        <p className="mt-2 max-w-[62ch] text-sm text-ink2">{es.quickSummary}</p>
-      </div>
-
-      {/* Same labels, same weight tooltips, same meters as the section behind
-          it: the drill-down adds detail, it never re-encodes what it repeats. */}
-      <FiguresStrip size="sm" figures={esComponentFigures(es.readinessComponents)} />
-
-      <EsTeamLedger es={es} />
-
-      <FiguresStrip
-        size="sm"
-        figures={[
+    <div className="space-y-7">
+      <SectionIntro title={es.quickSummary}>Use the tabs to review members, protect expiring qualifications, and plan training around capability gaps.</SectionIntro>
+      <div className="border-t border-hairline pt-5"><EsTeamLedger es={es} /></div>
+      <EvidenceGroup title="Qualification and training picture">
+        <FiguresStrip size="sm" figures={[
           { label: 'Active operational quals', value: es.qualifications.byStatus.active },
           { label: 'In training', value: es.qualifications.byStatus.training },
           { label: 'Expiring in 90 days', value: es.qualifications.expiringWithin90Days.length },
           { label: 'Potential evaluators', value: es.evaluators.evaluatorCount },
-        ]}
-      />
-      <p className="text-xs text-ink2">
-        Potential evaluators are estimated from SET plus one year holding a qualification. Verify
-        actual evaluator status in eServices.
-      </p>
+        ]} />
+        <p className="mt-4 max-w-[68ch] text-xs text-ink2">Potential evaluators are estimated from SET plus one year holding a qualification. Verify actual evaluator status in eServices.</p>
+      </EvidenceGroup>
+      <EvidenceGroup title="Readiness planning indicator">
+        <ScoreLead score={es.readinessScore} outOf={100} band={ratingLabel[es.readinessRating]} />
+        <MethodDisclosure label="How the readiness score is computed">
+          <p>{esScoreMethod}</p>
+          <FiguresStrip size="sm" figures={esComponentFigures(es.readinessComponents)} />
+        </MethodDisclosure>
+      </EvidenceGroup>
     </div>
   )
 }
@@ -186,18 +180,19 @@ function RosterTab({ es }: { es: EsAnalysis }) {
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="text"
-          placeholder="Search by name or CAPID..."
+          placeholder="Find a name or CAPID"
+          aria-label="Find an ES member"
           value={search}
           onChange={e => setSearch(e.target.value)}
           data-testid="es-roster-search"
-          className="flex-1 rounded-md border border-hairline bg-paper px-3 py-2 text-sm focus:border-symbol focus:outline-none"
+          className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-paper px-3 py-2 text-sm focus:border-symbol focus:outline-none"
         />
         <select
           value={position}
           onChange={e => setPosition(e.target.value)}
           aria-label="Filter by position"
           data-testid="es-roster-position-filter"
-          className="rounded-md border border-hairline bg-paper px-3 py-2 text-sm focus:border-symbol focus:outline-none"
+          className="min-h-11 max-w-full rounded-md border border-hairline bg-paper px-3 py-2 text-sm focus:border-symbol focus:outline-none"
         >
           <option value="all">All Positions</option>
           {positions.map(pos => (
@@ -207,13 +202,14 @@ function RosterTab({ es }: { es: EsAnalysis }) {
           ))}
         </select>
       </div>
+      {roster.some(member => !member.name.trim()) && <p className="text-xs text-ink2">Member names are not included in this scope. Select an individual unit to review named records.</p>}
       <div className="tnum text-sm text-ink2">
         Showing {filtered.length} of {roster.length} ES-qualified members
         {es.evaluators.available.length > 0 && (
           <span> ({es.evaluators.available.length} potential evaluators)</span>
         )}
       </div>
-      <div className="overflow-hidden rounded-md border border-hairline">
+      <div className="relative overflow-x-auto border-y border-hairline">
         <table className="w-full text-sm">
           <thead className="bg-paper">
             <tr>
@@ -229,11 +225,12 @@ function RosterTab({ es }: { es: EsAnalysis }) {
             </tr>
           </thead>
           <tbody>
+            {filtered.length === 0 && <tr><td colSpan={3} className="p-5"><EmptyState title="No ES members match" message="Try another name, CAPID, or position." action={<Button variant="outline" onClick={() => { setSearch(''); setPosition('all') }}>Clear roster filters</Button>} /></td></tr>}
             {filtered.map(m => (
               <tr key={m.capid} className="border-b border-hairline last:border-b-0" data-testid={`es-roster-row-${m.capid}`}>
                 <td className="px-3 py-2">
                   <span className="font-medium text-ink">
-                    {m.rank} {m.name}
+                    {esMemberLabel(m)}
                   </span>
                   {m.isEvaluator && (
                     <span
@@ -338,13 +335,14 @@ function QualificationsTab({ es }: { es: EsAnalysis }) {
           <div className="mt-2 space-y-1">
             {es.qualifications.missingGES.slice(0, 10).map(m => (
               <div key={m.capid} className="text-sm text-ink">
-                {m.rank} {m.name}
+                {esMemberLabel(m)}
               </div>
             ))}
             {es.qualifications.missingGES.length > 10 && (
-              <div className="text-sm text-ink2">
-                +{es.qualifications.missingGES.length - 10} more
-              </div>
+              <details className="pt-1">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-symbol">Show {es.qualifications.missingGES.length - 10} more members</summary>
+                <div className="space-y-2 pb-2">{es.qualifications.missingGES.slice(10).map(m => <p key={m.capid} className="text-sm">{esMemberLabel(m)} <span className="tnum text-ink2">· {m.capid}</span></p>)}</div>
+              </details>
             )}
           </div>
         </div>
@@ -379,13 +377,13 @@ function ExpirationGroup({
             >
               <div>
                 <div className="text-sm font-medium text-ink">
-                  {e.rank} {e.name}
+                  {esMemberLabel(e)}
                 </div>
                 <div className="text-xs text-ink2">{e.qualification}</div>
               </div>
               <div className="text-right">
                 <div className="tnum text-sm font-semibold text-ink">{e.daysUntil} days</div>
-                <div className="tnum text-xs text-ink2">{e.expiration}</div>
+                <div className="tnum text-xs text-ink2">{fmtDate(e.expiration)}</div>
               </div>
             </div>
           ))}
@@ -457,9 +455,9 @@ function PipelineTab({ es }: { es: EsAnalysis }) {
   return (
     <div className="space-y-5">
       <p className="text-[15px] text-ink">
-        <span className="tnum font-semibold">{es.pipeline.activeTraining.length}</span> member
-        {es.pipeline.activeTraining.length === 1 ? '' : 's'} actively working toward ES
-        qualifications.
+        <span className="tnum font-semibold">{es.pipeline.activeTraining.length}</span> qualification
+        {es.pipeline.activeTraining.length === 1 ? '' : 's'} in training across{' '}
+        <span className="tnum font-semibold">{new Set(es.pipeline.activeTraining.map(record => record.capid)).size}</span> member{new Set(es.pipeline.activeTraining.map(record => record.capid)).size === 1 ? '' : 's'}.
       </p>
 
       {byPosition.length > 0 ? (
@@ -477,7 +475,7 @@ function PipelineTab({ es }: { es: EsAnalysis }) {
                     className="flex items-baseline justify-between gap-4 border-b border-hairline py-1.5 text-sm last:border-b-0"
                   >
                     <span className="text-ink">
-                      {m.rank} {m.name}
+                      {esMemberLabel(m)}
                       <span className="tnum ml-2 text-xs text-ink2">({m.capid})</span>
                     </span>
                     <span className="text-xs text-ink2">{m.qualification}</span>
@@ -641,13 +639,9 @@ export function EsDeepDiveModal({
     if (open) setTab(initialTab)
   }, [open, initialTab])
   return (
-    <Modal open={open} onClose={onClose} title="Emergency Services Readiness" size="xl">
+    <Modal open={open} onClose={onClose} title="Emergency Services Readiness" description="Capability, qualifications, and the gaps to work on next." size="xl"
+      navigation={<Tabs tabs={TABS} active={tab} onChange={setTab} />}>
       <div className="space-y-4" data-testid="es-deep-dive-modal">
-        {/* Tinted tab bar pulled to the modal body edges, so the drill-down
-            opens with structure instead of a bare white field. */}
-        <div className="-mx-4 -mt-4 bg-sunken px-4 pt-1">
-          <Tabs tabs={TABS} active={tab} onChange={setTab} />
-        </div>
         {tab === 'overview' && <OverviewTab es={es} />}
         {tab === 'roster' && <RosterTab es={es} />}
         {tab === 'qualifications' && <QualificationsTab es={es} />}

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
-import { LogOut, Menu, MessageSquare, RefreshCw, Settings, X } from 'lucide-react'
+import { NavLink, useLocation } from 'react-router-dom'
+import { Building2, FileText, GraduationCap, Home, LogOut, Menu, MessageSquare, Network, RefreshCw, Settings, Users, X } from 'lucide-react'
 import clsx from 'clsx'
 import type { MeResponse } from '@shared/contracts'
 import { APP_NAME_FALLBACK, logout, useMeta, useOrgs } from '../api/client'
+import { useDatasetSync } from '../api/useDatasetSync'
+import { useAppearance } from '../lib/appearance'
 import FeedbackModal from '../features/feedback/FeedbackModal'
 import { orgScopeSearch, useOrgScope } from '../lib/urlState'
 import AsOfChip, { chipStateOf } from './AsOfChip'
@@ -13,21 +15,18 @@ import { flattenOrgTree } from './charter'
 import { Badge, Banner } from './ui'
 
 /*
- * The Quiet Authority shell (V2-DESIGN-PLAN.md section 4): one white 56px
- * row with a bottom hairline. Logo slot + wordmark, six tabs on desktop
- * (D2), right cluster of unit selector, as-of chip, user menu. Below lg the
- * tabs collapse into a hamburger drawer and the unit selector opens as a
- * full-height sheet. Admin is an operator surface: it lives in the user
- * menu and the drawer, not the tab row.
+ * A persistent desktop rail keeps navigation stable while the toolbar carries
+ * unit scope, data provenance, and account controls. Below lg, navigation moves
+ * into a dismissible drawer and the unit picker becomes a full-height sheet.
  */
 
 const NAV_ITEMS = [
-  { path: '/', label: 'Home' },
-  { path: '/unit', label: 'Unit Overview' },
-  { path: '/seniors', label: 'Seniors' },
-  { path: '/cadets', label: 'Cadets' },
-  { path: '/reports', label: 'Reports' },
-  { path: '/orgchart', label: 'Org Chart' },
+  { path: '/', label: 'Home', icon: Home },
+  { path: '/unit', label: 'Unit Overview', icon: Building2 },
+  { path: '/seniors', label: 'Seniors', icon: Users },
+  { path: '/cadets', label: 'Cadets', icon: GraduationCap },
+  { path: '/reports', label: 'Reports', icon: FileText },
+  { path: '/orgchart', label: 'Org Chart', icon: Network },
 ] as const
 
 const ADMIN_ITEM = { path: '/admin', label: 'Admin' } as const
@@ -54,6 +53,8 @@ interface UserMenuProps {
 }
 
 function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
+  const { scope } = useOrgScope()
+  const scopeSearch = orgScopeSearch(scope)
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -137,14 +138,14 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
           </div>
           <div ref={menuRef} role="menu" aria-label="Account" onKeyDown={onMenuKey} className="mt-1">
             {me.role === 'admin' && (
-              <NavLink to="/admin" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
+              <NavLink to={{ pathname: '/admin', search: scopeSearch }} role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
                 <Settings className="h-4 w-4 text-ink2" aria-hidden />
                 Admin
               </NavLink>
             )}
-            <NavLink to="/settings" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
+            <NavLink to={{ pathname: '/settings', search: scopeSearch }} role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
               <Settings className="h-4 w-4 text-ink2" aria-hidden />
-              Settings
+              Preferences
             </NavLink>
             <button
               type="button"
@@ -177,6 +178,10 @@ function UserMenu({ me, onFeedback, onLogout, signingOut }: UserMenuProps) {
 }
 
 export default function Layout({ me, children }: { me: MeResponse; children: ReactNode }) {
+  const location = useLocation()
+  useAppearance()
+  const menuButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => { setNavOpen(false) }, [location.pathname])
   const metaQ = useMeta()
   const orgsQ = useOrgs()
   const { scope, setOrgid, setDescendants } = useOrgScope()
@@ -185,6 +190,14 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
   const [dismissedVersionPrompt, setDismissedVersionPrompt] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  useEffect(() => {
+    if (!navOpen) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setNavOpen(false); menuButton.current?.focus() }
+    }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [navOpen])
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 60_000)
@@ -192,6 +205,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
   }, [])
 
   const meta = metaQ.data
+  useDatasetSync(meta?.dataRevision)
   const appName = meta?.appName || APP_NAME_FALLBACK
   const flatOrgs = useMemo(
     () => (orgsQ.data ? flattenOrgTree(orgsQ.data.tree) : []),
@@ -245,8 +259,29 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
   }
 
   return (
-    <div className="min-h-screen bg-canvas pb-16 font-sans text-ink">
-      <header className="sticky top-0 z-50 border-t-[3px] border-t-symbol border-b border-b-hairline bg-paper shadow-panel">
+    <div className="min-h-screen bg-canvas pb-16 font-sans text-ink lg:pl-[216px]">
+      <a href="#main-content" className="sr-only z-[100] rounded-md bg-symbol p-3 text-paper focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+      <aside aria-label="Workspace navigation" className="fixed inset-y-0 left-0 z-40 hidden w-[216px] flex-col border-r border-hairline bg-paper px-4 py-6 lg:flex">
+        <div className="px-3 pb-7">
+          <BrandMark className="mb-5 max-w-full" />
+          <span className="block font-display text-[23px] font-semibold leading-tight text-ink">{appName}</span>
+          <span className="mt-1 block text-xs text-ink2">Civil Air Patrol</span>
+        </div>
+        <nav aria-label="Primary" className="space-y-1">
+          {NAV_ITEMS.map(item => (
+            <NavLink key={item.path} to={{ pathname: item.path, search: scopeSearch }} end={item.path === '/'} className="rh-nav-link">
+              <item.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} aria-hidden />
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mt-auto space-y-1 border-t border-hairline pt-4">
+          {me.role === 'admin' && <NavLink to={{ pathname: '/admin', search: scopeSearch }} className="rh-nav-link"><Settings className="h-[18px] w-[18px]" aria-hidden />Admin</NavLink>}
+          <NavLink to={{ pathname: '/settings', search: scopeSearch }} className="rh-nav-link"><Settings className="h-[18px] w-[18px]" aria-hidden />Preferences</NavLink>
+          <button type="button" className="rh-nav-link w-full" onClick={() => setFeedbackOpen(true)}><MessageSquare className="h-[18px] w-[18px]" aria-hidden />Send feedback</button>
+        </div>
+      </aside>
+      <header className="sticky top-0 z-40 border-b border-hairline bg-paper">
         <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-4 sm:px-6 lg:gap-4">
           <button
             type="button"
@@ -254,6 +289,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
             aria-expanded={navOpen}
             aria-controls="nav-drawer"
             aria-label="Menu"
+            ref={menuButton}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink hover:bg-gray20 lg:hidden"
           >
             {navOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
@@ -278,7 +314,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
           <NavLink
             to={{ pathname: '/', search: scopeSearch }}
             className={clsx(
-              'flex min-w-0 items-center gap-2.5 max-lg:min-h-11',
+              'flex min-w-0 items-center gap-2.5 max-lg:min-h-11 lg:hidden',
               chipVerdict && 'max-sm:hidden',
             )}
             aria-label={`${appName} home`}
@@ -289,25 +325,11 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
             </span>
           </NavLink>
 
-          <nav aria-label="Primary" className="hidden self-stretch lg:ml-2 lg:flex">
-            {NAV_ITEMS.map(item => (
-              <NavLink
-                key={item.path}
-                to={{ pathname: item.path, search: scopeSearch }}
-                end={item.path === '/'}
-                className={({ isActive }) =>
-                  clsx(
-                    'flex items-center whitespace-nowrap px-3 font-display text-[15px]',
-                    isActive
-                      ? 'font-semibold text-symbol shadow-[inset_0_-2px_0_var(--cap-symbol-blue)]'
-                      : 'font-medium text-ink hover:shadow-[inset_0_-2px_0_var(--hairline)]',
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <div className="hidden min-w-0 items-center gap-3 lg:flex">
+            <span className="kicker text-ink2">Workspace</span>
+            <span className="text-hairline" aria-hidden>/</span>
+            <span className="text-sm font-medium text-ink">{NAV_ITEMS.find(item => item.path === location.pathname)?.label ?? (location.pathname === '/admin' ? 'Administration' : 'Preferences')}</span>
+          </div>
 
           <div className="ml-auto flex min-w-0 items-center gap-2">
             <UnitSelector
@@ -377,12 +399,12 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
 
             <div className="mt-2 flex flex-col">
               <NavLink
-                to="/settings"
+                to={{ pathname: '/settings', search: scopeSearch }}
                 onClick={() => setNavOpen(false)}
                 className="flex items-center gap-2 border-t border-hairline py-3 text-sm font-medium text-ink"
               >
                 <Settings className="h-4 w-4 text-ink2" aria-hidden />
-                Settings
+                Preferences
               </NavLink>
               <button
                 type="button"
@@ -410,16 +432,29 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
       </header>
 
       {me.authMode === 'dev' && (
-        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6">
-          <Banner kind="warn">
-            Development auth mode is active: no Google sign-in, sessions are local test users. Not
-            for production use.
+        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6 lg:px-8">
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink2" role="status">
+            <span className="rounded border border-hairline bg-paper px-2 py-1 font-semibold">Local preview</span>
+            Development sign-in is active. Not for production use.
+          </p>
+        </div>
+      )}
+
+      {metaQ.isError && (
+        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6 lg:px-8">
+          <Banner kind="warn" action={
+            <button type="button" onClick={() => void metaQ.refetch()} disabled={metaQ.isFetching}
+              className="min-h-11 px-3 text-sm font-semibold text-symbol disabled:opacity-50">
+              {metaQ.isFetching ? 'Checking…' : 'Retry data status'}
+            </button>
+          }>
+            Data status could not be checked. Displayed figures may be out of date.
           </Banner>
         </div>
       )}
 
       {versionMismatch && meta && (
-        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6">
+        <div className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-6 lg:px-8">
           <Banner
             kind="info"
             action={
@@ -447,7 +482,7 @@ export default function Layout({ me, children }: { me: MeResponse; children: Rea
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-[1400px] px-4 pb-6 pt-6 sm:px-6">{children}</main>
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1400px] px-4 pb-6 pt-6 sm:px-6 lg:px-8 lg:pt-8">{children}</main>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>

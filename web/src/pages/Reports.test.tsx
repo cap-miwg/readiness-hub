@@ -1,17 +1,3 @@
-/*
- * Reports page (pages/Reports.tsx). The catalog is a grouped hairline list at
- * rest and a flat ranked list once a search or a category narrows it (the
- * narrowing is itself the structure). The category control is the shared
- * FilterMenu, with its built-in "Clear selection" as the ONLY clear affordance
- * while results exist (no pill row, no second clear outside the popover).
- * Every row is a whole-row button wearing the trailing chevron of the
- * tap-through convention; opening one runs the report and mounts the viewer
- * keyed on the report id, so a switch never carries a stale export
- * confirmation across. The catalog's collapse control is the shared pair.
- *
- * The page is rendered inside <main> as the shell (components/Layout.tsx)
- * mounts it, so the page-level axe landmark rules see the real structure.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { buttonClass } from '../components/ui'
@@ -22,6 +8,7 @@ import {
   PROMOTION_CSV_FILENAME,
   reportCatalog,
   reportsList,
+  trainingResult,
 } from '../test/fixtures/pages-reports'
 import { http, HttpResponse, server, serverError } from '../test/msw'
 import { renderWithProviders } from '../test/render'
@@ -105,23 +92,23 @@ describe('Reports: resting catalog', () => {
     }
   })
 
-  it('the collapse control is the shared pair, named exactly Expand all / Collapse all', async () => {
+  it('opens a task shortcut directly into the viewer and returns to the library', async () => {
     const { user } = renderReports()
     await catalogLoaded()
-
-    const toggle = screen.getByTestId('report-catalog-toggle')
-    expect(within(toggle).getAllByRole('button').map(b => b.textContent)).toEqual([
-      'Expand all',
-      'Collapse all',
-    ])
-
-    await user.click(within(toggle).getByRole('button', { name: 'Collapse all' }))
-    expect(screen.queryByRole('searchbox', { name: 'Search reports' })).not.toBeInTheDocument()
-    expect(screen.queryByTestId('report-generate-training')).not.toBeInTheDocument()
-
-    await user.click(within(toggle).getByRole('button', { name: 'Expand all' }))
+    await user.click(screen.getByTestId('report-shortcut-training'))
+    expect(await screen.findByTestId('report-viewer')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Report catalog' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Browse reports' }))
     expect(searchBox()).toBeInTheDocument()
-    expect(rowFor('training')).toBeInTheDocument()
+    expect(rowFor('training')).toHaveAttribute('aria-current', 'true')
+    await user.click(screen.getByRole('button', { name: 'Return to open report' }))
+    expect(await screen.findByTestId('report-viewer')).toBeInTheDocument()
+  })
+
+  it('opens a report URL directly without placing the catalog ahead of the output', async () => {
+    renderReports('&report=training')
+    expect(await screen.findByTestId('report-viewer')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Report catalog' })).not.toBeInTheDocument()
   })
 
   it('warns about an unknown report id in the URL and still shows the catalog', async () => {
@@ -149,50 +136,46 @@ describe('Reports: narrowing', () => {
     expect(groupLabels()).toEqual(GROUP_LABELS)
   })
 
-  it('the category control is the shared FilterMenu (no pill row) with exactly one clear control, inside the popover', async () => {
+  it('shows category navigation and intersects multiple selected categories', async () => {
     const { user } = renderReports()
     await catalogLoaded()
-
-    // At rest: no menu, no flat option row, no clear affordance anywhere.
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(screen.queryAllByRole('menuitemcheckbox')).toHaveLength(0)
-    expect(screen.queryAllByRole('button', { name: /clear/i })).toHaveLength(0)
-
-    const trigger = screen.getByRole('button', { name: /^Category/ })
-    expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
-    await user.click(trigger)
-    expect(screen.getByRole('menu', { name: 'Category' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('menuitemcheckbox', { name: /^Achievements/ }))
-
-    // Selecting a category flattens the list to the matching report.
-    expect(screen.getByRole('menuitemcheckbox', { name: /^Achievements/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    const categories = screen.getByRole('navigation', { name: 'Report categories' })
+    await user.click(within(categories).getByRole('button', { name: /^Achievements/ }))
+    expect(within(categories).getByRole('button', { name: /^Achievements/ })).toHaveAttribute('aria-pressed', 'true')
     expect(groupLabels()).toEqual([])
     expect(rowFor('cadet-no-promotion')).toBeInTheDocument()
     expect(screen.queryByTestId('report-generate-promotion')).not.toBeInTheDocument()
-    expect(screen.getByText(`1 of ${reportCatalog.length}`)).toBeInTheDocument()
-
-    // Exactly ONE clear control, and it lives in the FilterMenu popover.
-    const clears = screen.getAllByRole('button', { name: /clear/i })
-    expect(clears).toHaveLength(1)
-    expect(clears[0]).toHaveTextContent('Clear selection')
-    expect(screen.getByTestId('report-tag-filter').contains(clears[0] as Node)).toBe(true)
-
-    await user.click(clears[0] as HTMLElement)
+    await user.click(within(categories).getByRole('button', { name: /^Senior/ }))
+    expect(screen.getByText('No reports match')).toBeInTheDocument()
+    await user.click(within(categories).getByRole('button', { name: /^All reports/ }))
     expect(groupLabels()).toEqual(GROUP_LABELS)
-    expect(screen.getByText(`${reportCatalog.length} reports`)).toBeInTheDocument()
   })
 
-  it('a category arriving in the URL starts narrowed, with the FilterMenu badge counting it', async () => {
+  it('reflects categories arriving in the URL in the navigation', async () => {
     renderReports('&tags=achievements')
     await screen.findByTestId('report-generate-cadet-no-promotion')
-
     expect(groupLabels()).toEqual([])
-    expect(screen.getByRole('button', { name: /^Category/ })).toHaveTextContent('1')
-    expect(screen.queryAllByRole('button', { name: /clear/i })).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /^Achievements/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('clears combined search and category filters together and preserves scope', async () => {
+    const { user } = renderReports('&tags=senior&tags=cadet&q=zzz&descendants=1')
+    await screen.findByText('No reports match')
+
+    await user.click(screen.getByRole('button', { name: 'Clear search and categories' }))
+
+    expect(groupLabels()).toEqual(GROUP_LABELS)
+    expect(searchBox()).toHaveValue('')
+    expect(screen.getByText(`${reportCatalog.length} reports`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^All reports/ })).toHaveAttribute('aria-pressed', 'true')
+    const requested = vi.fn()
+    server.use(http.get('/api/reports/training', ({ request }) => {
+      requested(new URL(request.url).searchParams.toString())
+      return HttpResponse.json({ ...trainingResult, scope: { ...trainingResult.scope, descendants: true } })
+    }))
+    await user.click(rowFor('training'))
+    expect(await screen.findByTestId('report-viewer')).toHaveTextContent('including sub-units')
+    expect(requested).toHaveBeenCalledWith(`orgid=${SQUADRON_ORGID}&descendants=1`)
   })
 
   it('zero matches renders the empty state whose action clears search and categories', async () => {
@@ -223,7 +206,7 @@ describe('Reports: running a report', () => {
     // The catalog folded so the tap landed on the result, not on more catalog.
     expect(screen.queryByRole('searchbox', { name: 'Search reports' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Expand all' }))
+    await user.click(screen.getByRole('button', { name: 'Browse reports' }))
     const row = rowFor('promotion')
     expect(row).toHaveAttribute('aria-current', 'true')
     expect(row).toHaveTextContent('(currently open)')
@@ -240,7 +223,7 @@ describe('Reports: running a report', () => {
       `Downloaded ${PROMOTION_CSV_FILENAME}`,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Expand all' }))
+    await user.click(screen.getByRole('button', { name: 'Browse reports' }))
     await user.click(rowFor('training'))
 
     await screen.findByRole('heading', { level: 2, name: 'Most Needed Training' })

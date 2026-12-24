@@ -157,7 +157,7 @@ export default function UnitSelector({
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40 bg-ink/30 lg:hidden" aria-hidden onMouseDown={close} />
+          <div className="fixed inset-0 z-40 bg-ink opacity-30 lg:hidden" aria-hidden onMouseDown={close} />
           <div
             ref={panelRef}
             role="dialog"

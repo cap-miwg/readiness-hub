@@ -47,7 +47,7 @@ describe('EsDeepDiveModal', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open on Pipeline' }))
     expect(selectedTab()).toHaveTextContent('Pipeline')
-    expect(screen.getByText(/actively working toward ES/)).toBeInTheDocument()
+    expect(screen.getByText(/in training across/)).toBeInTheDocument()
 
     // The viewer wanders to another tab, then closes.
     await user.click(screen.getByRole('tab', { name: 'Insights' }))
@@ -63,6 +63,22 @@ describe('EsDeepDiveModal', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open on Overview' }))
     expect(selectedTab()).toHaveTextContent('Overview')
+  })
+
+  it('distinguishes multiple training records from unique members', () => {
+    const first = esAnalysis.pipeline.activeTraining[0]!
+    const es = { ...esAnalysis, pipeline: { ...esAnalysis.pipeline, activeTraining: [first, { ...first, achvId: first.achvId + 1, position: 'Second position' }] } }
+    render(<EsDeepDiveModal es={es} open onClose={() => {}} initialTab="pipeline" />)
+    expect(screen.getByText(/in training across/)).toHaveTextContent('2 qualifications in training across 1 member.')
+  })
+
+  it('offers a reset when roster filters have no matches', async () => {
+    const user = userEvent.setup()
+    render(<EsDeepDiveModal es={esAnalysis} open onClose={() => {}} initialTab="roster" />)
+    await user.type(screen.getByRole('textbox', { name: 'Find an ES member' }), 'no-such-member')
+    expect(screen.getByText('No ES members match')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear roster filters' }))
+    expect(screen.queryByText('No ES members match')).not.toBeInTheDocument()
   })
 
   it('renders the same five component labels and InfoDots as the section, both from esComponentFigures', async () => {

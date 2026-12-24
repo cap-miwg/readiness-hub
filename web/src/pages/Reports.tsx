@@ -1,32 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Filter, RefreshCw, Search } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Filter, RefreshCw, Search } from 'lucide-react'
 import clsx from 'clsx'
 import type { ReportMeta, ReportsListResponse } from '@shared/reportContracts'
 import { ApiError, apiFetch, useOrgs } from '../api/client'
-import { useListParam, useOrgScope, useStringParam } from '../lib/urlState'
+import { useListParam, useOrgScope, useParamPatch, useStringParam } from '../lib/urlState'
 import {
   Banner,
   Button,
   EmptyState,
-  ExpandCollapseAllControl,
   FilterMenu,
-  PageHeader,
-  Panel,
   Spinner,
 } from '../components/ui'
 import { optionCounts } from '../features/members/shared'
 import ReportViewer from '../features/reports/ReportViewer'
 import { formatTagLabel, groupByCategory, reportIcon } from '../features/reports/format'
-
-/*
- * Reports (V2-DESIGN-PLAN.md section 6): a searchable hairline list, not a
- * card grid. Whole-row tap targets, monochrome ink icons (accent colors
- * ignored: category is never a color), one search input plus the shared
- * category FilterMenu (AND semantics, v1 parity), and the selected report's
- * viewer below. The resting catalog is chunked by primary category; a search
- * or category filter is already a narrowing, so those results go flat.
- */
 
 function useReportsList() {
   return useQuery<ReportsListResponse, ApiError>({
@@ -65,7 +53,7 @@ function ReportRow({
         onClick={onOpen}
         aria-current={selected || undefined}
         className={clsx(
-          'flex w-full items-start gap-3 rounded-md px-2 py-3.5 text-left transition-colors hover:bg-sunken',
+          'group flex w-full items-start gap-4 rounded-lg px-3 py-5 text-left transition-colors hover:bg-sunken',
           selected && 'shadow-[inset_2px_0_0_var(--cap-symbol-blue)]',
         )}
       >
@@ -80,10 +68,8 @@ function ReportRow({
             {report.title}
             {selected && <span className="sr-only"> (currently open)</span>}
           </span>
-          <span className="mt-0.5 block text-sm text-ink2">{report.description}</span>
-        </span>
-        <span className="kicker mt-1 hidden shrink-0 text-right text-muted sm:block">
-          {report.tags.map(formatTagLabel).join(' · ')}
+          <span className="mt-1 block max-w-[80ch] text-sm leading-relaxed text-ink2">{report.description}</span>
+
         </span>
         {/* Tap-through convention: the row runs a query, so it wears the same
             trailing chevron the member rows do. */}
@@ -99,9 +85,11 @@ export default function Reports() {
   const { scope } = useOrgScope()
   const [tagFilter, setTagFilter] = useListParam('tags')
   const [query, setQuery] = useStringParam('q')
+  const patchParams = useParamPatch()
   const [selectedId, setSelectedId] = useStringParam('report')
-  const [catalogCollapsed, setCatalogCollapsed] = useState(false)
+  const [catalogCollapsed, setCatalogCollapsed] = useState(selectedId !== null)
   const viewerRef = useRef<HTMLDivElement>(null)
+  const catalogRef = useRef<HTMLElement>(null)
 
   const orgid = scope.orgid ?? orgsQ.data?.anchorOrgid ?? null
   const reports = listQ.data?.reports ?? []
@@ -127,180 +115,93 @@ export default function Reports() {
 
   const selected = selectedId !== null ? reports.find(r => r.id === selectedId) ?? null : null
 
-  // The viewer renders below the list; bring it into view on selection so a
-  // row tap lands on the result, not on more catalog.
   useEffect(() => {
-    if (selectedId !== null) {
-      viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [selectedId])
+    if (selected && catalogCollapsed) viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [selected?.id, catalogCollapsed])
 
   const openReport = (id: string) => {
     setSelectedId(id)
     setCatalogCollapsed(true)
   }
+  const browseReports = () => {
+    setCatalogCollapsed(false)
+    requestAnimationFrame(() => catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const featured = [
+    { id: 'training', label: 'Plan your next training', detail: 'Find the modules your members need most.' },
+    { id: 'membership-lapse', label: 'Stay ahead of renewals', detail: 'See whose membership is coming due.' },
+    { id: 'promotion', label: 'Review promotion readiness', detail: 'Prepare the next advancement conversation.' },
+  ].filter(item => reports.some(report => report.id === item.id))
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Reports"
-        subtitle="Every export prints the extract date it was generated from"
-      />
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-5 border-b border-hairline pb-7 pt-2 sm:pb-9">
+        <div>
+          <p className="kicker mb-3 text-symbol">Analysis &amp; exports</p>
+          <h1 className="font-display text-[42px] font-semibold leading-none tracking-tight text-ink sm:text-5xl">Reports</h1>
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-ink2">Turn readiness questions into working lists for your next conversation, training night, or staff meeting.</p>
+        </div>
+        {selected && <Button variant="outline" onClick={browseReports}>Browse reports <ChevronRight className="h-4 w-4" aria-hidden /></Button>}
+      </header>
 
       {selectedId !== null && listQ.data && selected === null && (
-        <Banner kind="warn">
-          Unknown report id in the URL: {selectedId}. Pick a report from the catalog below.
-        </Banner>
+        <Banner kind="warn">Unknown report id in the URL: {selectedId}. Pick a report from the catalog below.</Banner>
       )}
 
-      <Panel as="section" aria-label="Report catalog">
-        <div className="flex items-baseline gap-3">
-          <h2 className="kicker text-ink">Report catalog</h2>
-          {listQ.data && (
-            <span className="tnum text-sm text-ink2">
-              {filtered.length === reports.length
-                ? `${reports.length} reports`
-                : `${filtered.length} of ${reports.length}`}
-            </span>
-          )}
-          <span className="ml-auto" data-testid="report-catalog-toggle">
-            <ExpandCollapseAllControl
-              onExpandAll={() => setCatalogCollapsed(false)}
-              onCollapseAll={() => setCatalogCollapsed(true)}
-            />
-          </span>
+      {selected && catalogCollapsed && (
+        <div ref={viewerRef} className="scroll-mt-20">
+          <ReportViewer key={selected.id} report={selected} orgid={orgid} descendants={scope.descendants}
+            onClose={() => { setSelectedId(null); setCatalogCollapsed(false) }} />
         </div>
+      )}
 
-        {!catalogCollapsed && (
-          <div className="mt-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-[220px] flex-1">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
-                <input
-                  type="search"
-                  value={query ?? ''}
-                  data-testid="report-search"
-                  onChange={e => setQuery(e.target.value === '' ? null : e.target.value)}
-                  placeholder="Search reports..."
-                  aria-label="Search reports"
-                  className="w-full rounded-md border border-hairline bg-paper py-2 pl-8 pr-3 text-sm text-ink placeholder:text-muted focus:border-symbol focus:outline-none"
-                />
-              </div>
-              {/* Clearing the categories lives inside FilterMenu's popover
-                  ("Clear selection"), the same control Seniors and Cadets
-                  use. No second clear affordance out here. */}
-              {tagOptions.length > 0 && (
-                <span data-testid="report-tag-filter">
-                  <FilterMenu
-                    label="Category"
-                    options={tagOptions}
-                    selected={tagFilter}
-                    onChange={setTagFilter}
-                  />
-                </span>
-              )}
-            </div>
-
-            {listQ.isPending && (
-              <div className="flex justify-center py-10">
-                <Spinner label="Loading report catalog..." />
-              </div>
-            )}
-
-            {listQ.error && (
-              <div className="mt-4">
-                <Banner
-                  kind="error"
-                  action={
-                    <Button variant="secondary" onClick={() => void listQ.refetch()}>
-                      <RefreshCw className="h-3 w-3" aria-hidden /> Retry
-                    </Button>
-                  }
-                >
-                  Could not load the report catalog from /api/reports (
-                  {listQ.error.status || 'network'}): {listQ.error.message}
-                </Banner>
-              </div>
-            )}
-
-            {listQ.data &&
-              (filtered.length > 0 ? (
-                narrowed ? (
-                  <ol className="mt-4 list-none border-t border-hairline">
-                    {filtered.map(report => (
-                      <ReportRow
-                        key={report.id}
-                        report={report}
-                        selected={report.id === selectedId}
-                        onOpen={() => openReport(report.id)}
-                      />
-                    ))}
-                  </ol>
-                ) : (
-                  <div className="mt-4 space-y-5">
-                    {groups.map(group => (
-                      <section key={group.label}>
-                        <h3 className="kicker sticky top-14 z-10 bg-paper py-1.5 text-ink2">
-                          {group.label}
-                          <span className="tnum ml-2 font-normal">{group.reports.length}</span>
-                        </h3>
-                        <ol className="list-none border-t border-hairline">
-                          {group.reports.map(report => (
-                            <ReportRow
-                              key={report.id}
-                              report={report}
-                              selected={report.id === selectedId}
-                              onOpen={() => openReport(report.id)}
-                            />
-                          ))}
-                        </ol>
-                      </section>
-                    ))}
-                  </div>
-                )
-              ) : (
-                <div className="mt-4">
-                  <EmptyState
-                    icon={Filter}
-                    title="No reports match"
-                    message="Clear the search or adjust the categories to see more of the catalog."
-                    diagnostic={`q=${query ?? ''} tags=${tagFilter.join(',')} matched 0 of ${reports.length} reports`}
-                    action={
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setTagFilter([])
-                          setQuery(null)
-                        }}
-                      >
-                        Clear search and categories
-                      </Button>
-                    }
-                  />
-                </div>
-              ))}
-          </div>
+      {(!catalogCollapsed || !selected) && <>
+        {!narrowed && featured.length > 0 && (
+          <section aria-label="Report shortcuts" className="grid gap-3 md:grid-cols-3">
+            {featured.map((item, index) => (
+              <button key={item.id} type="button" onClick={() => openReport(item.id)} data-testid={`report-shortcut-${item.id}`}
+                className="group flex min-w-0 items-start gap-4 rounded-xl border border-hairline bg-paper p-4 sm:p-5 text-left transition-colors hover:border-symbol hover:bg-symbol-20">
+                <span className="tnum pt-0.5 text-xs text-muted" aria-hidden>0{index + 1}</span>
+                <span className="min-w-0 flex-1"><span className="block font-display text-xl font-semibold leading-tight text-ink">{item.label}</span><span className="mt-2 block text-sm leading-relaxed text-ink2">{item.detail}</span></span>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-symbol transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+              </button>
+            ))}
+          </section>
         )}
-      </Panel>
 
-      {selected && (
-        <div ref={viewerRef} className="scroll-mt-16">
-          {/* Keyed on the report id so switching reports gets a fresh viewer:
-              the export confirmation and the export error belong to one
-              report, and without this they survive the switch and read as if
-              the newly opened report had been exported (or had failed). */}
-          <ReportViewer
-            key={selected.id}
-            report={selected}
-            orgid={orgid}
-            descendants={scope.descendants}
-            onClose={() => {
-              setSelectedId(null)
-              setCatalogCollapsed(false)
-            }}
-          />
-        </div>
-      )}
+        <section ref={catalogRef} aria-label="Report catalog" className="scroll-mt-20">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3"><h2 className="font-display text-2xl font-semibold text-ink">Report library</h2>
+              {listQ.data && <span className="tnum text-sm text-ink2" role="status">{filtered.length === reports.length ? `${reports.length} reports` : `${filtered.length} of ${reports.length}`}</span>}
+            </div>
+            {selected && <Button variant="outline" size="sm" onClick={() => setCatalogCollapsed(true)}>Return to open report</Button>}
+          </div>
+          <div className="grid items-start gap-6 lg:grid-cols-[210px_minmax(0,1fr)] lg:gap-9">
+            <nav aria-label="Report categories" className="min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1">
+              <p className="kicker mb-3 hidden text-ink2 lg:block">Categories</p>
+              <div className="lg:hidden"><FilterMenu label="Categories" options={tagOptions} selected={tagFilter} onChange={setTagFilter} /></div>
+              <div className="hidden flex-col gap-1 lg:flex">
+                <button type="button" aria-pressed={tagFilter.length === 0} onClick={() => setTagFilter([])} className={clsx('flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-left text-sm font-medium', tagFilter.length === 0 ? 'bg-ink text-paper' : 'text-ink2 hover:bg-sunken')}>All reports <span className="tnum text-xs">{reports.length}</span></button>
+                {tagOptions.map(option => <button key={option.value} type="button" aria-pressed={tagFilter.includes(option.value)} onClick={() => setTagFilter(tagFilter.includes(option.value) ? tagFilter.filter(tag => tag !== option.value) : [...tagFilter, option.value])} className={clsx('flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-left text-sm', tagFilter.includes(option.value) ? 'bg-symbol-20 font-semibold text-symbol' : 'text-ink2 hover:bg-sunken')}><span>{option.label}</span><span className="tnum text-xs">{option.count}</span></button>)}
+              </div>
+              <p className="mt-3 hidden text-xs leading-relaxed text-ink2 lg:block">Choose multiple categories to find reports that match all of them.</p>
+            </nav>
+            <div className="min-w-0 rounded-xl border border-hairline bg-paper px-4 pb-2 pt-4 sm:px-6 sm:pt-6">
+              <div className="relative">
+                <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted" aria-hidden />
+                <input type="search" value={query ?? ''} data-testid="report-search" onChange={e => setQuery(e.target.value === '' ? null : e.target.value)} placeholder="Search by topic, task, or report name" aria-label="Search reports" className="min-h-11 w-full rounded-lg border border-hairline bg-sunken py-2 pl-10 pr-3 text-sm text-ink placeholder:text-muted focus:border-symbol focus:outline-none" />
+              </div>
+              {listQ.isPending && <div className="flex justify-center py-10"><Spinner label="Loading report catalog..." /></div>}
+              {listQ.error && <div className="my-4"><Banner kind="error" action={<Button variant="secondary" onClick={() => void listQ.refetch()}><RefreshCw className="h-3 w-3" aria-hidden /> Retry</Button>}>Could not load the report catalog from /api/reports ({listQ.error.status || 'network'}): {listQ.error.message}</Banner></div>}
+              {listQ.data && (filtered.length > 0 ? narrowed ? (
+                <ol className="mt-4 list-none">{filtered.map(report => <ReportRow key={report.id} report={report} selected={report.id === selectedId} onOpen={() => openReport(report.id)} />)}</ol>
+              ) : (
+                <div className="mt-5 space-y-5">{groups.map(group => <section key={group.label}><h3 className="border-b border-hairline pb-3 pt-2 text-xs font-semibold uppercase tracking-wider text-ink2">{group.label}<span className="tnum ml-2 font-normal">{group.reports.length}</span></h3><ol className="list-none">{group.reports.map(report => <ReportRow key={report.id} report={report} selected={report.id === selectedId} onOpen={() => openReport(report.id)} />)}</ol></section>)}</div>
+              ) : <div className="my-6"><EmptyState icon={Filter} title="No reports match" message="Clear the search or adjust the categories to see more of the library." diagnostic={`q=${query ?? ''} tags=${tagFilter.join(',')} matched 0 of ${reports.length} reports`} action={<Button variant="secondary" onClick={() => patchParams({ tags: null, q: null })}>Clear search and categories</Button>} /></div>)}
+            </div>
+          </div>
+        </section>
+      </>}
     </div>
   )
 }

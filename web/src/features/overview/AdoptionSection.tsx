@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Minus } from 'lucide-react'
 import type { AdoptionResponse, AdoptionUnitRow, AdoptionUserRow } from '@shared/contracts'
 import { DataTable, EmptyState, InfoDot, ProgressBar, type Column } from '../../components/ui'
-import { FiguresStrip, fmtDate } from './overviewShared'
+import { EvidenceGroup, MethodDisclosure, NotRecordedBody, SectionIntro, FiguresStrip, fmtDate } from './overviewShared'
 
 /*
  * Workspace Adoption, demoted per the plan (section 6): a collapsed,
@@ -177,7 +177,7 @@ const userColumns: readonly Column<AdoptionUserRow>[] = [
     header: 'Active',
     render: u => (
       <span className={u.isActiveUser === true ? 'text-ink' : 'text-ink2'}>
-        {u.isActiveUser === true ? 'Active' : 'Inactive'}
+        {u.isActiveUser === null ? 'Unknown' : u.isActiveUser ? 'Active' : 'Inactive'}
       </span>
     ),
     sortValue: u => (u.isActiveUser === true ? 1 : 0),
@@ -221,8 +221,15 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
   const collectionDate = adoption.units.map(u => u.collectionDate).find(d => d !== null) ?? null
   const activeUserCount = adoption.users.filter(u => u.isActiveUser === true).length
 
+  if (adoption.units.length === 0) {
+    return <div data-testid="adoption-section"><NotRecordedBody>No Workspace adoption records are available for this scope.</NotRecordedBody></div>
+  }
   return (
-    <div className="space-y-6" data-testid="adoption-section">
+    <div className="space-y-7" data-testid="adoption-section">
+      <SectionIntro title="Understand how members use Workspace">
+        Account activity supports communication planning. It is informational and does not determine CAP readiness.
+      </SectionIntro>
+      <EvidenceGroup title="Member adoption">
       <p className="max-w-[62ch] text-[15px] text-ink">
         <span className="tnum" data-testid="adoption-rate">
           {stats.activeUsers} of {stats.rosterCount}
@@ -246,6 +253,8 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
         className="max-w-md"
       />
 
+      </EvidenceGroup>
+      <EvidenceGroup title="Account activity" description={`${stats.totalAccounts} provisioned accounts in the reporting scope`}>
       <FiguresStrip
         size="sm"
         figures={[
@@ -276,10 +285,10 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
         ]}
       />
 
+      </EvidenceGroup>
       {adoption.units.length > 1 && (
-        <div>
-          <p className="kicker mb-2 text-ink">Breakdown by unit</p>
-          <DataTable
+        <EvidenceGroup title="Breakdown by unit">
+          <DataTable variant="plain"
             columns={unitColumns}
             rows={adoption.units}
             rowKey={u => u.unit}
@@ -292,7 +301,7 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
               />
             }
           />
-        </div>
+        </EvidenceGroup>
       )}
 
       {adoption.users.length > 0 && (
@@ -302,7 +311,7 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
             onClick={() => setShowUsers(v => !v)}
             aria-expanded={showUsers}
             data-testid="adoption-users-toggle"
-            className="flex items-center gap-1.5 text-sm font-medium text-symbol hover:underline"
+            className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-symbol hover:underline"
           >
             {showUsers ? (
               <ChevronDown className="h-4 w-4" aria-hidden />
@@ -314,7 +323,7 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
           </button>
           {showUsers && (
             <div className="mt-3 space-y-2">
-              <DataTable
+              <DataTable variant="plain"
                 columns={userColumns}
                 rows={adoption.users}
                 rowKey={u => u.email ?? u.fullName ?? 'unknown'}
@@ -330,9 +339,10 @@ export function AdoptionSection({ adoption }: { adoption: AdoptionResponse }) {
         </div>
       )}
 
-      <p className="tnum text-xs text-ink2">
-        Data collected: {collectionDate === null ? 'unknown' : fmtDate(collectionDate)}
-      </p>
+      <MethodDisclosure label="About Workspace activity">
+        <p className="tnum">Data collected: {collectionDate === null ? 'unknown' : fmtDate(collectionDate)}</p>
+        <p>Adoption compares active users with the CAP roster. Login, Gmail, and Drive activity compare usage with provisioned accounts. These figures use different denominators.</p>
+      </MethodDisclosure>
     </div>
   )
 }

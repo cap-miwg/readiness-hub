@@ -1,5 +1,5 @@
 import { Activity, RefreshCw } from 'lucide-react'
-import { Banner, Button, EmptyState, Figure, Sparkline, Spinner } from '../../components/ui'
+import { Banner, Button, Card, EmptyState, Figure, Sparkline, Spinner } from '../../components/ui'
 import { useUsage } from './adminApi'
 
 /*
@@ -15,10 +15,9 @@ export default function UsagePanel() {
 
   return (
     <div className="space-y-6" data-testid="usage-panel">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-sm text-ink2">
-          Access-log rollup for the success-metric baseline. Retention is 90 days; every figure
-          fits inside it.
+          Signed-in activity over the last 7, 30, and 60 days. Logs are retained for 90 days.
         </p>
         <Button variant="secondary" data-testid="usage-refresh" onClick={() => void usageQ.refetch()}>
           <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
@@ -46,7 +45,7 @@ export default function UsagePanel() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-hairline pt-5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-5 rounded-lg border border-hairline bg-paper p-5 xl:grid-cols-4">
               <Figure
                 size="sm"
                 value={<span data-testid="usage-active-7d">{usage.distinctUsers7d}</span>}
@@ -67,9 +66,9 @@ export default function UsagePanel() {
               />
             </div>
 
-            <div className="border-t border-hairline pt-5">
-              <p className="kicker text-ink">Daily active users, last 30 days</p>
-              <div className="mt-3 overflow-x-auto">
+            <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2">
+            <Card className="min-w-0" titleAs="h3" title="Daily active users, last 30 days">
+              <div className="mt-3 overflow-hidden [&_svg]:h-auto [&_svg]:w-full">
                 <Sparkline
                   data={usage.dailyUsers.map(p => p.users)}
                   width={480}
@@ -82,10 +81,9 @@ export default function UsagePanel() {
               <p className="tnum mt-2 text-xs text-ink2">
                 {usage.requests30d.toLocaleString()} API requests in the last 30 days.
               </p>
-            </div>
+            </Card>
 
-            <div className="border-t border-hairline pt-5">
-              <p className="kicker text-ink">Top routes, last 30 days</p>
+            <Card className="min-w-0" titleAs="h3" title="Top routes, last 30 days">
               {usage.topRoutes30d.length === 0 ? (
                 <p className="mt-2 text-sm text-ink2">No requests recorded in the window.</p>
               ) : (
@@ -101,10 +99,11 @@ export default function UsagePanel() {
                   ))}
                 </ol>
               )}
+            </Card>
             </div>
 
-            <p className="text-xs text-ink2">
-              Success targets committed at cutover (design plan section 10): 150+ distinct 60-day
+            <p className="rounded-lg border border-hairline p-4 text-xs leading-relaxed text-ink2">
+              Reference targets: 150+ distinct 60-day
               actives, 20+ units viewed weekly, My Progress reached by 30% of sessions, p75 page
               render under 1s on the wing dataset.
             </p>

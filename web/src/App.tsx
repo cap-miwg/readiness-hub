@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   BrowserRouter,
@@ -12,16 +12,18 @@ import {
 import { SearchX } from 'lucide-react'
 import { ApiError, setUnauthorizedHandler, useMe } from './api/client'
 import Layout from './components/Layout'
-import SettingsStub from './components/SettingsStub'
+import RouteBoundary from './components/RouteBoundary'
 import { Banner, EmptyState, Spinner } from './components/ui'
-import Admin from './pages/Admin'
-import Cadets from './pages/Cadets'
-import Home from './pages/Home'
-import Login from './pages/Login'
-import OrgChart from './pages/OrgChart'
-import Reports from './pages/Reports'
-import Seniors from './pages/Seniors'
-import UnitOverview from './pages/UnitOverview'
+
+const Admin = lazy(() => import('./pages/Admin'))
+const Cadets = lazy(() => import('./pages/Cadets'))
+const Home = lazy(() => import('./pages/Home'))
+const Login = lazy(() => import('./pages/Login'))
+const OrgChart = lazy(() => import('./pages/OrgChart'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Seniors = lazy(() => import('./pages/Seniors'))
+const UnitOverview = lazy(() => import('./pages/UnitOverview'))
+const SettingsStub = lazy(() => import('./components/SettingsStub'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -101,7 +103,9 @@ function RequireAuth() {
 
   return (
     <Layout me={meQ.data}>
-      <Outlet />
+      <RouteBoundary>
+        <Outlet />
+      </RouteBoundary>
     </Layout>
   )
 }
@@ -124,7 +128,10 @@ export default function App() {
       <BrowserRouter>
         <UnauthorizedRedirector />
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route
+            path="/login"
+            element={<RouteBoundary><Login /></RouteBoundary>}
+          />
           <Route element={<RequireAuth />}>
             <Route path="/" element={<Home />} />
             <Route path="/unit" element={<UnitOverview />} />

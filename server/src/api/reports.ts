@@ -8,6 +8,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireAuth } from '../auth/guard.js'
 import { pool } from '../db/pool.js'
+import { LATEST_CAPWATCH_RUN_SQL } from '../ingest/provenance.js'
 import { listReportMeta, REPORTS_BY_ID } from '../reports/catalog.js'
 import { loadReportData } from '../reports/data.js'
 import type { ReportResult, ReportsListResponse } from '../shared/reportContracts.js'
@@ -20,14 +21,8 @@ import {
   resolveScopeOrgids,
 } from './util.js'
 
-/**
- * Extract provenance for report exports: the same latest-succeeded-run rule
- * /api/meta applies (download_date IS NOT NULL keeps adoption-sideload runs,
- * which carry no DownLoadDate, from masking the real extract).
- */
-export const LATEST_EXTRACT_SQL = `SELECT download_date FROM ingest_runs
-   WHERE status = 'succeeded' AND download_date IS NOT NULL
-   ORDER BY finished_at DESC LIMIT 1`
+/** Use the current CAPWATCH snapshot even when its extract date is unknown. */
+export const LATEST_EXTRACT_SQL = LATEST_CAPWATCH_RUN_SQL
 
 export async function latestExtractDate(): Promise<string | null> {
   const res = await pool.query<{ download_date: Date | null }>(LATEST_EXTRACT_SQL)

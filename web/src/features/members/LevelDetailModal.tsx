@@ -3,7 +3,8 @@ import clsx from 'clsx'
 import { Check, Circle } from 'lucide-react'
 import type { MemberLevelDetailResponse, SeniorLevelId } from '@shared/contracts'
 import { apiFetch, type ApiError } from '../../api/client'
-import { Banner, Modal, ProgressBar, Spinner, VerdictMark } from '../../components/ui'
+import { Banner, Button, Modal, Spinner, VerdictMark } from '../../components/ui'
+import RecordSummary from './RecordSummary'
 import {
   LEVEL_META,
   LEVEL_STATUS_META,
@@ -89,7 +90,7 @@ export default function LevelDetailModal({
 
   const detail = q.data !== undefined && q.data.levelId === levelId ? q.data : undefined
   const levelName = LEVEL_META.find(m => m.id === levelId)?.name ?? detail?.name ?? 'Level'
-  const title = `${levelName} · ${memberName}`
+  const hasSummary = detail !== undefined || aggregate != null
 
   const status: LevelStatusJson = detail?.status ?? aggregate?.status ?? 'not-started'
   const percent = detail?.percent ?? aggregate?.percent ?? 0
@@ -100,39 +101,20 @@ export default function LevelDetailModal({
   const groups = detail?.groups ?? []
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="xl" elevated={elevated}>
+    <Modal open={open} onClose={onClose} title={levelName} description={memberName} size="xl" elevated={elevated}>
       <div data-testid="level-detail-modal" className="space-y-4">
-        <div className="rounded-lg bg-sunken p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="kicker text-ink2">Level status</span>
-            <StatusMark status={status} />
-          </div>
-          {/* Decorative: the fraction or completion date printed beneath
-              states the figure, so the bar is hidden from assistive tech. */}
-          <ProgressBar className="mt-2" value={percent} decorative />
-          {/* A completed level is done however many required tasks were logged
-              against it, so the fraction gives way to the completion date. */}
-          <div className="tnum mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-ink2">
-            {status === 'completed' ? (
-              // The legacy-award case is spelled out by contextMessage below.
-              <span>{date !== null ? `Completed ${fmtDate(date)}` : 'Completed'}</span>
-            ) : (
-              <>
-                <span>
-                  {totalReq > 0
-                    ? `${totalComp} of ${totalReq} required tasks`
-                    : legacy
-                      ? 'Legacy award'
-                      : 'No task data'}
-                </span>
-                {date !== null && <span>Completed {fmtDate(date)}</span>}
-              </>
-            )}
-          </div>
-          <p className="mt-2 text-sm text-ink2">
-            {contextMessage(status, totalComp, totalReq, legacy)}
-          </p>
-        </div>
+        {hasSummary && (
+          <RecordSummary
+            eyebrow="Level status"
+            status={<StatusMark status={status} />}
+            title={contextMessage(status, totalComp, totalReq, legacy)}
+            progress={percent}
+          >
+            {date !== null && <p className="tnum">Completed {fmtDate(date)}</p>}
+            {status !== 'completed' && status !== 'in-progress' && totalReq > 0 && <p className="tnum">{totalComp} of {totalReq} required tasks</p>}
+            {status !== 'completed' && totalReq === 0 && !legacy && <p>No task data is recorded.</p>}
+          </RecordSummary>
+        )}
 
         {q.isPending && open ? (
           <div className="flex justify-center py-8">
@@ -140,8 +122,21 @@ export default function LevelDetailModal({
           </div>
         ) : q.error ? (
           <div className="space-y-2">
-            <Banner kind="error">Could not load per-task detail: {q.error.message}</Banner>
-            <p className="text-sm text-ink2">The summary above still applies.</p>
+            <Banner kind="error">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>Could not load per-task detail: {q.error.message}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => { if (!q.isFetching) void q.refetch() }}
+                  aria-disabled={q.isFetching || undefined}
+                  aria-busy={q.isFetching || undefined}
+                >
+                  Retry level detail
+                </Button>
+              </div>
+            </Banner>
+            {hasSummary && <p className="text-sm text-ink2">The summary above still applies.</p>}
           </div>
         ) : groups.length === 0 ? (
           <p className="text-sm text-ink2">
@@ -150,15 +145,18 @@ export default function LevelDetailModal({
               : 'No requirement groups are recorded for this level.'}
           </p>
         ) : (
-          <div className="space-y-5" data-testid="level-detail-groups">
+          <div className="space-y-6" data-testid="level-detail-groups">
             {groups.map((g, gi) => (
               <div key={`${g.groupName}-${gi}`}>
-                <div className="flex items-baseline justify-between gap-2 border-b border-hairline pb-1">
+                <div className="flex items-baseline justify-between gap-3 border-b-2 border-hairline pb-2">
                   <span className="font-display text-sm font-semibold text-ink">{g.groupName}</span>
                   <span className="tnum text-xs text-ink2">
-                    {g.completedCount} / {g.required}
+                    {g.completedCount} of {g.required} required
                   </span>
                 </div>
+                {g.tasks.length > g.required && (
+                  <p className="mt-2 text-xs text-ink2">This group requires {g.required} of the {g.tasks.length} listed tasks.</p>
+                )}
                 <div className="sm:grid sm:grid-cols-2 sm:gap-x-8">
                   {g.tasks.length === 0 ? (
                     <p className="py-2 text-xs text-ink2">No tasks listed for this group.</p>
@@ -166,7 +164,7 @@ export default function LevelDetailModal({
                     g.tasks.map(t => (
                       <div
                         key={t.taskId}
-                        className="flex items-start gap-2 border-b border-hairline py-2 last:border-b-0"
+                        className="flex items-start gap-3 border-b border-hairline py-3 last:border-b-0"
                       >
                         {t.completed ? (
                           <Check className="mt-0.5 h-4 w-4 shrink-0 text-symbol" aria-hidden />

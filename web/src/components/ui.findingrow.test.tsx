@@ -71,7 +71,7 @@ describe('FindingRow', () => {
 
   it('FindingsList shows the calm empty state when there are no rows', () => {
     const { rerender } = render(<FindingsList />)
-    expect(screen.getByText('Unit is healthy.')).toBeInTheDocument()
+    expect(screen.getByText('No open findings.')).toBeInTheDocument()
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
 
     rerender(<FindingsList empty="Nothing needs attention." />)

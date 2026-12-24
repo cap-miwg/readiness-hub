@@ -9,7 +9,7 @@ import type {
   SeniorsResponse,
 } from '@shared/contracts'
 import { apiFetch, useOrgs, type ApiError } from '../api/client'
-import { useFlagParam, useListParam, useOrgScope, useParamPatch, useStringParam } from '../lib/urlState'
+import { useFlagParam, useListParam, useOrgScope, useParamPatch, useStringParam, type ParamPatch } from '../lib/urlState'
 import {
   Banner,
   Button,
@@ -28,6 +28,10 @@ import MemberProfileModal from '../features/members/MemberProfileModal'
 import LevelStrip from '../features/members/LevelStrip'
 import LevelDetailModal from '../features/members/LevelDetailModal'
 import { FigureButton, FigureCell, FigureStrip } from '../features/members/FigureStrip'
+import { ProgramHeader, ProgramOverview, WorkView, RosterTools, CardDirectory, ActiveFilters } from '../features/roster/RosterWorkspace'
+import { SeniorBriefCard } from '../features/roster/MemberBriefCards'
+import { seniorInView } from '../features/roster/workViews'
+import RosterSearch, { matchesMember } from '../features/roster/RosterSearch'
 import CrossUnitTag from '../features/roster/CrossUnitTag'
 import EsCell from '../features/roster/EsCell'
 import {
@@ -173,6 +177,11 @@ export default function Seniors() {
   const [levelIncomplete, setLevelIncomplete] = useStringParam('levelIncomplete')
   const [promotable, setPromotable] = useFlagParam('promotable')
   const patchParams = useParamPatch()
+  const [memberQuery, setMemberQuery] = useStringParam('q')
+  const [focus, setFocus] = useStringParam('focus')
+  const [viewParam, setView] = useStringParam('view')
+  const view = viewParam === 'roster' ? 'roster' : 'cards'
+  const [filtersOpen, setFiltersOpen] = useFlagParam('filters')
 
   const [profileCapid, setProfileCapid] = useState<number | null>(null)
   const [levelModal, setLevelModal] = useState<{
@@ -223,6 +232,7 @@ export default function Seniors() {
   ])
 
   const filteredQ = useSeniorsQuery(orgid, filterSearch)
+  const visibleRows = useMemo(() => (filteredQ.data?.rows ?? []).filter(row => matchesMember(row, memberQuery ?? '') && seniorInView(row, focus)), [filteredQ.data, memberQuery, focus])
   const baseQ = useSeniorsQuery(orgid, baseSearch)
 
   const activeFilterCount =
@@ -246,20 +256,10 @@ export default function Seniors() {
   // One navigation for all ten keys. Ten sequential setters each computed
   // from the render-time params, so only the last survived and "Reset all"
   // from ?rank=Capt&promotable=1 left ?rank=Capt behind.
-  const resetFilters = useCallback(() => {
-    patchParams({
-      rankCategory: null,
-      rank: null,
-      trackLevel: null,
-      track: null,
-      functArea: null,
-      duty: null,
-      dutyAsst: null,
-      levelComplete: null,
-      levelIncomplete: null,
-      promotable: null,
-    })
+  const selectWorkView = useCallback((next: ParamPatch = {}) => {
+    patchParams({ focus: null, q: null, rankCategory: null, rank: null, trackLevel: null, track: null, functArea: null, duty: null, dutyAsst: null, levelComplete: null, levelIncomplete: null, promotable: null, ...next })
   }, [patchParams])
+  const resetFilters = useCallback(() => selectWorkView(), [selectWorkView])
 
   // complete -> incomplete -> clear, each step as ONE update. The two-key
   // step used to be two setters, and the second re-added the key the first
@@ -311,11 +311,11 @@ export default function Seniors() {
 
   const chipsByLevel = useMemo(() => {
     const m = new Map<SeniorLevelId, { complete: number; incomplete: number }>()
-    for (const chip of filteredQ.data?.levelChips ?? []) {
+    for (const chip of baseQ.data?.levelChips ?? []) {
       m.set(chip.level, { complete: chip.complete, incomplete: chip.incomplete })
     }
     return m
-  }, [filteredQ.data])
+  }, [baseQ.data])
 
   const columns = useMemo((): Column<SeniorRow>[] => {
     return [
@@ -497,10 +497,7 @@ export default function Seniors() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Senior Dashboard"
-        subtitle="Education and training, promotion readiness, duty coverage"
-      />
+      <ProgramHeader eyebrow="People & development" title="Senior Dashboard">Build experience, prepare promotions, and move each member forward.</ProgramHeader>
 
       {orgsQ.error && (
         <Banner kind="error">Could not load the unit tree: {orgsQ.error.message}</Banner>
@@ -511,8 +508,38 @@ export default function Seniors() {
         </Banner>
       )}
 
-      <Panel className="space-y-5">
-      <div
+      <ProgramOverview total={<span data-testid="seniors-tile-total">{baseQ.isPending ? "..." : baseQ.data?.total ?? 0}</span>} noun="senior members" scope={`${unitNameOf(orgid ?? 0)}${scope.descendants ? ' · including sub-units' : ''}`} testid="senior-tiles">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-xl font-semibold text-ink">Education & training</h2><span className="text-xs text-ink2">Completed stages · full unit scope</span></div>
+        <div className="grid grid-cols-6 gap-2 sm:gap-4" data-testid="senior-level-chips">
+          {LEVEL_META.map(meta => {
+            const chip = chipsByLevel.get(meta.id)
+            const mode = levelComplete === meta.id ? 'complete' : levelIncomplete === meta.id ? 'incomplete' : null
+            const count = mode === 'incomplete' ? chip?.incomplete ?? 0 : chip?.complete ?? 0
+            const percent = baseQ.data?.rows.length ? Math.min(100, count / baseQ.data.rows.length * 100) : 0
+            return <button type="button" key={meta.id} data-testid={`senior-level-chip-${meta.id}`} aria-pressed={mode !== null} onClick={() => cycleLevelFilter(meta.id)}
+              aria-label={`${meta.name}: ${chip?.complete ?? 0} complete, ${chip?.incomplete ?? 0} incomplete.${mode === null ? '' : ` Filtering ${mode}.`}`}
+              title={`${meta.name}: click for complete, again for incomplete`}
+              className={clsx('group flex min-h-20 flex-col justify-end rounded-lg px-2 pb-2 pt-3 text-left transition-colors', mode ? 'bg-symbol-20 ring-1 ring-symbol' : 'hover:bg-sunken')}>
+              <span className="tnum font-display text-[32px] font-semibold leading-none text-ink">{count}</span>
+              <span className="relative my-2 block h-1.5 overflow-hidden rounded-full bg-hairline" aria-hidden><span className="absolute inset-y-0 left-0 rounded-full bg-symbol" style={{width:`${percent}%`}} /></span>
+              <span className="font-display text-sm font-semibold text-ink2">L{meta.label}</span>
+            </button>
+          })}
+        </div>
+        <p className="mt-2 text-xs text-ink2" data-testid="senior-level-chip-caption">{levelFilterCaption}</p>
+      </ProgramOverview>
+
+      <section aria-label="Senior work views" className="space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-xl font-semibold text-ink">Follow-up views</h2><span className="text-xs text-ink2">Starting points for this unit</span></div>
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+          <WorkView active={!focus && activeFilterCount===0 && !memberQuery} count={baseQ.data?.rows.length ?? 0} onClick={() => selectWorkView({focus:null,promotable:null})}>All members</WorkView>
+          <WorkView testid="seniors-tile-promotable" title={PROMOTABLE_TOOLTIP} active={promotable} count={baseQ.data?.promotableCount ?? 0} onClick={() => selectWorkView({focus:null,promotable:promotable?null:'1'})}>Promotable</WorkView>
+          {([{id:'approvals',label:'Approval follow-up'},{id:'renewals',label:'ES renewals'},{id:'track-gaps',label:'Track gaps'}]).map(item=><WorkView key={item.id} active={focus===item.id} count={(baseQ.data?.rows??[]).filter(row=>seniorInView(row,item.id)).length} onClick={()=>selectWorkView({focus:focus===item.id?null:item.id,promotable:null})}>{item.label}</WorkView>)}
+        </div>
+      </section>
+
+      <RosterTools view={view} onViewChange={setView} filtersOpen={filtersOpen} onFiltersToggle={()=>setFiltersOpen(!filtersOpen)} filterCount={activeFilterCount} search={<RosterSearch compact query={memberQuery ?? ''} onChange={value => setMemberQuery(value || null)} count={visibleRows.length} total={data?.rows.length ?? 0} />}>
+        {filtersOpen && <div className="rounded-xl border border-hairline bg-paper p-4">      <div
         className="flex flex-wrap items-center gap-2"
         data-testid="senior-filter-bar"
       >
@@ -604,89 +631,11 @@ export default function Seniors() {
           </button>
         )}
       </div>
+</div>}
+      </RosterTools>
 
-      <FigureStrip
-        className="md:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,2fr)]"
-        data-testid="senior-tiles"
-      >
-        <FigureCell data-testid="seniors-tile-total">
-          <Figure
-            value={pendingValue ?? (data?.total ?? 0)}
-            label="Total"
-            delta="Seniors in scope"
-          />
-        </FigureCell>
-        <FigureCell data-testid="seniors-tile-showing">
-          <Figure
-            value={pendingValue ?? (data?.rows.length ?? 0)}
-            label="Showing"
-            delta={activeFilterCount > 0 ? 'Matching filters' : 'All in scope'}
-          />
-        </FigureCell>
-        <FigureCell data-testid="seniors-tile-promotable" title={PROMOTABLE_TOOLTIP}>
-          <FigureButton
-            value={pendingValue ?? (data?.promotableCount ?? 0)}
-            label="Promotable"
-            active={promotable}
-            onClick={() => setPromotable(!promotable)}
-            title={PROMOTABLE_TOOLTIP}
-          />
-        </FigureCell>
-        <FigureCell className="col-span-2 md:col-span-1" data-testid="senior-level-chips">
-          <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-            {LEVEL_META.map(meta => {
-              const chip = chipsByLevel.get(meta.id)
-              const mode =
-                levelComplete === meta.id
-                  ? 'complete'
-                  : levelIncomplete === meta.id
-                    ? 'incomplete'
-                    : null
-              const count = mode === 'incomplete' ? (chip?.incomplete ?? 0) : (chip?.complete ?? 0)
-              return (
-                <button
-                  key={meta.id}
-                  type="button"
-                  data-testid={`senior-level-chip-${meta.id}`}
-                  onClick={() => cycleLevelFilter(meta.id)}
-                  aria-pressed={mode !== null}
-                  aria-label={`${meta.name}: ${chip?.complete ?? 0} complete, ${chip?.incomplete ?? 0} incomplete.${
-                    mode === null ? '' : ` Filtering ${mode}.`
-                  }`}
-                  title={`${meta.name}: ${chip?.complete ?? 0} complete, ${chip?.incomplete ?? 0} incomplete. Click to filter complete; click again for incomplete.`}
-                  className={clsx(
-                    'flex flex-col items-center border-b-2 px-0.5 pb-1 transition-colors',
-                    mode === 'complete'
-                      ? 'border-symbol'
-                      : mode === 'incomplete'
-                        ? 'border-dashed border-muted'
-                        : 'border-transparent hover:border-hairline',
-                  )}
-                >
-                  <span
-                    className={clsx(
-                      'tnum font-display text-[22px] font-medium leading-none',
-                      mode === 'complete' ? 'text-symbol' : mode === 'incomplete' ? 'text-ink2' : 'text-ink',
-                    )}
-                  >
-                    {count}
-                  </span>
-                  <span className={clsx('kicker mt-1', mode === 'complete' ? 'text-symbol' : 'text-ink2')}>
-                    L{meta.label}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="kicker mt-1.5 text-ink">E&T levels</div>
-          {/* The chip is a tri-state filter, so the mode it is in gets the same
-              explicit caption the Promotable figure carries. */}
-          <div className="mt-0.5 text-[11px] text-ink2" data-testid="senior-level-chip-caption">
-            {levelFilterCaption}
-          </div>
-        </FigureCell>
-      </FigureStrip>
-      </Panel>
+      <ActiveFilters items={[...rankCategories.map(value=>({label:`Rank category: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({rankCategory:rankCategories.filter(item=>item!==value)})})),...ranks.map(value=>({label:`Rank: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({rank:ranks.filter(item=>item!==value)})})),...trackLevels.map(value=>({label:`Track rating: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({trackLevel:trackLevels.filter(item=>item!==value)})})),...tracks.map(value=>({label:`Track: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({track:tracks.filter(item=>item!==value)})})),...functAreas.map(value=>({label:`Area: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({functArea:functAreas.filter(item=>item!==value)})})),...duties.map(value=>({label:`Duty: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({duty:duties.filter(item=>item!==value)})})),...dutyAsst.map(value=>({label:`Assignment: ${value.replaceAll('_',' ').toLowerCase()}`,remove:()=>patchParams({dutyAsst:dutyAsst.filter(item=>item!==value)})})),...(levelComplete?[{label:`Level ${activeLevel?.label ?? levelComplete} complete`,remove:()=>setLevelComplete(null)}]:[]),...(levelIncomplete?[{label:`Level ${activeLevel?.label ?? levelIncomplete} incomplete`,remove:()=>setLevelIncomplete(null)}]:[]),...(promotable?[{label:"Promotable",remove:()=>setPromotable(false)}]:[]),...(focus?[{label:({approvals:"Approval follow-up",renewals:"ES renewals","track-gaps":"Track gaps"} as Record<string,string>)[focus] ?? focus,remove:()=>setFocus(null)}]:[])]} onReset={resetFilters} />
+      <p className="tnum text-sm text-ink2" data-testid="roster-result-count">{visibleRows.length} members{memberQuery ? ` matching “${memberQuery}”` : " in this view"} · select a name to open their record</p>
 
       {filteredQ.isPending && orgid !== null ? (
         <div className="flex justify-center py-16">
@@ -694,9 +643,9 @@ export default function Seniors() {
         </div>
       ) : (
         data !== undefined && (
-          <DataTable
+          view === 'cards' ? <CardDirectory rows={visibleRows} rowKey={row=>row.capid} resetKey={`${orgid}|${filterSearch}|${memberQuery}|${focus}`} render={row=><SeniorBriefCard row={row} charter={charterOfOrg(row.orgid) || unitNameOf(row.orgid)} onOpen={()=>setProfileCapid(row.capid)} onLevel={level=>openLevel(row,level)} />} empty={<EmptyState title="No members in this view" message="Try a different name or adjust your filters." action={<Button variant="secondary" onClick={resetFilters}>Reset view</Button>} />} /> : <DataTable
             columns={columns}
-            rows={data.rows}
+            rows={visibleRows}
             rowKey={r => r.capid}
             onRowClick={r => setProfileCapid(r.capid)}
             initialSort={{ key: 'member', dir: 'asc' }}
@@ -738,13 +687,15 @@ export default function Seniors() {
                 icon={Users}
                 title="No senior members match"
                 message={
-                  activeFilterCount > 0
+                  (memberQuery ?? '').trim() !== '' ? 'No names or CAPIDs match this search.' : activeFilterCount > 0
                     ? 'The active filters exclude every senior member in this scope.'
                     : 'This scope has no senior members.'
                 }
                 diagnostic={`GET /api/orgs/${orgid}/seniors${filterSearch !== '' ? `?${filterSearch}` : ''} returned ${data.total} in scope, 0 after filters`}
                 action={
-                  activeFilterCount > 0 ? (
+                  (memberQuery ?? '').trim() !== '' ? (
+                    <Button variant="secondary" onClick={() => setMemberQuery(null)}>Clear member search</Button>
+                  ) : activeFilterCount > 0 ? (
                     <button
                       type="button"
                       onClick={resetFilters}

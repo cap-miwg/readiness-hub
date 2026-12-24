@@ -1,3 +1,4 @@
+import { findingsForModal } from '../../test/fixtures/overview-sections'
 /*
  * RespondFindingsModal (RespondFindingsModal.tsx) over a stateful MSW
  * findings queue (test/fixtures/overview-sections.ts findingsScenario): the
@@ -45,6 +46,7 @@ function Harness() {
       onClose={() => setOpen(false)}
       unitName={UNIT}
       findings={q.data.findings}
+      openFindingCount={q.data.openFindingCount}
       cleared={q.data.clearedFindings}
       orgid={SQUADRON_ORGID}
       descendants={false}
@@ -65,10 +67,19 @@ describe('RespondFindingsModal', () => {
     server.use(...scenario.handlers)
   })
 
-  it('is named "Manage findings for <unit>" and lists each open finding with its chip, sentence and action link', async () => {
+  it('shows the full open total when the priority list is capped', async () => {
+    scenario = findingsScenario({ ...findingsForModal, openFindingCount: 9 })
+    server.use(...scenario.handlers)
     const { dialog } = await openModal()
-    expect(dialog).toHaveAccessibleName(`Manage findings for ${UNIT}`)
-    expect(screen.getByRole('heading', { level: 2, name: `Manage findings for ${UNIT}` })).toBeInTheDocument()
+    expect(within(dialog).getByRole('status')).toHaveTextContent('9 open')
+    expect(within(dialog).getByText(/Showing the top/)).toHaveTextContent('Other open findings appear as these are handled.')
+  })
+
+  it('names its purpose and unit and lists each open finding with its chip, sentence and action link', async () => {
+    const { dialog } = await openModal()
+    expect(dialog).toHaveAccessibleName("Manage findings")
+    expect(dialog).toHaveAccessibleDescription(UNIT)
+    expect(screen.getByRole('heading', { level: 2, name: "Manage findings" })).toBeInTheDocument()
 
     const expiredRow = within(dialog).getByText(expiredFinding.text).closest('li') as HTMLElement
     const expiredChip = within(expiredRow).getByText('Action')

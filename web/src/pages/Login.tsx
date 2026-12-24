@@ -104,16 +104,20 @@ export default function Login() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-paper p-4">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex justify-center">
-            <BrandMark className="h-12 w-12" />
+    <main className="flex min-h-screen items-center justify-center bg-canvas px-5 py-10 sm:px-8">
+      <div className="grid w-full max-w-5xl items-center gap-8 lg:grid-cols-2 lg:gap-16">
+        <div className="text-center lg:text-left">
+          <div className="mb-6 flex justify-center lg:justify-start">
+            <BrandMark className="h-10 w-auto max-w-[220px]" />
           </div>
-          <h1 className="font-display text-[28px] font-bold leading-tight text-ink">
+          <h1 className="rh-page-title">
             {APP_NAME_FALLBACK}
           </h1>
-          <p className="mt-1 text-sm text-ink2">Readiness, training, and staffing in one place</p>
+          <p className="mt-3 max-w-md text-lg leading-relaxed text-ink2">A clear view of your people, their progress, and the next steps for your unit.</p>
+          <div className="mt-8 hidden border-t border-hairline pt-6 lg:block">
+            <p className="kicker text-ink2">Civil Air Patrol</p>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-ink2">Review readiness. Plan training. Follow through on the details that keep a unit moving.</p>
+          </div>
         </div>
 
         <Card>
@@ -205,7 +209,7 @@ export default function Login() {
                   Dev only: enter a member's CAPID or email to sign in as them and preview their My
                   Progress on real data.
                 </p>
-                <div className="flex gap-2">
+                <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (pendingEmail === null && memberInput.trim()) void onPreviewMember() }}>
                   <input
                     id="dev-preview-member"
                     data-testid="dev-login-member-input"
@@ -221,11 +225,11 @@ export default function Login() {
                     className="shrink-0"
                     data-testid="dev-login-member-submit"
                     disabled={pendingEmail !== null || memberInput.trim() === ''}
-                    onClick={() => void onPreviewMember()}
+                    type="submit"
                   >
                     Sign in
                   </Button>
-                </div>
+                </form>
               </div>
             </div>
           )}

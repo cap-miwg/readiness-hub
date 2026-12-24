@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import type { UnitComparisonRow } from '@shared/contracts'
 import { DataTable, EmptyState, type Column } from '../../components/ui'
 import { orgScopeSearch } from '../../lib/urlState'
-import { bandWord, FiguresStrip, type BandRating } from './overviewShared'
+import { bandWord, FiguresStrip, SectionIntro, MethodDisclosure, type BandRating } from './overviewShared'
 
 /*
  * Mode C, the command view (V2-DESIGN-PLAN.md section 6): subordinate units
@@ -128,12 +128,14 @@ export function AggregateStatsHeader({
   const declining = comparison.filter(r => r.growthStatus === 'declining').length
 
   return (
-    <div data-testid="aggregate-stats-header">
+    <div className="space-y-5" data-testid="aggregate-stats-header">
+      <SectionIntro title="Compare units and decide where to follow up">
+        {comparison.length} subordinate units cover {totalMembers.toLocaleString()} members. Select a unit to review its own findings and evidence.
+      </SectionIntro>
       <FiguresStrip
         size="sm"
         figures={[
-          { label: 'Members', value: totalMembers.toLocaleString() },
-          { label: 'Subordinate units', value: comparison.length },
+                    { label: 'Subordinate units', value: comparison.length },
           { label: 'Avg sustainability', value: avgSustainability ?? '--' },
           {
             label: 'Avg retention',
@@ -156,15 +158,15 @@ export function ComparisonTable({ comparison }: { comparison: readonly UnitCompa
 
   return (
     <section data-testid="comparison-table">
-      <div className="flex items-baseline justify-between gap-3 pb-1">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <p className="kicker text-ink">Subordinate units</p>
-        <span className="tnum text-xs text-ink2">{comparison.length} units · select a row to drill down</span>
+        <span className="tnum text-xs text-ink2">Lower sustainability scores appear first. Select a column to reorder.</span>
       </div>
-      <DataTable
+      <DataTable variant="plain"
         columns={columns}
         rows={comparison}
         rowKey={r => r.orgid}
-        initialSort={{ key: 'sustainability', dir: 'desc' }}
+        initialSort={{ key: 'sustainability', dir: 'asc' }}
         onRowClick={r =>
           navigate({
             pathname: '/unit',
@@ -191,6 +193,9 @@ export function ComparisonTable({ comparison }: { comparison: readonly UnitCompa
           />
         }
       />
+      <div className="mt-4"><MethodDisclosure label="About unit comparisons">
+        <p>Average sustainability and retention are unweighted averages of units with recorded values. Missing values are omitted. Scores are planning indicators; inspect the underlying evidence before comparing different unit missions.</p>
+      </MethodDisclosure></div>
     </section>
   )
 }

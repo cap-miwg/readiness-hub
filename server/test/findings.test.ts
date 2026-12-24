@@ -555,6 +555,17 @@ describe('partitionFindings: clear/annotate over the ranked list', () => {
     }
   }
 
+  it('counts the full open queue before capping, excluding handled and resolved entries', () => {
+    const initial = partitionFindings(rankedSix(), [])
+    expect(initial.findings).toHaveLength(5)
+    expect(initial.openFindingCount).toBe(6)
+    const handled = partitionFindings(rankedSix(), [ack('es-quals-expired'), ack('old-resolved-condition')])
+    expect(handled.openFindingCount).toBe(5)
+    expect(handled.findings).toHaveLength(5)
+    expect(handled.clearedFindings).toHaveLength(2)
+    expect(partitionFindings([], [ack('old-resolved-condition')]).openFindingCount).toBe(0)
+  })
+
   it('with no clears, findings is the top five and clearedFindings is empty', () => {
     const { findings, clearedFindings } = partitionFindings(rankedSix(), [])
     expect(findings.map(f => f.id)).toEqual([

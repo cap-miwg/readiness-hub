@@ -18,6 +18,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { pool } from '../db/pool.js'
+import { snapshotRoute, type DatabaseReader } from '../db/snapshot.js'
 import { requireAuth } from '../auth/guard.js'
 import { deriveCadetState, daysUntil } from '../domain/timeSensitive.js'
 import type { CadetStateFacts, Jsonified } from '../domain/computedTypes.js'
@@ -307,6 +308,7 @@ export interface FindingAckMeta {
 }
 
 export interface PartitionedFindings {
+  openFindingCount: number
   findings: Finding[]
   clearedFindings: ClearedFinding[]
 }
@@ -352,7 +354,7 @@ export function partitionFindings(
       rank: 0,
       ack: { actorName: a.actorName, reason: a.reason, createdAt: a.createdAt },
     }))
-  return { findings, clearedFindings: [...clearedLive, ...resolved] }
+  return { findings, openFindingCount: uncleared.length, clearedFindings: [...clearedLive, ...resolved] }
 }
 
 // --- Pure: qualification counting on a deduped basis ---
@@ -586,12 +588,13 @@ interface DbCadetFactsRow {
 export async function loadFindingSources(
   scopeOrgids: readonly number[],
   asOf: Date,
+  db: DatabaseReader = pool,
 ): Promise<Omit<FindingSources, 'spofPositions'>> {
   const day = isoDate(asOf) ?? asOf.toISOString().slice(0, 10)
   const [qualRes, membershipRes, cadetRes, approvalRes] = await Promise.all([
     // Raw dashboard-view qual rows; the dedupe + window counting is pure
     // (qualFindingCountsOf) so the suppress-Expired rule is unit-tested.
-    pool.query<DbQualStatusRow>(
+    db.query<DbQualStatusRow>(
       `SELECT m.capid, q->>'name' AS name, q->>'status' AS status,
               left(q->>'expiration', 10) AS expiration
        FROM computed_member m
@@ -601,7 +604,7 @@ export async function loadFindingSources(
          AND coalesce(q->>'name', '') <> ''`,
       [scopeOrgids],
     ),
-    pool.query<DbMembershipRow>(
+    db.query<DbMembershipRow>(
       `SELECT
          count(*) FILTER (WHERE expiration < $2::date)::int AS expired,
          count(*) FILTER (WHERE expiration >= $2::date
@@ -612,14 +615,14 @@ export async function loadFindingSources(
        WHERE orgid = ANY($1::int[]) AND expiration IS NOT NULL`,
       [scopeOrgids, day],
     ),
-    pool.query<DbCadetFactsRow>(
+    db.query<DbCadetFactsRow>(
       `SELECT cadet_state_facts, tig_complete_on, hfz_valid_until
        FROM computed_member
        WHERE is_cadet_scope AND cadet_state_facts IS NOT NULL
          AND orgid = ANY($1::int[])`,
       [scopeOrgids],
     ),
-    pool.query<DbCountRow>(
+    db.query<DbCountRow>(
       `SELECT count(DISTINCT c.capid)::int AS n
        FROM pl_member_path_credit c
        JOIN computed_member m ON m.capid = c.capid
@@ -667,8 +670,9 @@ interface DbFindingAckRow {
 export async function loadFindingAcks(
   orgid: number,
   descendants: boolean,
+  db: DatabaseReader = pool,
 ): Promise<FindingAckMeta[]> {
-  const res = await pool.query<DbFindingAckRow>(
+  const res = await db.query<DbFindingAckRow>(
     `SELECT finding_id, category, finding_text, actor_name, reason, created_at
        FROM finding_acks
       WHERE orgid = $1 AND descendants = $2 AND cleared`,
@@ -699,11 +703,12 @@ export async function computeFindings(
   },
   role: Role,
   asOf: Date,
+  db: DatabaseReader = pool,
 ): Promise<PartitionedFindings> {
   const [partial, computed, acks] = await Promise.all([
-    loadFindingSources(ctx.scopeOrgids, asOf),
-    loadComputedOrg(ctx.orgid, ctx.descendants ? 'subtree' : 'self'),
-    loadFindingAcks(ctx.orgid, ctx.descendants),
+    loadFindingSources(ctx.scopeOrgids, asOf, db),
+    loadComputedOrg(ctx.orgid, ctx.descendants ? 'subtree' : 'self', db),
+    loadFindingAcks(ctx.orgid, ctx.descendants, db),
   ])
   const spofPositions =
     computed?.es.risks.singlePointsOfFailure.map(s => s.positionName) ?? []
@@ -718,18 +723,20 @@ export async function computeFindings(
 
 // --- Route ---
 
-async function handleFindings(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply)
+async function handleFindings(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
+  const ctx = await resolveOrgScope(req, reply, db)
   if (ctx === null) return
-  const { findings, clearedFindings } = await computeFindings(
+  const { findings, clearedFindings, openFindingCount } = await computeFindings(
     { orgid: ctx.orgid, descendants: ctx.descendants, scopeOrgids: ctx.scopeOrgids },
     req.rhSession?.role ?? 'viewer',
     new Date(),
+    db,
   )
   const body: FindingsResponse = {
     orgid: ctx.orgid,
     descendants: ctx.descendants,
     findings,
+    openFindingCount,
     clearedFindings,
   }
   reply.send(body)
@@ -848,7 +855,7 @@ async function handleUnackFinding(req: FastifyRequest, reply: FastifyReply): Pro
 }
 
 export function registerFindingsRoutes(app: FastifyInstance): void {
-  app.get('/api/orgs/:orgid/findings', { preHandler: requireAuth }, handleFindings)
+  app.get('/api/orgs/:orgid/findings', { preHandler: requireAuth }, snapshotRoute(handleFindings))
   app.post('/api/orgs/:orgid/findings/:findingId/ack', { preHandler: requireAuth }, handleAckFinding)
   app.post(
     '/api/orgs/:orgid/findings/:findingId/unack',

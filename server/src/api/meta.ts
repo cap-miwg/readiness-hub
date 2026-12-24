@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 import type { FastifyInstance } from 'fastify'
 import { config } from '../config.js'
 import { pool } from '../db/pool.js'
+import { snapshotRoute, type DatabaseReader } from '../db/snapshot.js'
+import { LATEST_CAPWATCH_RUN_SQL } from '../ingest/provenance.js'
 import { requireAuth } from '../auth/guard.js'
 import type { MetaResponse } from '../shared/contracts.js'
 import { loadClosure, loadOrgInfo, loadOrgSettings } from './scope.js'
@@ -63,6 +65,7 @@ export async function resolveHomeOrgid(email: string): Promise<number | null> {
 
 
 interface LastRunRow {
+  id: number
   finished_at: Date
   download_date: Date | null
 }
@@ -84,15 +87,15 @@ export function parseStaleHours(value: unknown): number {
 }
 
 /** Read the stale-hours setting (shared with api/admin.ts settings GET/PUT). */
-export async function loadStaleHours(): Promise<number> {
-  const res = await pool.query<{ value: unknown }>(
+export async function loadStaleHours(db: DatabaseReader = pool): Promise<number> {
+  const res = await db.query<{ value: unknown }>(
     `SELECT value FROM app_settings WHERE key = 'ingest.stale_hours'`,
   )
   return parseStaleHours(res.rows[0]?.value)
 }
 
 /**
- * MetaResponse.lastRunStatus from the latest ingest_runs row of ANY kind:
+ * MetaResponse.lastRunStatus from the latest CAPWATCH ingest_runs row:
  * a failed (or aborted) run must surface on the as-of ladder even while
  * lastIngestAt still points at the last success. Null before the first run
  * or while the latest run is still in flight.
@@ -104,26 +107,22 @@ export function lastRunStatusOf(status: string | undefined): 'succeeded' | 'fail
 }
 
 export function registerMetaRoutes(app: FastifyInstance): void {
-  app.get('/api/meta', { preHandler: requireAuth }, async (_req, reply) => {
-    const [runRes, latestRunRes, staleHours, memberRes, closure, settings] = await Promise.all([
-      // download_date IS NOT NULL keeps adoption-sideload runs (which carry
-      // no DownLoadDate) from wiping the extract age off the header badge.
-      pool.query<LastRunRow>(
-        `SELECT finished_at, download_date FROM ingest_runs
-         WHERE status = 'succeeded' AND download_date IS NOT NULL
-         ORDER BY finished_at DESC LIMIT 1`,
+  app.get('/api/meta', { preHandler: requireAuth }, snapshotRoute(async (_req, reply, db) => {
+    const [runRes, latestRunRes, staleHours, memberRes, closure, settings, revisionRes] = await Promise.all([
+      // Kind, not presence of a date, identifies a CAPWATCH snapshot.
+      db.query<LastRunRow>(LATEST_CAPWATCH_RUN_SQL),
+      db.query<{ status: string }>(
+        "SELECT status FROM ingest_runs WHERE kind = 'capwatch' ORDER BY started_at DESC, id DESC LIMIT 1",
       ),
-      pool.query<{ status: string }>(
-        'SELECT status FROM ingest_runs ORDER BY started_at DESC, id DESC LIMIT 1',
-      ),
-      loadStaleHours(),
-      pool.query<{ n: number }>('SELECT count(*)::int AS n FROM computed_member'),
-      loadClosure(),
-      loadOrgSettings(),
+      loadStaleHours(db),
+      db.query<{ n: number }>('SELECT count(*)::int AS n FROM computed_member'),
+      loadClosure(db),
+      loadOrgSettings(db),
+      db.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'data.revision'"),
     ])
 
     const subtree = subtreeOrgidsOf(closure)
-    const info = await loadOrgInfo(subtree)
+    const info = await loadOrgInfo(subtree, db)
     const excluded = new Set(settings.excludedUnits.map(normalizeUnit))
     let orgCount = 0
     for (const orgid of subtree) {
@@ -134,6 +133,8 @@ export function registerMetaRoutes(app: FastifyInstance): void {
     const lastRun = runRes.rows[0]
     const meta: MetaResponse = {
       appVersion: appVersion(),
+      dataRevision: typeof revisionRes.rows[0]?.value === 'string' ? revisionRes.rows[0].value : null,
+      ingestTimezone: config.TZ,
       appName: config.APP_NAME,
       lastIngestAt: isoTimestamp(lastRun?.finished_at ?? null),
       downloadDate: isoTimestamp(lastRun?.download_date ?? null),
@@ -146,5 +147,5 @@ export function registerMetaRoutes(app: FastifyInstance): void {
       staleAfterHours: staleHours,
     }
     reply.send(meta)
-  })
+  }))
 }

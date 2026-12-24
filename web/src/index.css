@@ -72,25 +72,22 @@
   --cap-silver-gray-20: #ECEDED;
   --cap-scarlet-20: #F1CED5;
   --cap-af-yellow-20: #FFF5CC;
-  /* semantic surfaces. Lightness order (light -> dark): paper > header-tint >
-     sunken > well ~ canvas, so a pale header band lifts off its panel and a
-     panel lifts off the deeper cool app canvas (design revision 2026-08-30,
-     "Structural Presence"). */
+  /* Neutral surfaces keep dense evidence readable; CAP blue marks actions. */
   --paper: #FFFFFF;      /* panel / card surface, lifts off the canvas */
-  --header-tint: #EEF1F8; /* ~6% Symbol Blue: header strips on titled surfaces */
-  --sunken: #EAEEF6;     /* inset strips: table headers, quiet fills */
-  --well: #E6EAF3;       /* ~10%: recessed modal bodies / dense sub-panels */
-  --canvas: #E1E6F0;     /* app background: deeper cool gray so panels lift */
+  --header-tint: #FAFBFC; /* subtle header strips on titled surfaces */
+  --sunken: #F1F3F6;     /* inset strips: table headers, quiet fills */
+  --well: #F4F5F7;       /* recessed modal bodies / dense sub-panels */
+  --canvas: #F5F6F8;     /* app background: quiet neutral gray */
   /* semantic ink */
   --ink: #0E141B;        /* deepened for stronger contrast on white and canvas */
   --ink-2: #454B54;      /* AA-passing secondary text */
-  --hairline: #D2D8E3;   /* dividers inside a panel */
-  --edge: #B9C2D2;       /* a panel's outer border on the canvas (stronger) */
-  --header-border: #C4CCDC; /* header-strip bottom rule */
+  --hairline: #E0E4E9;   /* dividers inside a panel */
+  --edge: #D9DEE5;       /* a panel's outer border on the canvas (stronger) */
+  --header-border: #E4E7EC; /* header-strip bottom rule */
   --muted: var(--cap-silver-gray); /* decorative micro-caps ONLY, never load-bearing text (D4) */
   /* elevation: a single soft shadow language, tuned so panels feel placed
      on the canvas rather than cut into it. */
-  --shadow-panel: 0 1px 2px rgba(16, 26, 54, 0.06), 0 2px 6px rgba(16, 26, 54, 0.07);
+  --shadow-panel: 0 1px 2px rgba(16, 26, 54, 0.025);
   --shadow-raised: 0 6px 16px rgba(16, 26, 54, 0.12), 0 14px 32px rgba(16, 26, 54, 0.12);
 }
 
@@ -144,5 +141,32 @@
     font-size: 13px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+  }
+}
+
+/* Fieldbook: clear navigation, restrained surfaces, and comfortable reading. */
+@layer components {
+  .rh-nav-link { @apply flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-ink2 transition-colors hover:bg-sunken hover:text-ink; }
+  .rh-nav-link[aria-current="page"] { @apply bg-symbol text-paper; }
+  .rh-surface { @apply rounded-lg border border-edge bg-paper shadow-panel; }
+  .rh-page-title { @apply font-display text-[32px] font-semibold leading-tight tracking-tight text-ink sm:text-[38px]; }
+}
+@layer base {
+  button, a, input, select, summary { -webkit-tap-highlight-color: transparent; }
+  ::selection { background: var(--cap-symbol-blue-20); color: var(--cap-symbol-blue); }
+  html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
+    animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
+}
+@layer utilities {
+  html[data-density="compact"] table th, html[data-density="compact"] table td { padding-top: .375rem; padding-bottom: .375rem; }
+  .rh-unit-indicators.rh-unit-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 1280px) {
+    .rh-unit-indicators.rh-unit-indicators { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+    .rh-unit-indicators > div { border-left: 0; padding-left: 0; padding-right: 0; }
+    .rh-unit-indicators > div + div { border-top: 1px solid var(--hairline); padding-top: 1.25rem; }
   }
 }
