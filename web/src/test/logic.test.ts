@@ -4,7 +4,8 @@ import { RIBBON_ART } from '../art/ribbons'
 import { day, span, unitName } from '../lib'
 import { formatCell } from '../reports/format'
 import { buildReportCsv } from '../reports/exportCsv'
-import { cadetsOf, isReady, isWaiting, needsOf, oneAway, unitInsight } from '../unit/insight'
+import { cadetsOf, isReady, isWaiting, needsOf, oneAway, oneLevelAway, seniorsOf, unitInsight } from '../unit/insight'
+import { needs } from '../unit/SeniorsPage'
 import { REQ } from '../words'
 import { cadetRow, seniorRow } from './people'
 import src from '../../../server/src/domain/constants/cadetConstants.ts?raw'
@@ -26,6 +27,12 @@ describe('what a unit should do first', () => {
     expect(unitInsight([cadetRow({ todo: [] })], 'X').title).toBe('One cadet is ready to go up for promotion')
     expect(unitInsight([seniorRow({ eligible: true, open: [] })], 'X').title).toBe('One senior member meets every promotion requirement')
     expect(unitInsight([seniorRow()], 'Sample Squadron').title).toBe('Everyone in Sample Squadron is current')
+    expect(unitInsight([], 'Sample Squadron').title).toBe('No one is listed in Sample Squadron')
+  })
+  it('calls a senior one level away only when one level is left, and names each one that is', () => {
+    const [one, two] = seniorsOf([seniorRow({ missing: ['Level 3'] }), seniorRow({ nextGrade: 'Maj', missing: ['Level 3', 'Level 4'] })])
+    expect([oneLevelAway(one!), oneLevelAway(two!)]).toEqual([true, false])
+    expect(needs(two!.senior)).toBe('Maj needs Level 3 and Level 4')
   })
 })
 

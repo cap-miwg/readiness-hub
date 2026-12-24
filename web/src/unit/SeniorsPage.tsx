@@ -5,16 +5,15 @@ import { gradeWords, Insignia } from '../art/Insignia'
 import { count, day, plural, unitName } from '../lib'
 import { Section } from '../me/shared'
 import { Page } from '../shell/Page'
-import { seniorsOf, type SeniorRow } from './insight'
+import { oneLevelAway, seniorsOf, type SeniorRow } from './insight'
 import { byGrade, dueWords, Name, Names, shortName } from './parts'
 import { UnitHead, WithBoard } from './UnitHead'
 
 const RANKED = { NONE: 0, TECHNICIAN: 1, SENIOR: 2, MASTER: 3 } as const
 const RATING = { NONE: 'enrolled', TECHNICIAN: 'Technician', SENIOR: 'Senior', MASTER: 'Master' } as const
-const NEXT_LEVEL: Record<string, string> = { '2d Lt': 'Level 2 Part 1', '1st Lt': 'Level 2', TFO: 'Level 2', TSgt: 'Level 2', Capt: 'Level 3', SFO: 'Level 3', MSgt: 'Level 3', Maj: 'Level 4', SMSgt: 'Level 4', 'Lt Col': 'Level 5', CMSgt: 'Level 5' }
-/** "Maj needs Level 4, and time in grade until 9 Feb 2030" */
-function needs(s: SeniorRow['senior']): string {
-  const parts = [s.open.includes('level') && (NEXT_LEVEL[s.nextGrade ?? ''] ?? 'the next level'), s.open.includes('duty') && 'selection for the position', s.open.includes('membership') && 'six months as a member', s.open.includes('time') && `time in grade until ${day(s.earliest)}`].filter((x): x is string => !!x)
+/** "Maj needs Level 3, Level 4 and time in grade until 9 Feb 2030" */
+export function needs(s: SeniorRow['senior']): string {
+  const parts = [...(s.missing.length > 0 ? s.missing : [s.open.includes('level') && 'the next level']), s.open.includes('duty') && 'selection for the position', s.open.includes('membership') && 'six months as a member', s.open.includes('time') && `time in grade until ${day(s.earliest)}`].filter((x): x is string => !!x)
   return `${s.nextGrade} needs ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? 'a closer look'}`
 }
 
@@ -22,7 +21,7 @@ export function SeniorsPage() {
   return <WithBoard>{(b, u) => {
     const seniors = seniorsOf(b.members)
     const up = seniors.filter(s => s.senior.eligible), pending = seniors.filter(s => s.senior.pending)
-    const oneOff = seniors.filter(s => !s.senior.eligible && s.senior.nextGrade && s.senior.open.length === 1 && s.senior.open[0] === 'level')
+    const oneOff = seniors.filter(s => !s.senior.eligible && s.senior.nextGrade && oneLevelAway(s))
     const newer = seniors.filter(s => s.senior.level < 2)
     const title = seniors.length === 0 ? 'No senior members in this unit' : up.length > 0 ? `${count(up.length)} senior ${up.length === 1 ? 'member meets' : 'members meet'} every promotion requirement` : pending.length > 0 ? `${count(pending.length)} ${pending.length === 1 ? 'level is' : 'levels are'} waiting for approval` : oneOff.length > 0 ? `${count(oneOff.length)} ${oneOff.length === 1 ? 'member is' : 'members are'} one level from promotion` : 'Where every senior member stands'
     return (

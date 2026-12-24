@@ -8,7 +8,7 @@ import { Notices } from '../shell/Notices'
 import { Page } from '../shell/Page'
 import { LevelDetail } from './Details'
 import { SitDown, SitDownButton } from './SitDown'
-import { EmergencyServices, Gauges, RecordDate, Section, UnitLink } from './shared'
+import { EmergencyServices, Gauges, RecordDate, Section, turnoutWords, UnitLink } from './shared'
 
 export function SeniorPage({ r }: { r: MemberRecord }) {
   const s = r.senior
@@ -44,7 +44,7 @@ export function SeniorPage({ r }: { r: MemberRecord }) {
       {me && <Notices />}
       {(r.nextUp.length > 1 || !me) && <section className="band first"><div className="wrap"><div className="row between"><h2>{r.nextUp.length > 1 ? 'After that' : 'Sit down together'}</h2><SitDownButton self={me} /></div><ul className="ups">{r.nextUp.slice(1, 5).map(n => <Up key={n.title} n={n} />)}</ul></div></section>}
 
-      <Section tone="tint" title="Keep it current"><Gauges items={r.currency} /></Section>
+      <Section tone="tint" title="Keep it current" lead={turnoutWords(r) || undefined}><Gauges items={r.currency} /></Section>
 
       {s?.promotion && <Promotion p={s.promotion} />}
 

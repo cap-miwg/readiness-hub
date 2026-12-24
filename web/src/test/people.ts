@@ -8,10 +8,10 @@ export const cadetRow = (over: Partial<NonNullable<BoardMember['cadet']>> = {}, 
 })
 export const seniorRow = (over: Partial<NonNullable<BoardMember['senior']>> = {}, id = 900050): BoardMember => ({
   capid: id, first: 'Alex', last: `Example${id % 100}`, grade: '1st Lt', kind: 'senior', orgid: 1, duty: 'Safety Officer', due: [], es: { held: ['GES'], training: [] },
-  senior: { level: 2, working: 3, pending: false, nextGrade: 'Capt', eligible: false, open: ['level'], earliest: '2026-01-01', tracks: [], ...over },
+  senior: { level: 2, working: 3, pending: false, nextGrade: 'Capt', eligible: false, open: ['level'], earliest: '2026-01-01', missing: ['Level 3'], tracks: [], ...over },
 })
 
-const base = { asOf: '2026-12-01', duties: [], nextUp: [], currency: [], es: { held: [], training: [], expired: [], open: [] }, cadet: null, senior: null }
+const base = { asOf: '2026-12-01', turnout: { present: 8, logged: 9 }, duties: [], nextUp: [], currency: [], es: { held: [], training: [], expired: [], open: [] }, cadet: null, senior: null }
 const STEPS = ['C/Amn', 'C/A1C', 'C/SrA', 'C/SSgt', 'C/TSgt', 'C/MSgt', 'C/SMSgt', 'C/CMSgt', 'C/CMSgt', 'C/2d Lt', 'C/2d Lt', 'C/1st Lt', 'C/1st Lt', 'C/Capt', 'C/Capt', 'C/Capt', 'C/Maj', 'C/Maj', 'C/Maj', 'C/Lt Col', 'C/Col']
 
 export function cadetRecord(self: boolean, open: string[] = ['drillTest']): MemberRecord {

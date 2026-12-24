@@ -142,7 +142,7 @@ async function handleList(_req: FastifyRequest, reply: FastifyReply): Promise<vo
     [day],
   )
   const body: AnnouncementsResponse = {
-    announcements: res.rows.map(announcementOf).filter(a => announcementActiveOn(a, day)),
+    announcements: res.rows.map(announcementOf).filter(a => announcementActiveOn(a, day)).map(({ authorEmail: _author, ...a }) => a),
   }
   reply.send(body)
 }

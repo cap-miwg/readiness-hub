@@ -56,8 +56,17 @@ function UnitPicker({ u, keep, onClose }: { u: Use; keep: string; onClose: () =>
 /** Handles waiting and failure once, so the pages only describe the good case. */
 export function WithBoard({ children }: { children: (b: Board, u: Use) => ReactNode }) {
   const u = useBoard()
+  const [pick, setPick] = useState(false)
   const err = u.board.error ?? u.orgs.error
-  if (err) return <Page kind="unit" asOf={null}><div className="coat short"><div className="wrap hero"><h1>We couldn’t open this unit</h1><p className="sub">{err.message}</p></div></div></Page>
+  const empty = u.orgs.error?.status === 404
+  const unknown = !empty && (!u.valid || err?.status === 404 || err?.status === 400)
+  if (err || !u.valid) return (
+    <Page kind="unit" asOf={null}><div className="coat short"><div className="wrap hero"><div className="hero-copy">
+      <h1>{empty ? 'No records are loaded yet' : unknown ? 'That unit isn’t in these records' : 'We couldn’t open this unit'}</h1>
+      <p className="sub">{empty ? 'An administrator can load the first CAPWATCH file from the Admin page.' : unknown ? 'The address may be old, or the unit may belong to another wing.' : err?.message}</p>
+      <div className="row">{!unknown && <button type="button" className="btn light" onClick={() => { void u.orgs.refetch(); void u.board.refetch() }}>Try again</button>}{u.orgs.data && <button type="button" className="btn light" onClick={() => setPick(true)}>Choose a unit</button>}</div>
+    </div>{pick && <UnitPicker u={u} keep="" onClose={() => setPick(false)} />}</div></div></Page>
+  )
   if (!u.board.data) return <Page kind="unit" asOf={null}><div className="coat short" aria-busy="true"><div className="wrap hero"><p className="sub" role="status">Forming up…</p></div></div></Page>
   return <>{children(u.board.data, u)}</>
 }

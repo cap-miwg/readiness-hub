@@ -390,7 +390,7 @@ export interface Announcement {
 
 /** GET /api/announcements: active window only, newest first, limit 10. */
 export interface AnnouncementsResponse {
-  announcements: Announcement[]
+  announcements: Omit<Announcement, 'authorEmail'>[]
 }
 
 /** GET /api/admin/announcements: everything incl. archived and scheduled. */
@@ -863,6 +863,11 @@ export interface FeedbackRequest {
 export interface FeedbackResponse {
   ok: true
   id: number
+}
+
+/** GET /api/admin/feedback: the latest 100, newest first. */
+export interface AdminFeedbackResponse {
+  feedback: { id: number; at: string; name: string; email: string; category: string; title: string; body: string }[]
 }
 
 // --- Admin ---

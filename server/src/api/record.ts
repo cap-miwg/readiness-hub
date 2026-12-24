@@ -10,9 +10,10 @@ import { requireAuth } from '../auth/guard.js'
 import { buildDataset } from '../domain/dataset.js'
 import { loadMemberCadetDataset, loadMemberEsDataset, loadMemberLevelDataset } from '../domain/loadDataset.js'
 import {
-  cadetStandingOf, getAchievementRequirements, getApprovedAchievements, resolveApprovalDate,
+  cadetStandingOf, getAchievementRequirements, getApprovedAchievements, requiredTimeInGradeDays, resolveApprovalDate,
 } from '../domain/cadet.js'
-import { addCalendarDays, wholeMonthsBetween } from '../domain/dates.js'
+import { buildTrainingIndex, CADET_PROTECTION_CONFIG, protectionToday } from '../domain/cadetProtection.js'
+import { addCalendarDays, ageOn, wholeMonthsBetween } from '../domain/dates.js'
 import { assessEsPrerequisites, getEsAchievementTasks } from '../domain/es.js'
 import { ES_AGE_REQUIREMENTS } from '../domain/constants/index.js'
 import { calculateLevelsProgress, deriveLevelPathMap, type LevelsProgress } from '../domain/senior.js'
@@ -62,6 +63,11 @@ const fmt = (iso: string) => {
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+/** From the birthday, today. The birthday itself never leaves the server. */
+export const ageToday = (dob: Date | null, now: Date): number | null => (dob === null ? null : ageOn(dob, now))
+/** Not yet due, or came due after these records were pulled and may since have been done. */
+export const stillOpen = (until: string, asOf: string | null, now: Date): boolean => daysTo(until, now)! >= 0 || (asOf !== null && until >= asOf)
+
 const GRADE_FIX: Record<string, string> = {
   'C/2DLT': 'C/2d Lt', 'C/1STLT': 'C/1st Lt', 'C/LTCOL': 'C/Lt Col', 'C/LT COL': 'C/Lt Col', 'C/2D LT': 'C/2d Lt', 'C/1ST LT': 'C/1st Lt',
 }
@@ -69,7 +75,7 @@ export const tidyGrade = (g: string): string => g.trim().toUpperCase() === 'CADE
 
 interface MemberRow {
   capid: number; orgid: number; name_last: string; name_first: string; rank: string
-  joined: Date | null; expiration: Date | null; age_asof_compute: number | null
+  joined: Date | null; expiration: Date | null; dob: Date | null
   is_senior_scope: boolean; is_cadet_scope: boolean
   promotion: ComputedPromotion | null; es_summary: ComputedEsSummary | null; detail: ComputedMemberDetail
 }
@@ -96,6 +102,8 @@ async function cadetPath(m: MemberRow, now: Date, flights: { syllabus: string; d
     .filter(h => h.isPassed === true && h.dateTaken !== null)
     .sort((a, b) => b.dateTaken!.getTime() - a.dateTaken!.getTime())[0]
   const attained = isoDate(hfz?.dateTaken ?? null)
+  // Achievements 1 to 3 only ask that the test was taken (CAPR 60-1 5.4.5.3).
+  const taken = [...(ds.cadetHfzByCapid.get(m.capid) ?? [])].flatMap(h => (h.dateTaken === null ? [] : [h.dateTaken])).sort((a, b) => b.getTime() - a.getTime())[0]
   const validUntil = attained === null ? null : isoDate(addCalendarDays(hfz!.dateTaken!, 180))
 
   let next: CadetPath['next'] = null
@@ -113,7 +121,9 @@ async function cadetPath(m: MemberRow, now: Date, flights: { syllabus: string; d
         element: ELEMENT_OF[r.key as RequirementKey] as Exclude<(typeof ELEMENT_OF)[RequirementKey], 'time'>,
         label: plainRequirement(r.key as RequirementKey, nextId),
         done: r.completed,
-        note: r.key === 'physicalFitness' && attained !== null
+        note: r.key === 'physicalFitness' && nextId <= 3
+          ? (taken === undefined ? null : r.completed ? `Taken ${fmt(isoDate(taken)!)}, counts through ${fmt(isoDate(addCalendarDays(taken, 180))!)}` : `Last taken ${fmt(isoDate(taken)!)}. It counts for 180 days`)
+          : r.key === 'physicalFitness' && attained !== null
           ? (daysTo(validUntil, now)! >= 0 ? `Credit good through ${fmt(validUntil!)}` : `Last attained ${fmt(attained)}. Extensions and medical exemptions aren’t in these records`)
           : r.key === 'encampment' && r.completed && r.value ? r.value.replace(/^Completed on (\d{4}-\d\d-\d\d) at /, (_, d: string) => `${fmt(d)}, `) : null,
       }))
@@ -133,7 +143,7 @@ async function cadetPath(m: MemberRow, now: Date, flights: { syllabus: string; d
       fitness: { attained, validUntil, daysLeft: daysTo(validUntil, now) },
       flights: {
         powered: slot(POWERED), glider: slot(GLIDER), backSeat: flights.filter(f => Number(f.syllabus) === 99).length,
-        closed: (m.age_asof_compute ?? 0) >= 18,
+        closed: (ageToday(m.dob, now) ?? 0) >= 18,
       },
       activities,
     },
@@ -158,7 +168,7 @@ const LEVEL_META = {
 } as const
 
 /** The four promotion gates, evaluated today. */
-export function promotionToday(promotion: ComputedPromotion | null, now: Date): SeniorPath['promotion'] {
+export function promotionToday(promotion: ComputedPromotion | null, now: Date, who: { joined: Date | null; age: number | null } = { joined: null, age: null }): SeniorPath['promotion'] {
   const p = promotion?.kind === 'senior' ? promotion.details : null
   if (!p) return null
   const earliest = realDate(p.eligibleDate)
@@ -176,14 +186,16 @@ export function promotionToday(promotion: ComputedPromotion | null, now: Date): 
     key: 'duty', label: p.dutyReq, met: p.isDutyMet, have: null, need: null,
     detail: p.isDutyMet ? 'Holds the position' : POSITION_NOTE[p.dutyReq] ?? 'Not assigned',
   })
-  if (p.membershipMonthsRequired !== null) gates.push({
-    key: 'membership', label: 'Time as a member', met: p.isMembershipMet, have: Math.min(p.membershipMonthsCurrent, p.membershipMonthsRequired), need: p.membershipMonthsRequired,
-    detail: p.isMembershipMet ? 'Met' : `${p.membershipMonthsCurrent} of ${p.membershipMonthsRequired} months`,
-  })
-  return { nextGrade: p.nextRank, eligible: gates.every(g => g.met), earliest, gates, notes: p.notes ?? [] }
+  if (p.membershipMonthsRequired !== null) {
+    const need = p.membershipMonthsRequired, have = who.joined !== null ? wholeMonthsBetween(who.joined, now) : p.membershipMonthsCurrent
+    gates.push({ key: 'membership', label: 'Time as a member', met: have >= need, have: Math.min(have, need), need, detail: have >= need ? 'Met' : `${have} of ${need} months` })
+  }
+  // Flight Officer is the first grade only until 21; after that the same terms lead to 2d Lt (CAPR 35-5 7.4.1.1).
+  const nextGrade = p.nextRank === 'FO' && (who.age ?? 0) >= 21 ? '2d Lt' : p.nextRank
+  return { nextGrade, eligible: gates.every(g => g.met), earliest, gates, notes: p.notes ?? [] }
 }
 
-async function seniorPath(m: MemberRow): Promise<{ path: SeniorPath; openTasks: string[] }> {
+async function seniorPath(m: MemberRow, now: Date): Promise<{ path: SeniorPath; openTasks: string[] }> {
   const client = await pool.connect()
   let input
   try { input = await loadMemberLevelDataset(client, m.capid) } finally { client.release() }
@@ -214,7 +226,7 @@ async function seniorPath(m: MemberRow): Promise<{ path: SeniorPath; openTasks: 
     }
   }
 
-  const promotion = promotionToday(m.promotion, new Date())
+  const promotion = promotionToday(m.promotion, now, { joined: m.joined, age: ageToday(m.dob, now) })
   const order = { MASTER: 0, SENIOR: 1, TECHNICIAN: 2, NONE: 3 } as const
   const tracks: SeniorPath['tracks'] = (m.detail.senior?.tracks ?? [])
     .map(t => ({ name: trackName(t.name), rating: (t.level in order ? t.level : 'NONE') as keyof typeof order, since: realDate(t.date), hasDuty: t.hasDuty }))
@@ -233,8 +245,8 @@ const START_NEXT = ['GES', 'ICUT', 'GTM3', 'UDF', 'MRO', 'MSA', 'FLM', 'UAST', '
 
 export async function buildRecord(capid: number, self: boolean, now = new Date()): Promise<MemberRecord | null> {
   const mres = await pool.query<MemberRow>(
-    `SELECT capid, orgid, name_last, name_first, rank, joined, expiration, age_asof_compute, is_senior_scope, is_cadet_scope, promotion, es_summary, detail
-     FROM computed_member WHERE capid = $1`, [capid])
+    `SELECT c.capid, c.orgid, c.name_last, c.name_first, c.rank, c.joined, c.expiration, m.dob, c.is_senior_scope, c.is_cadet_scope, c.promotion, c.es_summary, c.detail
+     FROM computed_member c LEFT JOIN members m ON m.capid = c.capid WHERE c.capid = $1 LIMIT 1`, [capid])
   const m = mres.rows[0]
   if (!m) return null
 
@@ -252,8 +264,8 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
   try { esInput = await loadMemberEsDataset(esClient, capid) } finally { esClient.release() }
 
   const asOf = isoDate(meta.rows[0]?.d ?? null)
+  const age = ageToday(m.dob, now)
   const trainings = training.rows.map(t => ({ type: t.type_crs, completed: realDate(t.completed) }))
-  const latest = (re: RegExp) => trainings.filter(t => re.test(t.type) && t.completed).map(t => t.completed!).sort().pop() ?? null
 
   // Path
   let cadet: CadetPath | null = null
@@ -268,10 +280,16 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     cadet = r.path
     achievements = r.achievements
   } else {
-    if (m.is_senior_scope) ({ path: senior, openTasks } = await seniorPath(m))
+    if (m.is_senior_scope) ({ path: senior, openTasks } = await seniorPath(m, now))
     const ids: Record<string, number> = { 'WRIGHT BROTHERS': 4, MITCHELL: 10, EARHART: 14, EAKER: 20, SPAATZ: 21 }
     achievements = cadetAwards.rows.flatMap(a => (ids[a.award] ? [{ id: ids[a.award]!, approved: realDate(a.completed) }] : []))
   }
+
+  const seen = await pool.query<{ logged: number; present: number }>(
+    `SELECT count(*)::int AS logged, count(*) FILTER (WHERE a.present)::int AS present FROM attendance_attendees a
+     JOIN (SELECT DISTINCT attendance_log_id, start_date FROM attendance_meetings) m USING (attendance_log_id)
+     WHERE a.capid = $1 AND m.start_date > $2::date - 90 AND m.start_date <= $2::date`, [capid, asOf ?? isoDate(now)])
+  const turnout = seen.rows[0] && seen.rows[0].logged > 0 ? seen.rows[0] : null
 
   // Emergency services
   const es = buildDataset(esInput)
@@ -295,26 +313,28 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
   const byCode = new Map([...es.esAchievementById.values()].map(a => [splitQual(a.achv.trim()).code, a]))
   const open = START_NEXT.flatMap(code => {
     const a = byCode.get(code)
-    if (!a || have.has(a.achvId) || (m.age_asof_compute ?? 0) < (ES_AGE_REQUIREMENTS.get(a.achvId) ?? 0)) return []
+    if (!a || have.has(a.achvId) || (age ?? 0) < (ES_AGE_REQUIREMENTS.get(a.achvId) ?? 0)) return []
     return assessEsPrerequisites(es, a.achvId, capid, m.is_cadet_scope).eligible ? [{ achvId: a.achvId, ...splitQual(a.achv.trim()) }] : []
   })
 
   // Currency
   const currency: CurrencyItem[] = []
-  const push = (key: string, label: string, until: string | null, windowDays: number | null, note: string | null = null) => {
+  const push = (key: string, label: string, until: string | null, windowDays: number | null, note: string | null = null, firstTime = false) => {
     const daysLeft = daysTo(until, now)
     // Still good when CAPWATCH was pulled, past now: it may well have been renewed since.
     const state = daysLeft !== null && daysLeft < 0 && asOf !== null && until! >= asOf ? 'check' : stateOf(daysLeft)
-    currency.push({ key, label, state, until, daysLeft, windowDays, note })
+    currency.push({ key, label, state, until, daysLeft, windowDays, note, ...(firstTime ? { firstTime } : {}) })
   }
   push('membership', 'Membership', realDate(m.expiration), 365)
-  const age = m.age_asof_compute
-  const basic = latest(m.is_cadet_scope ? /^Cadet Protection - (Cadet|Basic) Course/i : /^Cadet Protection - Basic Course/i)
-  const advanced = latest(/^Cadet Protection - Advanced Course/i)
+  let firstCourseDue = false
   if (!m.is_cadet_scope || (age ?? 0) >= 17) {
-    // Advanced renews in lieu of Basic once Basic is on record (CAPR 60-2 3.2.4); every 12 months (3.2, 3.3).
-    const done = basic !== null && advanced !== null && advanced > basic ? advanced : basic ?? advanced
-    if (done) push('cadet-protection', 'Cadet Protection', addMonths(done, 12), 365, advanced !== null && advanced === done ? 'Advanced Course' : m.is_cadet_scope ? 'Cadet Course' : 'Basic Course')
+    // Renewal, Advanced in lieu of Basic, and the 60 days a new adult has are all settled in one place (CAPR 60-2 3.2, 3.3).
+    const index = buildTrainingIndex(training.rows.map(t => ({ capid, typeCrs: t.type_crs, completed: t.completed })))
+    const cp = protectionToday(index.get(capid), m.joined, !m.is_cadet_scope)
+    const until = cp.kind === 'none' ? null : isoDate(cp.until)
+    firstCourseDue = cp.kind === 'due-by' && stillOpen(until!, asOf, now)
+    if (cp.kind === 'credit') push('cadet-protection', 'Cadet Protection', until, 365, cp.renewedBy === 'advanced' ? 'Advanced Course' : m.is_cadet_scope ? 'Cadet Course' : 'Basic Course')
+    else if (firstCourseDue) push('cadet-protection', 'Cadet Protection', until, CADET_PROTECTION_CONFIG.newAdultGraceDays, 'New members have 60 days from joining', true)
     else currency.push({ key: 'cadet-protection', label: 'Cadet Protection', state: m.is_cadet_scope && (age ?? 0) < 18 ? 'open' : 'missing', until: null, daysLeft: null, windowDays: 365, note: m.is_cadet_scope ? 'Due before turning 18' : 'Not on record' })
   }
   for (const q of [...held, ...expired].filter(q => q.until !== null)) push(`es-${q.achvId}`, q.code || q.name, q.until, 1095, q.code ? q.name : null)
@@ -324,7 +344,8 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
   const nextUp: NextUp[] = []
   const thing = (c: CurrencyItem) => (c.key === 'membership' ? (self ? 'your membership' : 'their membership') : c.key === 'cadet-protection' ? 'Cadet Protection training' : c.note ?? c.label)
   for (const c of currency) {
-    if (c.state === 'overdue') nextUp.push({ tone: 'act', title: `Renew ${thing(c)}`, detail: `Ran out ${fmt(c.until!)}.` })
+    if (c.key === 'cadet-protection' && firstCourseDue) nextUp.push({ tone: 'act', title: `Complete ${thing(c)}`, detail: c.state === 'check' ? `It was due ${fmt(c.until!)}, after these records were pulled.` : `Due ${fmt(c.until!)}, 60 days after joining.` })
+    else if (c.state === 'overdue') nextUp.push({ tone: 'act', title: `Renew ${thing(c)}`, detail: `Ran out ${fmt(c.until!)}.` })
     else if (c.state === 'check') nextUp.push({ tone: 'act', title: `Check that ${thing(c)} is renewed`, detail: `It came due ${fmt(c.until!)}, after these records were pulled.` })
     else if (c.state === 'soon') nextUp.push({ tone: 'act', title: `Renew ${thing(c)}`, detail: `Runs out ${fmt(c.until!)}, ${plural(c.daysLeft!, 'day')} from now.` })
     else if (c.state === 'missing') nextUp.push({ tone: 'act', title: `Complete ${thing(c)}`, detail: 'Not on record.' })
@@ -353,6 +374,7 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
       joined: realDate(m.joined), self,
     },
     asOf,
+    turnout,
     duties,
     ribbons: ribbonsOnRecord({ isCadet: m.is_cadet_scope, training: trainings, seniorAwards: seniorAwards.rows.map(a => ({ award: a.award, completed: realDate(a.completed) })), achievements, rating: best?.rating ?? 'NONE', ratingSince: senior?.tracks.filter(t => t.rating !== 'NONE').map(t => t.since).filter((d): d is string => d !== null).sort()[0] ?? null }),
     nextUp, currency,
@@ -384,11 +406,14 @@ async function handleStep(req: FastifyRequest, reply: FastifyReply): Promise<voi
   const ds = buildDataset(input)
   const approved = getApprovedAchievements(ds, capid)
   const def = CADET_STEPS[id - 1]!
-  const reqs = getAchievementRequirements(ds, capid, id, null, new Date()).requirements.filter(r => ELEMENT_OF[r.key as RequirementKey] !== 'time')
+  const now = new Date()
+  const { nextAchievement, timeInGrade } = cadetStandingOf(ds, capid, now)
+  const wait = requiredTimeInGradeDays(ds, capid, id)
+  const reqs = getAchievementRequirements(ds, capid, id, null, now).requirements.filter(r => ELEMENT_OF[r.key as RequirementKey] !== 'time')
   reply.send({
     name: def.honors ? `${def.name}, ${def.honors}` : def.name, approved: approved.includes(id),
     plain: [...reqs.map(r => ({ key: r.key, label: plainRequirement(r.key as RequirementKey, id), done: r.completed, note: null })),
-      ...(id === 1 || id === 21 ? [] : [{ key: 'time', label: 'Eight weeks since the last step', done: approved.includes(id), note: null }])],
+      ...(wait === 0 ? [] : [{ key: 'time', label: wait === 28 ? 'Four weeks since the last step, with the accelerated waiver' : 'Eight weeks since the last step', done: approved.includes(id) || (id === nextAchievement && timeInGrade.isEligible), note: null }])],
   })
 }
 

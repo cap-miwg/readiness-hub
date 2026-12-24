@@ -8,8 +8,11 @@ declare module 'fastify' {
   }
 }
 
+// Every refusal below returns the reply. That is what tells Fastify to stop;
+// sending without returning it can let the handler run as well.
+
 /** preHandler: 401 JSON unless a live session exists; attaches req.rhSession. */
-export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {
   const id = req.cookies[SESSION_COOKIE]
   if (id) {
     const session = await readSession(id)
@@ -18,17 +21,16 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Pro
       return
     }
   }
-  reply.code(401).send({ error: 'unauthorized' })
+  return reply.code(401).send({ error: 'unauthorized' })
 }
 
 /** preHandler, ordered after requireAuth: 403 JSON unless the session is admin. */
-export async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+export async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {
   if (!req.rhSession) {
-    reply.code(401).send({ error: 'unauthorized' })
-    return
+    return reply.code(401).send({ error: 'unauthorized' })
   }
   if (req.rhSession.role !== 'admin') {
-    reply.code(403).send({ error: 'admin required' })
+    return reply.code(403).send({ error: 'admin required' })
   }
 }
 
@@ -89,7 +91,7 @@ export function csrfDecision(input: CsrfInput): CsrfResult {
 /** Global onRequest hook enforcing csrfDecision for every route. */
 export function csrfProtect(baseUrl: string) {
   const baseHost = new URL(baseUrl).host
-  return async function csrfHook(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  return async function csrfHook(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {
     const csrfHeader = req.headers['x-rh-csrf']
     const result = csrfDecision({
       method: req.method,
@@ -101,7 +103,7 @@ export function csrfProtect(baseUrl: string) {
       requestHost: req.headers.host,
     })
     if (!result.ok) {
-      reply.code(403).send({ error: result.reason })
+      return reply.code(403).send({ error: result.reason })
     }
   }
 }

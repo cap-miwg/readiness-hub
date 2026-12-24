@@ -1,7 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import type {
-  FeedbackRequest,
-  FeedbackResponse,
   MeResponse,
   MetaResponse,
   OrgsResponse,
@@ -62,18 +60,21 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
     body = JSON.stringify(opts.body)
   }
 
+  // Meeting-night signal can stall a request forever. Give up in time to offer another try.
+  const giveUp = new AbortController()
+  const timer = setTimeout(() => giveUp.abort(), method === 'GET' ? 30_000 : 120_000)
+  opts.signal?.addEventListener('abort', () => giveUp.abort(), { once: true })
+  const lost = (err: unknown): Error => {
+    if (opts.signal?.aborted) return err instanceof Error ? err : new Error('Cancelled')
+    return new ApiError(0, giveUp.signal.aborted ? 'This is taking too long. Check your connection and try again.' : 'Could not reach the Hub. Check your connection and try again.')
+  }
+
   let res: Response
   try {
-    res = await fetch(path, {
-      method,
-      headers,
-      body,
-      credentials: 'same-origin',
-      signal: opts.signal,
-    })
+    res = await fetch(path, { method, headers, body, credentials: 'same-origin', signal: giveUp.signal })
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err
-    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+    clearTimeout(timer)
+    throw lost(err)
   }
 
   if (res.status === 401 && !opts.skipAuthRedirect) {
@@ -84,6 +85,7 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
     let parsed: unknown = null
     let message = `Request failed (${res.status} ${res.statusText})`
     const text = await res.text().catch(() => '')
+    clearTimeout(timer)
     if (text) {
       try {
         parsed = JSON.parse(text)
@@ -95,8 +97,13 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
     throw new ApiError(res.status, message, parsed)
   }
 
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  try {
+    return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  } catch (err) {
+    throw lost(err)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Query keys, exported so pages and mutations can invalidate consistently. */
@@ -195,10 +202,3 @@ export async function logout(): Promise<void> {
   await apiFetch<unknown>('/auth/logout', { method: 'POST', skipAuthRedirect: true })
 }
 
-/**
- * POST /api/feedback. Stored server-side and mirrored to a GitHub issue when
- * the deployment has a token; rate limited (429) at 5/hour per user.
- */
-export async function submitFeedback(request: FeedbackRequest): Promise<FeedbackResponse> {
-  return apiFetch<FeedbackResponse>('/api/feedback', { method: 'POST', body: request })
-}

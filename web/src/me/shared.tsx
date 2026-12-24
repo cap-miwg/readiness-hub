@@ -43,7 +43,7 @@ export function Gauges({ items }: { items: readonly CurrencyItem[] }) {
             <div className="g-top"><strong>{c.key.startsWith('es-') && c.note ? c.note : c.label}</strong><span className="state"><Icon size={18} aria-hidden />{word}</span></div>
             <div className="tank" aria-hidden><i style={{ width: `${pct}%` }} /></div>
             <div className="g-sub">
-              <span>{c.until ? `${c.state === 'check' ? 'Came due' : c.daysLeft! < 0 ? 'Ran out' : 'Good through'} ${day(c.until)}` : c.note}</span>
+              <span>{c.until ? `${c.state === 'check' ? 'Came due' : c.daysLeft! < 0 ? 'Ran out' : c.firstTime ? 'First course due by' : 'Good through'} ${day(c.until)}` : c.note}</span>
               <span>{c.until && c.daysLeft! >= 0 && `${span(c.daysLeft!)} left`}</span>
             </div>
           </li>
@@ -51,6 +51,11 @@ export function Gauges({ items }: { items: readonly CurrencyItem[] }) {
       })}
     </ul>
   )
+}
+
+/** "Marked present at 8 of 9 logged meetings" */
+export function turnoutWords(r: MemberRecord): string {
+  return r.turnout ? `Marked present at ${r.turnout.present} of the ${r.turnout.logged} meetings logged in the 90 days before ${day(r.asOf, 'long')}.` : ''
 }
 
 export function UnitLink({ r }: { r: MemberRecord }) {
@@ -90,7 +95,7 @@ export function EmergencyServices({ r }: { r: MemberRecord }) {
         <h3>Qualified</h3>
         <ul className="quals">
           {es.held.map(q => <li key={q.achvId}><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{q.until ? `to ${day(q.until)}` : 'no expiration'}</em></li>)}
-          {es.expired.map(q => <li key={q.achvId} className="out"><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{q.until ? `expired ${day(q.until)}` : 'expired'}</em></li>)}
+          {es.expired.map(q => <li key={q.achvId} className="out"><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{!q.until ? 'expired' : r.asOf && q.until >= r.asOf ? `came due ${day(q.until)}, check eServices` : `expired ${day(q.until)}`}</em></li>)}
         </ul>
       </div>
       {es.open.length > 0 && (

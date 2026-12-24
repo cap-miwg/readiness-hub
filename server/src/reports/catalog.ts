@@ -224,7 +224,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'approaching-age-milestone',
       title: 'Cadets - Approaching Age 18 or 21',
       description:
-        'Cadets who turn 18 or 21 within the next 180 days: plan for transitions and age-outs',
+        'Cadets who turn 18 or 21 in the next six months or so, to plan transitions and age-outs',
       icon: 'Calendar',
       accent: 'amber',
       tags: ['cadet', 'membership', 'readiness'],

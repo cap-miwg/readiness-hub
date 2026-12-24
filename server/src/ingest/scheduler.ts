@@ -235,7 +235,13 @@ export interface IngestHealth {
   authFailure: boolean
 }
 
-/** For /healthz wiring so a free uptime monitor can alert on staleness. */
+/** For an uptime monitor: are the member records recent, and is the nightly login still working? */
+export async function recordsHealth(): Promise<IngestHealth & { stale: boolean; staleAfterHours: number }> {
+  const { loadStaleHours } = await import('../api/meta.js')
+  const [health, staleAfterHours] = await Promise.all([getIngestHealth(), loadStaleHours()])
+  return { ...health, staleAfterHours, stale: health.authFailure || health.staleHours === null || health.staleHours > staleAfterHours }
+}
+
 export async function getIngestHealth(): Promise<IngestHealth> {
   const runRes = await pool.query(LATEST_CAPWATCH_RUN_SQL)
   const row = runRes.rows[0] as { finished_at: Date; download_date: Date | null } | undefined

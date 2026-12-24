@@ -49,6 +49,8 @@ export interface BoardMember {
     /** Gates still open: time, level, duty, membership. */
     open: string[]
     earliest: string | null
+    /** Levels (or parts) still to finish for the next grade. */
+    missing: string[]
     tracks: { name: string; rating: 'NONE' | 'TECHNICIAN' | 'SENIOR' | 'MASTER' }[]
   }
 }
@@ -87,6 +89,8 @@ export interface Board {
   asOf: string | null
   members: BoardMember[]
   units: BoardUnit[]
+  /** Teams these members could fill today, each person counted once per team. */
+  teams: { ground: number; udf: number; aircrew: number; suas: number }
   /** Oldest first. */
   strength: { month: string; senior: number; cadet: number }[]
 }

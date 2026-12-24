@@ -13,6 +13,9 @@ export const isWaiting = (c: CadetRow): boolean => c.cadet.step < 21 && c.cadet.
 /** One requirement away, with the time in grade already served. */
 export const oneAway = (c: CadetRow): boolean => c.cadet.todo.length === 1 && c.cadet.timeMet
 
+/** Everything for the next grade is done except one level, or one part of one. */
+export const oneLevelAway = (s: SeniorRow): boolean => s.senior.open.length === 1 && s.senior.open[0] === 'level' && s.senior.missing.length === 1
+
 export interface Need { key: string; label: string; offer: string; all: CadetRow[]; last: CadetRow[] }
 
 /** Every open requirement, most useful first: what would promote the most cadets, then what the most cadets need. */
@@ -33,6 +36,7 @@ export interface Insight { title: string; detail: string }
 
 /** The one sentence a commander would want first. */
 export function unitInsight(members: readonly BoardMember[], label: string): Insight {
+  if (members.length === 0) return { title: `No one is listed in ${label}`, detail: 'If that’s wrong, the unit’s roster in eServices is the place to check.' }
   const cadets = cadetsOf(members), seniors = seniorsOf(members)
   const ready = cadets.filter(isReady), best = needsOf(cadets).find(n => n.last.length > 0)
   if (best && best.last.length >= Math.max(1, ready.length)) {

@@ -119,6 +119,8 @@ export interface CurrencyItem {
   /** Length of the validity window in days, for the gauge. */
   windowDays: number | null
   note: string | null
+  /** Never done yet; `until` is the day it is due by. */
+  firstTime?: boolean
 }
 
 export interface EsQual {
@@ -159,6 +161,8 @@ export interface MemberRecord {
   }
   /** CAPWATCH extract date the record reflects. */
   asOf: string | null
+  /** Meetings the unit logged in the 90 days before the records were pulled; null when it logged none. */
+  turnout: { present: number; logged: number } | null
   duties: { title: string; assistant: boolean; unit: string; since: string | null }[]
   ribbons: RibbonOnRecord[]
   nextUp: NextUp[]

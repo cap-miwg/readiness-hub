@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AdminAnnouncementsResponse, AdoptionResponse, AuditResponse, IngestResponse, IngestRunSummary, MetaResponse, UsageResponse } from '@shared/contracts'
+import type { AdminAnnouncementsResponse, AdminFeedbackResponse, AdoptionResponse, AuditResponse, IngestResponse, IngestRunSummary, MetaResponse, UsageResponse } from '@shared/contracts'
 import { apiFetch, ApiError, useMe } from '../api/client'
 import { plural } from '../lib'
 import { Section } from '../me/shared'
@@ -21,7 +21,7 @@ export function AdminPage() {
   if (!me.data) return <Plain title="">Opening…</Plain>
   return (
     <Page asOf={null}><div className="coat short"><div className="wrap hero wide"><div className="hero-copy"><h1>Run the Hub</h1><p className="sub">Load records, post a notice, and see how it’s being used.</p></div></div></div>
-      <Data allowed={me.data.ingestAllowed !== false} /><Announce /><Usage /><Accounts /><Log /></Page>
+      <Data allowed={me.data.ingestAllowed !== false} /><Announce /><Heard /><Usage /><Accounts /><Log /></Page>
   )
 }
 
@@ -73,6 +73,21 @@ function Announce() {
         </form>
         <ul className="log">{list.data?.announcements.filter(a => !a.archived).map(a => <li key={a.id}><b>{a.title}</b><span>{a.body}</span><button type="button" className="link" onClick={() => del.mutate(a.id)}>Take it down</button></li>)}{list.data?.announcements.length === 0 && <li>Nothing posted.</li>}</ul>
       </div>
+    </Section>
+  )
+}
+
+const ABOUT: Record<string, string> = { bug: 'Something wrong', feature: 'An idea', question: 'A question' }
+/** What people sent from the link at the bottom of every page. */
+function Heard() {
+  const q = useQuery<AdminFeedbackResponse>({ queryKey: ['admin-feedback'], queryFn: () => apiFetch('/api/admin/feedback') })
+  const [all, setAll] = useState(false)
+  if (!q.data) return null
+  const list = q.data.feedback
+  return (
+    <Section title="What people told us" lead={list.length > 0 ? undefined : 'Nothing yet. Notes sent from the bottom of any page land here.'}>
+      <ul className="log">{(all ? list : list.slice(0, 5)).map(f => <li key={f.id}><b>{f.title}</b> {ABOUT[f.category] ?? 'Other'}, {when(f.at)}<span className="said">{f.body}</span><span>{f.name}, <a href={`mailto:${f.email}`}>{f.email}</a></span></li>)}</ul>
+      {!all && list.length > 5 && <button type="button" className="btn quiet" onClick={() => setAll(true)}>Show all {list.length}</button>}
     </Section>
   )
 }

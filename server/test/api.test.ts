@@ -12,11 +12,9 @@ import {
   capidFromEmail,
   daysSince,
   deriveSetRated,
-  fencedBlock,
   nextReqSummaryOf,
   isCommandHqType,
   isoDate,
-  issueTitleOf,
   normalizeUnit,
   parentEmailOf,
   parseBoolParam,
@@ -449,22 +447,6 @@ describe('feedback rate limiting and Markdown neutralization', () => {
     expect(limiter.wouldAllow('u', 1)).toBe(true)
     limiter.record('u', 2)
     expect(limiter.wouldAllow('u', 3)).toBe(false)
-  })
-
-  it('fences user text with a longer fence than any backtick run inside', () => {
-    const hostile = 'before\n```\n@everyone do things\n```\nafter'
-    const fenced = fencedBlock(hostile)
-    expect(fenced.startsWith('````text\n')).toBe(true)
-    expect(fenced.endsWith('\n````')).toBe(true)
-    expect(fencedBlock('plain')).toBe('```text\nplain\n```')
-  })
-
-  it('issue titles strip newlines and backticks and cap length', () => {
-    const title = issueTitleOf('bug', 'line one\nline two `code`' + 'x'.repeat(300))
-    expect(title.startsWith('Feedback (bug): line one line two code')).toBe(true)
-    expect(title.length).toBeLessThanOrEqual('Feedback (bug): '.length + 120)
-    expect(title).not.toContain('\n')
-    expect(title).not.toContain('`')
   })
 })
 

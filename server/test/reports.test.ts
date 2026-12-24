@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { listReportMeta, REPORTS_BY_ID, REPORT_DEFINITIONS } from '../src/reports/catalog.js'
 import {
+  ADMIN_ONLY_FIELDS,
   generateApproachingAgeMilestoneReport,
   generateLogisticsReport,
   generateMembershipLapseReport,
@@ -11,6 +12,7 @@ import {
 } from '../src/reports/generators.js'
 import { emptyReportData, type JsonLevelsProgress, type ReportData, type ReportMember } from '../src/reports/types.js'
 import type { LevelId } from '../src/domain/constants/index.js'
+import { ageMilestoneQuarter } from '../src/domain/timeSensitive.js'
 
 const ASOF = new Date(2026, 7, 29)
 
@@ -282,6 +284,37 @@ describe('recent promotions keyed on CadetRank.RankDate (v1 parity)', () => {
   })
 })
 
+describe('what every member can see in a report', () => {
+  const cadet = member(900007, { orgid: 200, rank: 'C/SrA', memberType: 'CADET', isCadetScope: true, isSeniorScope: false, ageAsofCompute: 17, ageMilestone: 18, ageMilestoneQuarter: { age: 18, label: 'January to March 2027' }, dobYear: 2009, dob: new Date(2009, 0, 9) })
+  const build = (role: 'viewer' | 'admin') => REPORT_DEFINITIONS.map(def => {
+    const data = fixtureData({ members: [cadet], role })
+    data.emails.set(900007, 'robin.sample@example.org')
+    data.committees = [{ capid: 900007, committee: 'CAC', chair: '1', orgid: 200 }]
+    data.cacDuties = [{ capid: 900007, duty: 'Cadet Advisory Council Rep.', orgid: 200 }]
+    return { id: def.meta.id, out: def.generate(data) }
+  })
+  it('never includes an age, a birthday or an address, in any report', () => {
+    for (const { id, out } of build('viewer')) {
+      const keys = new Set([...out.columns.map(c => c.key), ...out.rows.flatMap(r => Object.keys(r))])
+      for (const k of ADMIN_ONLY_FIELDS) expect([id, k, keys.has(k)]).toEqual([id, k, false])
+      expect([id, /@example\.org|2009-01-09/.test(JSON.stringify(out))]).toEqual([id, false])
+    }
+  })
+  it('still gives administrators the fields they need', () => {
+    const keys = new Set(build('admin').flatMap(r => r.out.columns.map(c => c.key)))
+    expect(['age', 'currentAge', 'email'].every(k => keys.has(k))).toBe(true)
+  })
+  it('tells a milestone birthday only by its quarter, which holds still until the quarter ends', () => {
+    const dob = new Date(2009, 1, 14)
+    const seen = (y: number, m: number, d: number) => ageMilestoneQuarter(dob, new Date(y, m, d))
+    expect(seen(2026, 5, 30)).toBeNull()
+    expect(seen(2026, 6, 1)).toEqual({ age: 18, label: 'January to March 2027' })
+    expect(seen(2027, 1, 13)).toEqual(seen(2027, 1, 15))
+    expect(seen(2027, 2, 31)).toEqual({ age: 18, label: 'January to March 2027' })
+    expect(seen(2027, 3, 1)).toBeNull()
+  })
+})
+
 describe('approaching age 18/21 DOB gating', () => {
   const cadet = member(20, {
     memberType: 'CADET',
@@ -291,19 +324,21 @@ describe('approaching age 18/21 DOB gating', () => {
     dobYear: 2008,
     ageAsofCompute: 17,
     ageMilestone: 18,
+    ageMilestoneQuarter: { age: 18, label: 'October to December 2026' },
     dob: new Date(2008, 10, 15),
   })
 
   it('omits the DOB column and values for viewers', () => {
-    const data = fixtureData({ members: [cadet], role: 'viewer' })
+    const data = fixtureData({ members: [{ ...cadet, ageMilestone: null, ageMilestoneQuarter: { age: 18, label: 'January to March 2027' } }], role: 'viewer' })
     const result = generateApproachingAgeMilestoneReport(data)
     expect(result.rows).toHaveLength(1)
+    expect(result.rows[0]).toMatchObject({ milestoneLabel: 'Age 18', quarter: 'January to March 2027' })
+    expect(result.rows[0]).not.toHaveProperty('currentAge')
     expect(result.columns.map(c => c.key)).not.toContain('dob')
     expect(result.columns.map(c => c.key)).not.toContain('milestoneDate')
     const row = result.rows[0] as Record<string, unknown>
     expect(row['milestone']).toBe(18)
-    // The age today, not the age reached some time this year.
-    expect(row['currentAge']).toBe(17)
+    expect(row).not.toHaveProperty('currentAge')
     expect(row).not.toHaveProperty('dob')
     expect(row).not.toHaveProperty('milestoneDate')
     expect(row).not.toHaveProperty('daysUntil')

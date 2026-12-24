@@ -20,7 +20,8 @@ import {
   MILESTONE_EXAM_TASKS,
   type LevelId,
 } from '../domain/constants/index.js'
-import { ageMilestoneWithin } from '../domain/timeSensitive.js'
+import { ageOn } from '../domain/dates.js'
+import { ageMilestoneQuarter, ageMilestoneWithin } from '../domain/timeSensitive.js'
 import { deriveLevelPathMap } from '../domain/senior.js'
 import type { PlGroupRow, PlPathRow, PlTaskRow } from '../domain/dataset.js'
 import { isModeratedTaskForLevel } from './helpers.js'
@@ -362,19 +363,23 @@ export async function loadReportData(
 
   const scopeParam = [scope.scopeOrgids]
 
-  if (need.has('ageMilestones')) {
-    // The flag needs the real birthday, so it is worked out here and only the
-    // flag travels on. The date itself is kept for admins alone
-    // (docs/ARCHITECTURE.md, PII posture).
-    const res = await pool.query<{ capid: number; dob: Date | null }>(
-      `SELECT m.capid, m.dob FROM members m WHERE m.capid IN ${SCOPE_CAPIDS}`,
-      scopeParam,
-    )
-    const dobByCapid = new Map(res.rows.map(r => [r.capid, r.dob]))
-    for (const m of data.members) {
-      const dob = dobByCapid.get(m.capid) ?? null
+  // Ages come from the birthday today, not from the last load. The birthday
+  // stays here: only an administrator's age report carries it any further
+  // (docs/ARCHITECTURE.md, Privacy).
+  const births = await pool.query<{ capid: number; dob: Date | null }>(
+    `SELECT capid, dob FROM members WHERE capid IN ${SCOPE_CAPIDS}`,
+    scopeParam,
+  )
+  const dobByCapid = new Map(births.rows.map(r => [r.capid, r.dob]))
+  for (const m of data.members) {
+    const dob = dobByCapid.get(m.capid) ?? null
+    if (dob !== null) m.ageAsofCompute = ageOn(dob, scope.asOf)
+    if (!need.has('ageMilestones')) continue
+    if (scope.role === 'admin') {
       m.ageMilestone = ageMilestoneWithin(dob, scope.asOf)
-      if (scope.role === 'admin') m.dob = dob
+      m.dob = dob
+    } else {
+      m.ageMilestoneQuarter = ageMilestoneQuarter(dob, scope.asOf)
     }
   }
 
@@ -769,7 +774,7 @@ export async function loadReportData(
       data.extraMembers = res.rows.map(r => mapMember(r, noFlags))
     }
 
-    if (cacCapids.size > 0) {
+    if (cacCapids.size > 0 && scope.role === 'admin') {
       // Primary EMAIL contact first, any EMAIL as fallback (v1 Index.html:740-757).
       const res = await pool.query<{ capid: number; priority: string | null; contact: string | null }>(
         `SELECT capid, priority, contact FROM mbr_contact

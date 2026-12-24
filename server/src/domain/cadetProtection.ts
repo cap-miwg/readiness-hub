@@ -3,7 +3,8 @@
  * incorporated). One implementation: the cadet promotion engine, the training
  * reports and the Quality Unit Award all read it, so they cannot disagree.
  */
-import { addCalendarMonths } from './dates.js'
+import { addCalendarDays, addCalendarMonths } from './dates.js'
+
 /** The three Training.txt columns the index needs. */
 export interface TrainingRecord {
   capid: number
@@ -91,6 +92,20 @@ export function basicCreditOf(entry: TrainingEntry | undefined): BasicCredit | n
   return entry.advanced !== null && entry.advanced > entry.basic
     ? { date: entry.advanced, renewedBy: 'advanced' }
     : { date: entry.basic, renewedBy: 'basic' }
+}
+
+export type ProtectionToday =
+  | { kind: 'credit'; until: Date; renewedBy: BasicCredit['renewedBy'] }
+  /** A new adult inside, or just past, the 60 days from joining. */
+  | { kind: 'due-by'; until: Date }
+  | { kind: 'none' }
+
+/** Where someone stands today. The member page and the unit pages both ask here. */
+export function protectionToday(entry: TrainingEntry | undefined, joined: Date | null, isSenior: boolean): ProtectionToday {
+  const credit = basicCreditOf(entry)
+  if (credit !== null) return { kind: 'credit', until: trainingValidUntil(credit.date), renewedBy: credit.renewedBy }
+  if (isSenior && joined !== null) return { kind: 'due-by', until: addCalendarDays(joined, CADET_PROTECTION_CONFIG.newAdultGraceDays) }
+  return { kind: 'none' }
 }
 
 export function trainingValidUntil(completed: Date): Date {

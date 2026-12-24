@@ -37,7 +37,7 @@ Then edit the settings file it wrote:
 | `ALLOWED_DOMAINS` | your wing's domain |
 | `ADMIN_EMAILS` | at least two people |
 | `CAPWATCH_ORGID` | your wing's ORGID (not its charter number; see [CAPWATCH.md](CAPWATCH.md)) |
-| `ESERVICES_USERNAME`, `ESERVICES_PASSWORD` | the member who downloads CAPWATCH |
+| `ESERVICES_USERNAME`, `ESERVICES_PASSWORD` | the member who downloads CAPWATCH. Put the password in single quotes: a `$` in it is misread otherwise |
 
 Put the official logo files in `brand/` (see `brand/README.md`).
 
@@ -51,9 +51,12 @@ That adds HTTPS with a certificate that renews itself, and a rolling week of bac
 
 ## Keeping it going
 
-- **Watch one address.** `https://<your name>/healthz` reports the age of the records. Point a free uptime monitor at it. If the age keeps growing, the CAPWATCH login has usually lapsed: the annual security course, the attestation, or a changed password.
+- **Watch one address.** Point a free uptime monitor at `https://<your name>/healthz/records`. It answers normally while the Hub is up and its records are recent, and fails when either stops being true. When the records go stale, the CAPWATCH login has usually lapsed: the annual security course, the attestation, or a changed password. (`/healthz` checks only that the Hub and its database are up.)
+- **Read what people tell you.** Notes sent from the bottom of any page are listed under Admin. They stay on your server.
 - **Updates.** Check out a release tag, then run the start command again with `--build`. The database upgrades itself.
 - **Two people, always.** Two admins and, ideally, two members with CAPWATCH permission.
+- **When someone leaves.** Taking a name off `ADMIN_EMAILS` and running the start command again removes their admin access at once. Suspending a Google account stops new sign-ins, but a session already open can last up to 30 days. To end it now, use **Sign everyone out** under Admin.
+- **Keep a copy somewhere else.** The nightly backups sit on the same disk as the Hub, so they don't survive losing the machine. Turn on your provider's scheduled disk snapshots, or copy `backups/` to storage only the two admins can open. Those files hold member data.
 - **If the server dies.** Set up a new one, restore the settings file, and load the latest CAPWATCH file. That is a complete recovery apart from notices, feedback and the activity log, which are in the nightly backup and restore with `pg_restore`.
 
 ## Local preview

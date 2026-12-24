@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { CookieSerializeOptions } from '@fastify/cookie'
+import { config } from '../config.js'
 import { pool } from '../db/pool.js'
 import type { Role } from '../shared/contracts.js'
 
@@ -65,12 +66,22 @@ interface DbSessionRow {
   expires_at: Date
 }
 
+/**
+ * Who is an administrator is settled on every request from ADMIN_EMAILS, not
+ * from what was true at sign-in, so taking someone off the list works at once.
+ * Dev mode has no list; its fixed users carry their own role.
+ */
+export function roleNow(email: string, storedRole: string): Role {
+  if (config.AUTH_MODE === 'dev') return storedRole === 'admin' ? 'admin' : 'viewer'
+  return config.adminEmails.includes(email.trim().toLowerCase()) ? 'admin' : 'viewer'
+}
+
 function fromDb(row: DbSessionRow): SessionRow {
   return {
     id: row.id,
     email: row.email,
     name: row.name,
-    role: row.role === 'admin' ? 'admin' : 'viewer',
+    role: roleNow(row.email, row.role),
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
     expiresAt: row.expires_at,

@@ -65,6 +65,8 @@ function Member() {
   if (q.isPending) return <Plain title="">Opening the record…</Plain>
   if (q.isError) return q.error.status === 404 && !capid
     ? <Plain title="We couldn’t match your sign-in to a member">Your account isn’t tied to a CAP ID in the current records. You can still use the menu to look up your squadron or find a member.</Plain>
-    : <Plain title="We couldn’t open that record">{q.error.message}</Plain>
+    : q.error.status === 404 || q.error.status === 400
+      ? <Plain title="That member isn’t in these records">They may have moved to another wing or let their membership lapse. Use Find a member in the menu to look by name.</Plain>
+      : <Plain title="We couldn’t open that record" onRetry={() => void q.refetch()}>{q.error.message}</Plain>
   return q.data.cadet ? <CadetPage key={q.data.member.capid} r={q.data} /> : <SeniorPage key={q.data.member.capid} r={q.data} />
 }

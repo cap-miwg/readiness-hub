@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CadetPage } from '../me/CadetPage'
 import { SeniorPage } from '../me/SeniorPage'
+import { Oops, reloadForUpdate } from '../shell/Oops'
 import { cadetRecord, seniorRecord } from './people'
 
 const show = (el: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{el}</MemoryRouter></QueryClientProvider>)
@@ -42,6 +43,18 @@ describe('senior page', () => {
     expect(screen.getByText('Check eServices')).toBeInTheDocument()
     expect(screen.queryByText('Overdue')).toBeNull()
   })
+  it('tells a new member when the first course is due, not when it runs out', () => {
+    const r = seniorRecord(true)
+    show(<SeniorPage r={{ ...r, currency: [{ key: 'cadet-protection', label: 'Cadet Protection', state: 'soon', until: '2099-01-30', daysLeft: 38, windowDays: 60, note: 'New members have 60 days from joining', firstTime: true }] }} />)
+    expect(screen.getByText('First course due by 30 Jan 2099')).toBeInTheDocument()
+  })
+  it('says to check a qualification that came due after the records were pulled', () => {
+    const r = seniorRecord(true)
+    const q = (until: string, achvId: number) => ({ achvId, code: 'MO', name: 'Mission Observer', until, daysLeft: -5, evaluator: false })
+    show(<SeniorPage r={{ ...r, asOf: '2026-12-01', es: { ...r.es, expired: [q('2026-12-10', 1), q('2026-11-10', 2)] } }} />)
+    expect(screen.getByText(/came due 10 Dec.*check eServices/)).toBeInTheDocument()
+    expect(screen.getByText(/expired 10 Nov/)).toBeInTheDocument()
+  })
   it('never claims a finished-looking qualification is approved', () => {
     show(<SeniorPage r={seniorRecord(true)} />)
     expect(screen.getByText(/Every task shows as signed. Check Ops Quals/)).toBeInTheDocument()
@@ -49,6 +62,24 @@ describe('senior page', () => {
   it('explains that Level 2 earns a certificate, not a ribbon', () => {
     show(<SeniorPage r={seniorRecord(true)} />)
     expect(screen.getByText('Certificate, no ribbon')).toBeInTheDocument()
+  })
+})
+
+describe('when something goes wrong', () => {
+  it('shows a way forward instead of a blank screen', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const Broken = (): never => { throw new Error('boom') }
+    show(<Oops><Broken /></Oops>)
+    expect(h1()).toBe('Something went wrong on this page')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+  it('reloads once for an update, never in a loop', () => {
+    sessionStorage.clear()
+    const reload = vi.fn(), real = window.location
+    vi.stubGlobal('location', { ...real, reload })
+    expect([reloadForUpdate(), reloadForUpdate()]).toEqual([true, false])
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.stubGlobal('location', real)
   })
 })
 

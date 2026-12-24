@@ -25,6 +25,7 @@ if [ ! -f .env ]; then
   sed -i.bak -e "s|^DB_PASSWORD=.*|DB_PASSWORD=${DB_PW}|" \
              -e "s|^SESSION_SECRET=.*|SESSION_SECRET=${SESSION}|" .env
   rm -f .env.bak
+  chmod 600 .env   # it holds secrets: readable by you alone
   echo "Wrote .env (AUTH_MODE=dev). Edit it to enable Google sign-in."
 fi
 

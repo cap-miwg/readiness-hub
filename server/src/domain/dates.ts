@@ -30,6 +30,12 @@ function partsOf(x: Date): Parts {
     : { y: x.getFullYear(), m: x.getMonth(), d: x.getDate(), utc: false }
 }
 
+/** Calendar quarters since year 0, so two dates compare by quarter. */
+export function quarterOf(x: Date): number {
+  const p = partsOf(x)
+  return p.y * 4 + Math.floor(p.m / 3)
+}
+
 /** Same day of the month, clamped to the month's last day (31 Aug + 6 months = 28 or 29 Feb). */
 export function addCalendarMonths(from: Date, months: number): Date {
   const p = partsOf(from)

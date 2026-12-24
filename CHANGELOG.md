@@ -9,6 +9,9 @@ A new Hub, built around people instead of dashboards.
 - The Cadets page lists who needs what, with the things that would promote the most cadets first.
 - Missions counts each person once, so the teams it shows are teams you could send.
 - Rules checked against current CAP regulations and corrected. See docs/rules/RULES.md.
+- Dates count from today, not from the last load: ages, time as a member, fitness credit, Cadet Protection and mission teams.
+- Reports leave out ages, birthdays and email addresses for everyone but admins.
+- Notes people send are listed for admins and stay on your server.
 - Works on a phone, with bigger type and stronger contrast.
 
 ## 2.0.0-review.20260905.5 (local review)

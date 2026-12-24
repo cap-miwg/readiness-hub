@@ -9,7 +9,7 @@
 
 import type { PromotionState } from './cadet.js'
 import type { CadetStateFacts } from './computedTypes.js'
-import { birthdayAt, calendarDaysBetween } from './dates.js'
+import { birthdayAt, calendarDaysBetween, quarterOf } from './dates.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -134,6 +134,23 @@ export function ageMilestoneWithin(
   for (const age of AGE_MILESTONES) {
     const days = (birthdayAt(dob, age).getTime() - asOf.getTime()) / DAY_MS
     if (days > -1 && days <= windowDays) return age
+  }
+  return null
+}
+
+const QUARTERS = ['January to March', 'April to June', 'July to September', 'October to December'] as const
+
+/**
+ * The milestone birthday, told only as the quarter it falls in: this one or the
+ * next two. It stays listed until that quarter is over, so neither appearing
+ * nor disappearing gives the day away.
+ */
+export function ageMilestoneQuarter(dob: Date | null, asOf: Date): { age: AgeMilestone; label: string } | null {
+  if (dob === null) return null
+  const now = quarterOf(asOf)
+  for (const age of AGE_MILESTONES) {
+    const q = quarterOf(birthdayAt(dob, age))
+    if (q >= now && q <= now + 2) return { age, label: `${QUARTERS[q % 4]} ${Math.floor(q / 4)}` }
   }
   return null
 }

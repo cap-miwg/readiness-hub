@@ -65,13 +65,30 @@ function col(key: string, header: string): ReportColumn {
   return { key, header }
 }
 
+/**
+ * Reports are open to every signed-in member, so what identifies a birthday or
+ * reaches a person directly is for administrators only. Checked once, here, on
+ * the way out, so a new report cannot forget it.
+ */
+export const ADMIN_ONLY_FIELDS: ReadonlySet<string> = new Set(['age', 'currentAge', 'dob', 'dobYear', 'milestoneDate', 'email', 'phone', 'parentEmail'])
+
+/** The value without those fields, however deeply they are nested. */
+function scrub<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(scrub) as T
+  if (value === null || typeof value !== 'object' || value instanceof Date) return value
+  return Object.fromEntries(Object.entries(value).filter(([k]) => !ADMIN_ONLY_FIELDS.has(k)).map(([k, v]) => [k, scrub(v)])) as T
+}
+
 function finish(
   data: ReportData,
-  columns: ReportColumn[],
-  rows: Row[],
+  allColumns: ReportColumn[],
+  allRows: Row[],
   memberCount: number,
   meta?: Record<string, unknown>,
 ): ReportResult {
+  const open = data.role === 'admin'
+  const columns = open ? allColumns : allColumns.filter(c => !ADMIN_ONLY_FIELDS.has(c.key))
+  const rows = open ? allRows : scrub(allRows)
   const result: ReportResult = {
     columns,
     rows,
@@ -83,7 +100,7 @@ function finish(
       memberCount,
     },
   }
-  if (meta !== undefined) result.meta = meta
+  if (meta !== undefined) result.meta = open ? meta : scrub(meta)
   return result
 }
 
@@ -1247,17 +1264,17 @@ export function generateApproachingAgeMilestoneReport(data: ReportData): ReportR
     col('milestoneLabel', 'Milestone'),
     col('currentAge', 'Age'),
     col('significance', 'Significance'),
-    // DOB and its derivatives identify the exact birth date; admin-only in
-    // v2.0 (docs/ARCHITECTURE.md, roles: viewers see computed age only).
+    // The exact day is for administrators. Everyone else gets the quarter, and
+    // the list only changes with the quarter, so watching it reveals no birthday.
     ...(isAdmin
       ? [col('dob', 'DOB'), col('milestoneDate', 'Milestone Date'), col('daysUntil', 'Days Until')]
-      : []),
+      : [col('quarter', 'When')]),
   ]
   const pool = cadetsOf(data)
   const rows: Row[] = []
   for (const m of pool) {
     // Set by the loader from the real birthday (timeSensitive.ageMilestoneWithin).
-    const milestone = m.ageMilestone ?? null
+    const milestone = (isAdmin ? m.ageMilestone : m.ageMilestoneQuarter?.age) ?? null
     if (milestone === null) continue
     const row: Row = {
       capid: m.capid,
@@ -1273,6 +1290,7 @@ export function generateApproachingAgeMilestoneReport(data: ReportData): ReportR
           ? 'May become a senior member. Cadet Protection training is due before the birthday.'
           : 'Cadet membership ends. Transfer to senior membership before the birthday.',
     }
+    if (!isAdmin) row['quarter'] = m.ageMilestoneQuarter?.label ?? ''
     if (isAdmin && m.dob !== null && m.dob !== undefined) {
       const milestoneDate = birthdayAt(m.dob, milestone)
       row['dob'] = isoDate(m.dob)
@@ -1286,7 +1304,7 @@ export function generateApproachingAgeMilestoneReport(data: ReportData): ReportR
       return (a['milestone'] as number) - (b['milestone'] as number)
     return (a['memberName'] as string).localeCompare(b['memberName'] as string)
   })
-  return finish(data, columns, rows, pool.length, { windowDays: AGE_MILESTONE_WINDOW_DAYS })
+  return finish(data, columns, rows, pool.length, isAdmin ? { windowDays: AGE_MILESTONE_WINDOW_DAYS } : undefined)
 }
 
 // --- 16. QCUA (v1 Index.html:2808-3158; thresholds also AppReports.html:1715-1721) ---

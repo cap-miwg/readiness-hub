@@ -1,9 +1,15 @@
 name: readiness-hub
 
+# Without a limit, months of logs can fill a small server's disk.
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_DB: readiness
       POSTGRES_USER: readiness
@@ -24,6 +30,7 @@ services:
         APP_VERSION: ${APP_VERSION:-3.0.0-dev}
     image: ${HUB_IMAGE:-readiness-hub:v3}
     restart: unless-stopped
+    logging: *logs
     depends_on:
       db:
         condition: service_healthy

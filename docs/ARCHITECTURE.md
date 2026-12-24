@@ -19,9 +19,10 @@ One Node service (`server/`) answers the API and serves the built pages (`web/`)
 | `/api/record`, `/api/record/:capid` | My page and every member's page (`server/src/api/record.ts`) |
 | `/api/board/:orgid?sub=1` | Squadron, Cadets, Seniors, Missions, for any unit, group or wing (`api/board.ts`) |
 | `/api/find?q=` | Member search |
-| `/api/orgs/:orgid/es`, `/orgchart`, `/participation` | Mission teams, staff, turnout |
+| `/api/orgs/:orgid/orgchart`, `/participation` | Staff, turnout |
 | `/api/reports/:id` | Reports |
-| `/api/admin/*` | Loading records, notices, usage, activity log |
+| `/api/admin/*` | Loading records, notices, feedback, usage, activity log |
+| `/healthz`, `/healthz/records` | For monitors: is it up, and are the records recent |
 
 The web app is React with no component library and one stylesheet (`web/src/styles/app.css`). `web/src/art` draws the insignia, ribbons, guidon and aircraft as vectors; run the dev server and open `/art.html` to see them all.
 
@@ -36,4 +37,10 @@ The web app is React with no component library and one stylesheet (`web/src/styl
 
 ## Who can see what
 
-Any signed-in member can see any member's progress. That is a decision, not an oversight. Birth dates, contacts and parent information are never sent to the pages. Admins can load records and read the activity log. Sign-in is Google, limited to the wing's domains; every change is checked for origin.
+Any signed-in member can see any member's progress. That is a decision, not an oversight: a cadet leader can only help a cadet whose next step they can see.
+
+Birth dates, contacts and parent information are never sent to the pages. Reports leave out ages, birthdays and email addresses for everyone but admins; one function on the way out (`finish` in `reports/generators.ts`) enforces it for every report. The list of cadets nearing 18 or 21 gives only the quarter. A cadet's page does change at 17 and 18, when Cadet Protection training opens and then becomes required, so someone checking daily could infer those two birthdays.
+
+Admins can load records, read feedback and read the activity log. Who is an admin is checked against `ADMIN_EMAILS` on every request. Sign-in is Google, limited to the wing's domains; every change is checked for origin.
+
+Two rules for anyone changing the server, both held by `test/refusals.test.ts`: a guard that refuses a request must `return` the reply, and the response hooks in `http.ts` must stay callback-style. Break either and a refused request still runs.

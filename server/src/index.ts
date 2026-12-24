@@ -3,13 +3,12 @@ import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import fastifyMultipart from '@fastify/multipart'
 import path from 'node:path'
-import { createGzip, gzipSync } from 'node:zlib'
-import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { config } from './config.js'
 import { migrate } from './db/migrate.js'
 import { pool } from './db/pool.js'
+import { addResponseHooks, isLocalHost } from './http.js'
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public')
 
@@ -41,7 +40,11 @@ async function main() {
       'AUTH_MODE=dev with GOOGLE_CLIENT_ID set looks like a misconfigured production deployment. Set AUTH_MODE=google.',
     )
   }
-  const app = Fastify({ logger: true, bodyLimit: 5 * 1024 * 1024 })
+  const app = Fastify({
+    // Addresses are logged without their query, which can hold a member's name.
+    logger: { serializers: { req: req => ({ method: req.method, url: req.url.split('?')[0] }) } },
+    bodyLimit: 5 * 1024 * 1024,
+  })
   if (config.AUTH_MODE === 'dev') {
     app.log.warn(
       'AUTH_MODE=dev: authentication is a user picker. Keep this deployment bound to localhost. Real-data ingest requires DEV_ALLOW_REAL_INGEST=true.',
@@ -53,34 +56,30 @@ async function main() {
     limits: { fileSize: 250 * 1024 * 1024, files: 1 },
   })
 
-  // The pages load nothing from anywhere else, so the browser can hold them to it.
-  const policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com"
-  app.addHook('onSend', async (req, reply) => {
-    reply.header('content-security-policy', policy).header('x-content-type-options', 'nosniff').header('referrer-policy', 'same-origin').header('permissions-policy', 'camera=(), microphone=(), geolocation=()')
-    if (config.BASE_URL.startsWith('https')) reply.header('strict-transport-security', 'max-age=31536000')
-    // Member records never sit in a shared or disk cache.
-    if (req.url.startsWith('/api')) reply.header('cache-control', 'no-store')
-  })
-  // Half the visits are phones at a meeting: send text compressed.
-  app.addHook('onSend', async (req, reply, payload) => {
-    if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) || reply.hasHeader('content-encoding') || reply.statusCode !== 200) return payload
-    if (!/json|javascript|css|html|svg/.test(String(reply.getHeader('content-type') ?? ''))) return payload
-    if (typeof payload === 'string' && payload.length > 1400) {
-      const body = gzipSync(payload)
-      reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').header('content-length', body.length)
-      return body
-    }
-    if (payload instanceof Readable && req.method === 'GET') {
-      reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').removeHeader('content-length')
-      return payload.pipe(createGzip())
-    }
-    return payload
-  })
+  addResponseHooks(app, config.BASE_URL)
+  if (config.AUTH_MODE === 'dev') {
+    app.addHook('onRequest', async (req, reply) => {
+      if (isLocalHost(req.headers.host)) return
+      return reply.code(403).send({ error: 'This local copy only answers at localhost.' })
+    })
+  }
 
-  app.get('/healthz', async () => {
+  // Is the app up? A stopped database counts as down. Old records do not:
+  // restarting the container would not make them newer.
+  app.get('/healthz', async (_req, reply) => {
     const { getIngestHealth } = await import('./ingest/scheduler.js')
     const ingest = await getIngestHealth().catch(() => null)
+    if (ingest === null) return reply.code(503).send({ ok: false, ingest })
     return { ok: true, ingest }
+  })
+
+  // For the uptime monitor: also fails when the member records have gone stale,
+  // so a broken CAPWATCH load reaches an administrator the same way an outage does.
+  app.get('/healthz/records', async (_req, reply) => {
+    const { recordsHealth } = await import('./ingest/scheduler.js')
+    const records = await recordsHealth().catch(() => null)
+    if (records === null || records.stale) return reply.code(503).send({ ok: false, records })
+    return { ok: true, records }
   })
 
   // Deployment logo slot (V2-DESIGN-PLAN.md D12): serves the volume-mounted
@@ -119,13 +118,27 @@ async function main() {
 
   // Static SPA (production build). In dev, Vite serves the frontend instead.
   if (existsSync(PUBLIC_DIR)) {
-    await app.register(fastifyStatic, { root: PUBLIC_DIR, wildcard: false })
+    await app.register(fastifyStatic, {
+      root: PUBLIC_DIR,
+      wildcard: false,
+      // Built files carry a hash in their name, so a phone only ever needs each one once.
+      // Everything else is checked for a newer copy on every visit.
+      cacheControl: false,
+      setHeaders: (res, file) => {
+        res.setHeader('cache-control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
+      },
+    })
     app.setNotFoundHandler((req, reply) => {
       if (req.raw.url?.startsWith('/api') || req.raw.url?.startsWith('/auth')) {
-        reply.code(404).send({ error: 'not found' })
-        return
+        return reply.code(404).send({ error: 'not found' })
       }
-      reply.sendFile('index.html')
+      // A page left open across an update asks for script files that are gone.
+      // Answering with the home page would leave it blank; a plain 404 lets
+      // the app notice and reload itself.
+      if (req.raw.url?.startsWith('/assets/')) {
+        return reply.code(404).type('text/plain').send('not found')
+      }
+      return reply.header('cache-control', 'no-cache').sendFile('index.html')
     })
   }
 

@@ -73,6 +73,8 @@ export interface ReportMember {
    * Worked out from the date of birth in the loader; the date itself stays there.
    */
   ageMilestone?: AgeMilestone | null
+  /** The same for everyone else: whole calendar quarters only. */
+  ageMilestoneQuarter?: { age: AgeMilestone; label: string } | null
   /** need ageMilestones, admin sessions only (docs/ARCHITECTURE.md, PII posture). */
   dob?: Date | null
 }

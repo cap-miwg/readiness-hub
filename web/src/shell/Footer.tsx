@@ -30,20 +30,20 @@ function Feedback({ onClose }: { onClose: () => void }) {
   const send = async (f: FormData) => {
     setState('busy'); setError('')
     try {
-      await apiFetch('/api/feedback', { method: 'POST', body: { category: f.get('category'), title: String(f.get('title')), body: `${String(f.get('body'))}\n\nPage: ${window.location.pathname}` } })
+      await apiFetch('/api/feedback', { method: 'POST', body: { category: f.get('category'), title: String(f.get('title')), body: `${String(f.get('body'))}\n\nPage: ${window.location.pathname.replace(/\/m\/\d+/, '/m/(a member)')}` } })
       setState('sent')
     } catch (e) { setState('idle'); setError(e instanceof Error ? e.message : 'That didn’t send. Try again.') }
   }
   return (
     <dialog className="sheet" ref={d => { if (d && !d.open) d.showModal() }} onClose={onClose} aria-labelledby="fb-h">
-      {state === 'sent' ? <><h2 id="fb-h">Got it. Thank you.</h2><p>It goes straight to the people who maintain the Hub.</p><button type="button" className="btn" onClick={onClose}>Close</button></> : (
+      {state === 'sent' ? <><h2 id="fb-h">Got it. Thank you.</h2><p>The people who run the Hub will see it on their Admin page.</p><button type="button" className="btn" onClick={onClose}>Close</button></> : (
         <form onSubmit={e => { e.preventDefault(); void send(new FormData(e.currentTarget)) }}>
           <h2 id="fb-h">What should we fix or add?</h2>
           <label htmlFor="fb-c">It’s about</label>
           <select id="fb-c" name="category" defaultValue="bug"><option value="bug">Something that’s wrong or doesn’t work</option><option value="feature">An idea</option><option value="question">A question</option></select>
           <label htmlFor="fb-t">In a few words</label><input id="fb-t" name="title" required maxLength={120} />
           <label htmlFor="fb-b">What happened, or what would help?</label><textarea id="fb-b" name="body" required rows={5} maxLength={4000} />
-          <p className="hint">Please leave out cadet names. Feedback may be posted to the project’s public issue list.</p>
+          <p className="hint">Only the people who run the Hub can read this. Please leave out cadets’ names all the same.</p>
           {error && <p role="alert" className="err">{error}</p>}
           <div className="row"><button className="btn" disabled={state === 'busy'}>{state === 'busy' ? 'Sending…' : 'Send'}</button><button type="button" className="btn quiet" onClick={onClose}>Cancel</button></div>
         </form>

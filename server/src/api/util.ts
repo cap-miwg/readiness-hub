@@ -666,35 +666,3 @@ export class SlidingWindowLimiter {
     this.prune(key, now).push(now)
   }
 }
-
-/**
- * Neutralize untrusted user text for a GitHub issue body by quoting it inside
- * a fence longer than any backtick run it contains, so nothing inside can
- * escape the block or render as Markdown/mentions.
- */
-export function fencedBlock(text: string): string {
-  const runs = text.match(/`+/g) ?? []
-  const longest = runs.reduce((max, run) => Math.max(max, run.length), 0)
-  const fence = '`'.repeat(Math.max(3, longest + 1))
-  return `${fence}text\n${text}\n${fence}`
-}
-
-export function issueTitleOf(category: string, title: string): string {
-  const clean = title.replace(/[\r\n`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
-  return `Feedback (${category}): ${clean}`
-}
-
-/** Reporter identity stays in the feedback table, never in the public issue. */
-export function issueBodyOf(category: string, title: string, body: string): string {
-  return [
-    'In-app feedback (mirrored automatically; reporter recorded server-side).',
-    '',
-    `Category: ${category}`,
-    '',
-    'Title:',
-    fencedBlock(title),
-    '',
-    'Body:',
-    fencedBlock(body),
-  ].join('\n')
-}

@@ -159,6 +159,47 @@ export function seatsFilled(seats: readonly ReadonlySet<number>[]): number {
   return seats.filter((_, seat) => place(seat, new Set())).length
 }
 
+const GTM_PER_TEAM = 3
+const UDF_PER_TEAM = 2
+
+type People = ReadonlySet<number>
+const groundTeams = (leaders: People, gtms: People): number =>
+  teamsFrom({ people: leaders, seats: 1 }, { people: gtms, seats: GTM_PER_TEAM })
+const udfTeams = (udf: People): number => Math.floor(udf.size / UDF_PER_TEAM)
+const aircrews = (pilots: People, scanners: People): number =>
+  teamsFrom({ people: pilots, seats: 1 }, { people: scanners, seats: 1 })
+const suasCrews = (pilots: People, either: People): number =>
+  teamsFrom({ people: pilots, seats: 1 }, { people: either, seats: 1 })
+
+export interface TeamCounts {
+  ground: number
+  udf: number
+  aircrew: number
+  suas: number
+}
+
+const TEAM_IDS = (() => {
+  const { fieldOps: f, aircrew: a, suas: s } = ES_TEAM_REQUIREMENTS
+  return {
+    leaders: [f.achvIds.GTL], gtms: [f.achvIds.GTM1, f.achvIds.GTM2, f.achvIds.GTM3], udf: [f.achvIds.UDF],
+    pilots: [a.achvIds.MP], scanners: [a.achvIds.MS, a.achvIds.MO],
+    suasPilots: [s.achvIds.UASMP], suasEither: [s.achvIds.UASMP, s.achvIds.UAST],
+  }
+})()
+/** Every qualification that fills a seat on a team. */
+export const TEAM_ACHV_IDS: readonly number[] = [...new Set(Object.values(TEAM_IDS).flat())]
+
+/** The same team counts from whoever holds each qualification right now. */
+export function teamCounts(held: readonly { capid: number; achvId: number }[]): TeamCounts {
+  const who = (ids: readonly number[]): People => new Set(held.filter(h => ids.includes(h.achvId)).map(h => h.capid))
+  return {
+    ground: groundTeams(who(TEAM_IDS.leaders), who(TEAM_IDS.gtms)),
+    udf: udfTeams(who(TEAM_IDS.udf)),
+    aircrew: aircrews(who(TEAM_IDS.pilots), who(TEAM_IDS.scanners)),
+    suas: suasCrews(who(TEAM_IDS.suasPilots), who(TEAM_IDS.suasEither)),
+  }
+}
+
 const countsOf = <K extends string>(holders: Holders, codes: readonly K[]): Record<K, number> =>
   Object.fromEntries(codes.map(c => [c, holders.byCode.get(c)?.size ?? 0])) as Record<K, number>
 
@@ -181,8 +222,6 @@ export interface FieldOpsCapacity {
 }
 
 const FIELD_CODES = ['GTL', 'GTM1', 'GTM2', 'GTM3', 'UDF', 'GBD'] as const
-const GTM_PER_TEAM = 3
-const UDF_PER_TEAM = 2
 
 /**
  * A ground team is one leader and three other people qualified as members; a
@@ -201,11 +240,8 @@ export function calculateFieldOpsCapacity(dataset: Dataset, members: readonly Me
   const udf = peopleWith(holders, ['UDF'])
   const either = union(leaders, gtms)
 
-  const groundTeamsFieldable = teamsFrom(
-    { people: leaders, seats: 1 },
-    { people: gtms, seats: GTM_PER_TEAM },
-  )
-  const udfTeamsFieldable = Math.floor(udf.size / UDF_PER_TEAM)
+  const groundTeamsFieldable = groundTeams(leaders, gtms)
+  const udfTeamsFieldable = udfTeams(udf)
   const canFieldGround = groundTeamsFieldable >= 1
   const canFieldUDF = udfTeamsFieldable >= 1
 
@@ -289,7 +325,7 @@ export function calculateAircrewCapacity(dataset: Dataset, members: readonly Mem
   const either = union(pilots, scanners)
   const transportPilots = [...peopleWith(holders, ['TMP'])].filter(c => !pilots.has(c)).length
 
-  const teamsFieldable = teamsFrom({ people: pilots, seats: 1 }, { people: scanners, seats: 1 })
+  const teamsFieldable = aircrews(pilots, scanners)
   const canField = teamsFieldable >= 1
 
   const gaps: string[] = []
@@ -348,7 +384,7 @@ export function calculateSuasCapacity(dataset: Dataset, members: readonly Member
   )
   const pilots = peopleWith(holders, ['UASMP'])
   const either = peopleWith(holders, SUAS_CODES)
-  const teamsFieldable = teamsFrom({ people: pilots, seats: 1 }, { people: either, seats: 1 })
+  const teamsFieldable = suasCrews(pilots, either)
   const canField = teamsFieldable >= 1
 
   const gaps: string[] = []

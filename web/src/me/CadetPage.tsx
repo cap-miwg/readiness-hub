@@ -10,7 +10,7 @@ import { ELEMENTS, reqWord } from '../words'
 import { AchievementDetail } from './Details'
 import { Climb } from './Climb'
 import { SitDown, SitDownButton } from './SitDown'
-import { EmergencyServices, Gauges, RecordDate, Section, Who } from './shared'
+import { EmergencyServices, Gauges, RecordDate, Section, turnoutWords, Who } from './shared'
 
 /** What a leader signs off at the promotion review, as opposed to what the cadet goes and does. */
 const AT_REVIEW = new Set(['leadershipExpectations', 'uniformWear', 'activeParticipation', 'cadetOath', 'leadershipFeedback'])
@@ -88,7 +88,7 @@ export function CadetPage({ r }: { r: MemberRecord }) {
         <Flights f={path.flights} me={me} />
       </Section>
 
-      <Section tone="tint" title="Keep it current" lead={path.fitness.daysLeft !== null && path.fitness.daysLeft >= 0 ? `Fitness credit is good for ${plural(path.fitness.daysLeft, 'more day')}, through ${day(path.fitness.validUntil)}.` : 'Fitness credit lasts 180 days from the day you reach the Healthy Fitness Zone.'}>
+      <Section tone="tint" title="Keep it current" lead={`${path.fitness.daysLeft !== null && path.fitness.daysLeft >= 0 ? `Fitness credit is good for ${plural(path.fitness.daysLeft, 'more day')}, through ${day(path.fitness.validUntil)}.` : 'Fitness credit lasts 180 days from reaching the Healthy Fitness Zone.'} ${turnoutWords(r)}`}>
         <Gauges items={[...(path.fitness.attained ? [{ key: 'hfz', label: 'Fitness credit', state: path.fitness.daysLeft! < 0 ? (r.asOf && path.fitness.validUntil! >= r.asOf ? 'check' as const : 'overdue' as const) : path.fitness.daysLeft! <= 60 ? 'soon' as const : 'good' as const, until: path.fitness.validUntil, daysLeft: path.fitness.daysLeft, windowDays: 180, note: null }] : []), ...r.currency]} />
       </Section>
 

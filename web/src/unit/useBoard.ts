@@ -30,12 +30,13 @@ export const isCommand = (type: string): boolean => /GROUP|WING|REGION|NATIONAL/
 /** Groups and wings open with their squadrons included; squadrons stand alone. */
 export function useBoard() {
   const orgid = Number(useParams().orgid)
+  const valid = Number.isSafeInteger(orgid) && orgid > 0 && orgid < 2 ** 31
   const [params, setParams] = useSearchParams()
   const orgs = useOrgs()
   const node = orgs.data ? flatten(orgs.data.tree).find(o => o.orgid === orgid) : undefined
   const canSub = (node?.children.length ?? 0) > 0
   const sub = canSub && params.get('only') !== '1'
-  const board = useQuery<Board, ApiError>({ queryKey: ['board', orgid, sub], queryFn: () => apiFetch(`/api/board/${orgid}${sub ? '?sub=1' : ''}`), enabled: orgs.isSuccess, placeholderData: p => (p && p.org.orgid === orgid ? p : undefined) })
+  const board = useQuery<Board, ApiError>({ queryKey: ['board', orgid, sub], queryFn: () => apiFetch(`/api/board/${orgid}${sub ? '?sub=1' : ''}`), enabled: orgs.isSuccess && valid, placeholderData: p => (p && p.org.orgid === orgid ? p : undefined) })
   const setSub = (v: boolean) => setParams(p => { const n = new URLSearchParams(p); if (v) n.delete('only'); else n.set('only', '1'); return n }, { replace: true })
-  return { board, orgs, canSub, sub, setSub, orgid }
+  return { board, orgs, canSub, sub, setSub, orgid, valid }
 }
