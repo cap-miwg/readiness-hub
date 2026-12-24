@@ -27,7 +27,9 @@ Look around a made-up wing, or open your own CAPWATCH file. Nothing to install, 
 
 **Anyone's page.** Every signed-in member can look up anyone else and print a one-page sheet to sit down with. A flight sergeant can help a new cadet without waiting for someone with eServices access.
 
-**Staff and Reports.** Who does what, which positions are open, and 25 lists to print or open in a spreadsheet, including the Quality Cadet Unit Award and commander terms.
+**Staff.** Who runs each office, every cadet by grade, the unit's committees, and which positions are open. It's laid out the way CAPR 30-1 draws each kind of unit.
+
+**Reports.** 25 lists to print or open in a spreadsheet, including the Quality Cadet Unit Award and commander terms.
 
 **On a phone,** at the meeting, where it's needed.
 
