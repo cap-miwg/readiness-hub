@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0 (unreleased)
+## 3.1.0 (24 December 2026)
 
 - **Specialty tracks.** Open a track to see everything the next rating asks for, from CAP's own study guide. Exams, courses, levels, qualifications and time in the job are checked against the record; the rest is a list to work through with a mentor, and it prints. The Seniors page shows who has passed the exam and only needs to ask. All 21 tracks with a current guide are covered. See [docs/rules/TRACKS.md](docs/rules/TRACKS.md).
 - **Safety education.** Each member's page says whether this month's is done, and each unit sees its last 12 months and who hasn't been recorded yet.
