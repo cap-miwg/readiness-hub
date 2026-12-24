@@ -17,12 +17,17 @@ import type { LevelsProgress } from '../domain/senior.js'
 import { TEAM_ACHV_IDS, teamCounts } from '../domain/esUnit.js'
 import { buildTrainingIndex, protectionToday, type TrainingEntry, type TrainingRecord } from '../domain/cadetProtection.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
-import type { Board, BoardCurrency, BoardMember, BoardUnit, FoundMember } from '../shared/boardContracts.js'
+import type { Board, BoardCurrency, BoardMember, BoardUnit, FoundMember, NearbyUnit } from '../shared/boardContracts.js'
 import { CADET_STEPS, LEADER_CONFIRMS } from '../record/cadetProgram.js'
 import { ageToday, daysTo, promotionToday, realDate, splitQual, stateOf, stillOpen, tidyGrade, trackName } from './record.js'
 import { resolveOrgScope } from './orgs.js'
-import { loadOrgInfo } from './scope.js'
-import { isCommandHqType, isoDate, unitLabel } from './util.js'
+import { loadOrgInfo, loadOrgSettings, loadPlaces } from './scope.js'
+import { isCommandHqType, isoDate, normalizeUnit, unitLabel } from './util.js'
+import { miles } from '../domain/places.js'
+import { safetyToday } from '../domain/safety.js'
+import { nextRating } from '../domain/tracks.js'
+import type { TrackRating } from '../shared/trackContracts.js'
+import { loadTrackFiles, trackFacts } from './trackFacts.js'
 
 interface Row {
   capid: number; orgid: number; name_last: string; name_first: string; rank: string; joined: Date | null; expiration: Date | null
@@ -47,7 +52,7 @@ export function levelsMissing(required: string, lp: Jsonified<LevelsProgress> | 
 }
 const short = (label: string) => label.split('-').slice(1).join('-')
 
-export function boardMember(m: Row, duty: string | null, training: TrainingEntry | undefined, asOf: string | null, now: Date): BoardMember {
+export function boardMember(m: Row, duty: string | null, training: TrainingEntry | undefined, asOf: string | null, now: Date, safety?: BoardMember['safety'], files?: Parameters<typeof trackFacts>[0]): BoardMember {
   const due: BoardCurrency[] = []
   const add = (key: BoardCurrency['key'], label: string, until: string | null) => {
     const daysLeft = daysTo(until, now)
@@ -73,6 +78,7 @@ export function boardMember(m: Row, duty: string | null, training: TrainingEntry
     capid: m.capid, first: m.name_first, last: m.name_last, grade: tidyGrade(m.rank), kind: m.is_cadet_scope ? 'cadet' : 'senior', orgid: m.orgid, duty, due,
     // The dashboard list leaves GES out once it is held; the full list has everything.
     es: { held: m.detail.esAll.filter(q => q.status === 'Active' && live(q)).map(q => code(q.name)), training: quals.filter(q => q.status === 'Training').map(q => code(q.name)) },
+    ...(safety ? { safety } : {}),
   }
   if (m.is_cadet_scope) {
     const step = m.next_achv_id === null ? 21 : m.next_achv_id - 1
@@ -97,12 +103,17 @@ export function boardMember(m: Row, duty: string | null, training: TrainingEntry
     const firstOpen = done.indexOf(false)
     const p = promotionToday(m.promotion, now, { joined: m.joined, age })
     const level = p?.gates.find(g => g.key === 'level')
+    const facts = files && trackFacts(files, lp, m.detail, isoDate(now)!)
     base.senior = {
       level: done.lastIndexOf(true) + 1, working: firstOpen < 0 ? null : firstOpen + 1,
       pending: lp !== null && LEVELS.some(ids => ids.some(id => lp[id].approvalStatus === 'pending')),
       nextGrade: p?.nextGrade ?? null, eligible: p?.eligible ?? false, open: p?.gates.filter(g => !g.met).map(g => g.key) ?? [], earliest: p?.earliest ?? null,
       missing: level && !level.met ? levelsMissing(level.label, lp) : [],
-      tracks: (m.detail.senior?.tracks ?? []).map(t => ({ name: trackName(t.name), rating: (['TECHNICIAN', 'SENIOR', 'MASTER'].includes(t.level) ? t.level : 'NONE') as 'NONE' })),
+      tracks: (m.detail.senior?.tracks ?? []).map(t => {
+        const rating = (['TECHNICIAN', 'SENIOR', 'MASTER'].includes(t.level) ? t.level : 'NONE') as TrackRating
+        const next = facts && nextRating(t.name, rating, realDate(t.date), facts)
+        return { name: trackName(t.name), rating, ready: next?.ready ? ({ TECHNICIAN: 'Technician', SENIOR: 'Senior', MASTER: 'Master' } as const)[next.to] : null }
+      }),
     }
   }
   return base
@@ -124,7 +135,10 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
   const now = new Date()
   const ids = [...ctx.scopeOrgids]
 
-  const [members, duties, training, meta, orgRows, meetings, commanders, computed, web, onTeams] = await Promise.all([
+  // One unit on its own can be compared with its neighbors; a group or wing already lists them.
+  const alone = !ctx.descendants
+  const everyone = [...new Set(ctx.closure.filter(c => c.descendant > 0).map(c => c.descendant))]
+  const [members, duties, training, meta, orgRows, meetings, commanders, computed, web, onTeams, places, safe, safeMonths, uplineRows, settings] = await Promise.all([
     db.query<Row>(`SELECT c.capid, c.orgid, c.name_last, c.name_first, c.rank, c.joined, c.expiration, m.dob, c.is_senior_scope, c.is_cadet_scope, c.level_progress, c.promotion,
         c.next_achv_id, c.tig_complete_on, c.hfz_valid_until, c.last_promotion_on, c.es_summary, c.detail
       FROM computed_member c LEFT JOIN members m ON m.capid = c.capid
@@ -143,7 +157,21 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
     // Who can fill a team seat today, not on the day of the last load.
     db.query<{ capid: number; achvId: number; orgid: number }>(`SELECT DISTINCT a.capid, a.achv_id AS "achvId", c.orgid FROM mbr_achievements a JOIN computed_member c USING (capid) JOIN members m USING (capid)
       WHERE c.orgid = ANY($1::int[]) AND upper(a.status) = 'ACTIVE' AND a.achv_id = ANY($2::int[]) AND (a.expiration IS NULL OR a.expiration < '1950-01-01' OR a.expiration >= $3::date)
-        AND upper(m.mbr_status) = 'ACTIVE' AND upper(m.type) NOT IN ('PATRON', 'CADET SPONSOR')`, [ids, TEAM_ACHV_IDS, isoDate(now)]),
+        AND upper(m.mbr_status) = 'ACTIVE' AND upper(m.type) NOT IN ('PATRON', 'CADET SPONSOR')`, [alone ? everyone : ids, TEAM_ACHV_IDS, isoDate(now)]),
+    loadPlaces(everyone, db),
+    db.query<{ capid: number; last: Date | null }>(`SELECT s.capid, max(s.date_completed) AS last FROM safety_education s JOIN computed_member c USING (capid)
+      WHERE c.orgid = ANY($1::int[]) AND s.date_completed <= $2::date GROUP BY s.capid`, [ids, isoDate(now)]),
+    // Each month against the members of today who had joined by then.
+    db.query<{ month: Date; done: number; of: number }>(`WITH months AS (SELECT generate_series(date_trunc('month', $2::date) - interval '11 months', date_trunc('month', $2::date), interval '1 month')::date AS month),
+        people AS (SELECT capid, joined FROM computed_member WHERE orgid = ANY($1::int[]) AND (is_senior_scope OR is_cadet_scope)),
+        credit AS (SELECT DISTINCT capid, date_trunc('month', date_completed)::date AS month FROM safety_education)
+      SELECT m.month, count(c.capid)::int AS done, count(p.capid)::int AS of FROM months m
+      JOIN people p ON p.joined IS NULL OR p.joined < m.month + interval '1 month' LEFT JOIN credit c ON c.capid = p.capid AND c.month = m.month
+      WHERE EXISTS (SELECT 1 FROM safety_education) GROUP BY m.month ORDER BY m.month`, [ids, isoDate(now)]),
+    db.query<{ capid: number; name_first: string; name_last: string; rank: string; duty: string; orgid: number }>(`SELECT d.capid, m.name_first, m.name_last, m.rank, trim(d.duty) AS duty, d.orgid FROM duty_positions d JOIN members m USING (capid)
+      WHERE d.orgid = (SELECT next_level FROM organizations WHERE orgid = $1 LIMIT 1) AND NOT coalesce(d.asst, false) AND upper(m.mbr_status) = 'ACTIVE'
+        AND upper(trim(d.duty)) IN ('EMERGENCY SERVICES OFFICER', 'DIRECTOR OF EMERGENCY SERVICES') ORDER BY d.duty, m.name_last`, [ctx.orgid]),
+    loadOrgSettings(db),
   ])
 
   const asOf = isoDate(meta.rows[0]?.d ?? null)
@@ -157,6 +185,23 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
   const parent = self?.next_level != null && ctx.orgid !== ctx.anchorOrgid ? orgOf.get(self.next_level) : undefined
   const mine = computed.rows.find(c => c.orgid === ctx.orgid && c.scope === (ctx.descendants ? 'subtree' : 'self'))
 
+  const here = places.get(ctx.orgid)?.at ?? null
+  const hidden = new Set(settings.excludedUnits.map(normalizeUnit))
+  let nearby: NearbyUnit[] = []
+  if (alone && here && !isCommandHqType(self?.type ?? '')) {
+    const info = await loadOrgInfo(everyone, db)
+    nearby = everyone.flatMap(id => {
+      const o = info.get(id), p = places.get(id)
+      if (id === ctx.orgid || !o || !p?.at || isCommandHqType(o.type) || hidden.has(normalizeUnit(o.unit))) return []
+      const t = teamCounts(onTeams.rows.filter(r => r.orgid === id))
+      return [{ orgid: id, name: o.name.trim(), label: short(unitLabel(o.region, o.wing, o.unit)), city: p.city, miles: Math.round(miles(here, p.at)), ground: t.ground, udf: t.udf, aircrew: t.aircrew, suas: t.suas }]
+    }).sort((a, b) => a.miles - b.miles || a.label.localeCompare(b.label))
+  }
+  const loaded = safeMonths.rows.length > 0
+  const trackFiles = await loadTrackFiles(members.rows.filter(m => !m.is_cadet_scope).map(m => m.capid), db)
+  const safeOf = new Map(safe.rows.map(r => [r.capid, isoDate(r.last)]))
+  const today = isoDate(now)!
+
   const units: BoardUnit[] = !ctx.descendants ? [] : computed.rows.filter(c => c.scope === 'self' && c.orgid !== ctx.orgid).flatMap(c => {
     const o = orgOf.get(c.orgid)
     if (!o || isCommandHqType(o.type ?? '')) return []
@@ -168,7 +213,7 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
     return [{
       orgid: c.orgid, name: o.name.trim(), label: short(label(o)), type: o.type ?? '', group: up && up.orgid !== ctx.orgid ? up.name.trim() : null,
       seniors: c.senior_count, cadets: c.cadet_count, change12: last && year ? last.senior + last.cadet - year.senior - year.cadet : null,
-      commander: who ? `${who.rank} ${who.name_last}` : null, meets: meets.get(c.orgid) ?? null,
+      commander: who ? `${who.rank} ${who.name_last}` : null, meets: meets.get(c.orgid) ?? null, city: places.get(c.orgid)?.city ?? null,
       ground: teams.ground, aircrew: teams.aircrew, suas: teams.suas,
     }]
   }).sort((a, b) => a.label.localeCompare(b.label))
@@ -177,13 +222,15 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
   const body: Board = {
     org: {
       orgid: ctx.orgid, name: self?.name.trim() ?? '', label: self ? label(self) : '', type: self?.type ?? '', command: isCommandHqType(self?.type ?? ''),
-      parent: parent ? { orgid: parent.orgid, name: parent.name.trim() } : null, meets: meets.get(ctx.orgid) ?? null,
+      parent: parent ? { orgid: parent.orgid, name: parent.name.trim() } : null, meets: meets.get(ctx.orgid) ?? null, city: places.get(ctx.orgid)?.city ?? null,
       website: web.rows[0]?.contact.trim() || null,
       commander: boss ? { capid: boss.capid, name: `${boss.name_first} ${boss.name_last}`, grade: boss.rank, since: realDate(boss.date_asg) } : null,
     },
     sub: ctx.descendants, asOf,
-    members: members.rows.map(m => boardMember(m, dutyOf.get(m.capid) ?? null, trainingOf.get(m.capid), asOf, now)),
-    units, teams: teamCounts(onTeams.rows), strength: strengthOf(mine?.org_stats ?? null),
+    members: members.rows.map(m => boardMember(m, dutyOf.get(m.capid) ?? null, trainingOf.get(m.capid), asOf, now, loaded ? safetyToday(safeOf.get(m.capid) ?? null, today).kind : undefined, m.is_cadet_scope ? undefined : trackFiles(m.capid))),
+    units, teams: teamCounts(alone ? onTeams.rows.filter(r => r.orgid === ctx.orgid) : onTeams.rows), strength: strengthOf(mine?.org_stats ?? null),
+    safety: loaded ? safeMonths.rows.map(r => ({ month: isoDate(r.month)!.slice(0, 7), done: r.done, of: r.of })) : null, nearby,
+    esUpline: uplineRows.rows.map(r => ({ capid: r.capid, name: `${r.name_first} ${r.name_last}`, grade: tidyGrade(r.rank), title: r.duty, unit: orgOf.get(r.orgid)?.name.trim() ?? '' })),
   }
   reply.send(body)
 }

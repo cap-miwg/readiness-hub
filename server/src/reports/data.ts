@@ -20,6 +20,13 @@ import {
   MILESTONE_EXAM_TASKS,
   type LevelId,
 } from '../domain/constants/index.js'
+import { isoDate } from '../api/util.js'
+import { loadTrackFiles, trackFacts } from '../api/trackFacts.js'
+import { trackName } from '../api/record.js'
+import type { ComputedMemberDetail } from '../domain/computedTypes.js'
+import type { LevelsProgress } from '../domain/senior.js'
+import { nextRating } from '../domain/tracks.js'
+import type { TrackRating } from '../shared/trackContracts.js'
 import { ageOn } from '../domain/dates.js'
 import { ageMilestoneQuarter, ageMilestoneWithin } from '../domain/timeSensitive.js'
 import { deriveLevelPathMap } from '../domain/senior.js'
@@ -476,6 +483,24 @@ export async function loadReportData(
       nameFirst: r.name_first ?? '',
       dateAssigned: r.date_asg,
     }))
+  }
+
+  if (need.has('safety')) {
+    const res = await pool.query<{ capid: number; last: Date }>('SELECT capid, max(date_completed) AS last FROM safety_education WHERE date_completed <= $1::date GROUP BY capid', [isoDate(data.asOf)])
+    if (res.rows.length > 0) data.safety = new Map(res.rows.map(r => [r.capid, r.last]))
+  }
+
+  if (need.has('trackRatings')) {
+    const res = await pool.query<{ capid: number; level_progress: LevelsProgress | null; detail: ComputedMemberDetail }>('SELECT capid, level_progress, detail FROM computed_member WHERE orgid = ANY($1::int[]) AND is_senior_scope', scopeParam)
+    const files = await loadTrackFiles(res.rows.map(r => r.capid), pool)
+    for (const r of res.rows) {
+      const facts = trackFacts(files(r.capid), r.level_progress, r.detail, isoDate(data.asOf)!)
+      for (const t of r.detail.senior?.tracks ?? []) {
+        const rating = (['TECHNICIAN', 'SENIOR', 'MASTER'].includes(t.level) ? t.level : 'NONE') as TrackRating
+        const next = nextRating(t.name, rating, isoDate(t.date as string | null), facts)
+        if (next) data.trackRatings.push({ capid: r.capid, track: trackName(t.name), rating, next })
+      }
+    }
   }
 
   if (need.has('achv1Approvals')) {

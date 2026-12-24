@@ -6,6 +6,7 @@
  * rules behind them are in docs/rules/RULES.md.
  */
 
+import { safetyToday } from '../domain/safety.js'
 import {
   AEROSPACE_DIMENSIONS_MODULES,
   CADET_MIN_TEST_SCORE,
@@ -613,6 +614,44 @@ export function generateMembershipLapseReport(data: ReportData): ReportResult {
   }
   rows.sort((a, b) => (a['daysUntil'] as number) - (b['daysUntil'] as number))
   return finish(data, columns, rows, pool.length)
+}
+
+// --- Specialty ratings within reach (docs/rules/TRACKS.md) ---
+
+const RATING_WORDS = { NONE: 'Enrolled', TECHNICIAN: 'Technician', SENIOR: 'Senior', MASTER: 'Master' } as const
+export function generateTrackRatingsReport(data: ReportData): ReportResult {
+  const columns = [col('memberName', 'Member'), col('unit', 'Unit'), col('rank', 'Grade'), col('track', 'Specialty'), col('now', 'Now'), col('next', 'Next'), col('status', 'Status'), col('exam', 'Exam Passed'), col('progress', 'On Record'), col('left', 'Still to Show')]
+  const pool = data.members.filter(m => m.isSeniorScope)
+  const byId = new Map(pool.map(m => [m.capid, m]))
+  // Everyone with the exam behind them: ready first, then the ones missing something eServices would show.
+  const rows: Row[] = data.trackRatings.filter(t => t.next.exam === true && byId.has(t.capid)).map(t => {
+    const m = byId.get(t.capid)!, c = t.next.checks
+    return {
+      capid: m.capid, memberName: memberName(m), unit: unitDisplayName(data.orgs, m.orgid), rank: m.rank !== '' ? m.rank : 'N/A', track: t.track, now: RATING_WORDS[t.rating], next: RATING_WORDS[t.next.to],
+      status: t.next.ready ? 'Ready to ask' : 'Exam passed', ready: t.next.ready, exam: c.find(x => x.kind === 'exam')?.on ?? '', progress: `${c.filter(x => x.done).length} of ${c.length}`,
+      left: c.filter(x => !x.done).map(x => (x.kind === 'months' ? `${x.text} (${x.have} on record)` : x.text)).join('; '),
+    }
+  })
+  rows.sort((a, b) => Number(b['ready']) - Number(a['ready']) || (a['memberName'] as string).localeCompare(b['memberName'] as string) || (a['track'] as string).localeCompare(b['track'] as string))
+  return finish(data, columns, rows, pool.length, { notes: ['“Ready to ask” means the exam is passed and everything else eServices keeps for the rating is done. A mentor still confirms the hands-on work.', 'Time in a job counts only positions held now, so members with earlier service may be further along than this shows.'] })
+}
+
+// --- Safety education (CAPR 160-1 5.2.1.1) ---
+
+const SAFETY_WORDS = { done: 'Done this month', due: 'Due this month', lapsed: 'Not recorded', never: 'Not recorded' } as const
+export function generateSafetyEducationReport(data: ReportData): ReportResult {
+  const columns = [col('memberName', 'Member'), col('unit', 'Unit'), col('memberType', 'Type'), col('rank', 'Grade'), col('status', 'Status'), col('lastCompleted', 'Last Recorded'), col('goodThrough', 'Good Through')]
+  const pool = bothOf(data)
+  const known = data.safety
+  if (known === null) return finish(data, columns, [], pool.length, { empty: 'The safety file isn’t loaded yet. It comes with the full CAPWATCH download.' })
+  const rows: Row[] = pool.map(m => {
+    const last = isoDate(known.get(m.capid) ?? null)
+    const s = safetyToday(last, isoDate(data.asOf)!)
+    return { capid: m.capid, memberName: memberName(m), unit: unitDisplayName(data.orgs, m.orgid), memberType: m.memberType, rank: m.rank !== '' ? m.rank : 'N/A', status: SAFETY_WORDS[s.kind], kind: s.kind, lastCompleted: last ?? '', goodThrough: s.until ?? '' }
+  })
+  const order = { never: 0, lapsed: 0, due: 1, done: 2 } as const
+  rows.sort((a, b) => order[a['kind'] as keyof typeof order] - order[b['kind'] as keyof typeof order] || (a['memberName'] as string).localeCompare(b['memberName'] as string))
+  return finish(data, columns, rows, pool.length, { notes: ['Every member needs safety education at least once each calendar month (CAPR 160-1 5.2.1.1). Some briefings are entered weeks later, so “Not recorded” doesn’t mean the member missed it.'] })
 }
 
 // --- 8. Cadet Protection Training (v1 Index.html:2024-2107) ---

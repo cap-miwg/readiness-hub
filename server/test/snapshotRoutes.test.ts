@@ -20,6 +20,7 @@ const { registerBoardRoutes } = await import('../src/api/board.js')
 const { registerStaffRoutes } = await import('../src/api/staff.js')
 
 function resultsFor(sql: string) {
+  if (sql.includes('FROM duty_positions')) return []
   if (sql.includes('FROM org_closure')) return [{ ancestor_orgid: 100, descendant_orgid: 100, depth: 0 }, { ancestor_orgid: 100, descendant_orgid: -1, depth: 1 }]
   if (sql.includes('FROM organizations')) return [{ orgid: 100, name: 'Synthetic Unit', unit: '001', type: 'SQUADRON', scope: '', wing: 'MI', region: 'GLR' }]
   if (sql.includes('FROM computed_org')) return [{ orgid: 100, scope: 'self', member_count: 2, senior_count: 1, cadet_count: 1, es: { risks: { singlePointsOfFailure: [] } }, org_stats: null }]
@@ -48,7 +49,7 @@ describe('core dataset routes', () => {
       registerBoardRoutes(app)
       registerStaffRoutes(app)
       const res = await app.inject(url)
-      expect(res.statusCode).toBe(200)
+      expect(res.statusCode, res.body).toBe(200)
       expect(outsideQuery).not.toHaveBeenCalled()
       expect(release).toHaveBeenCalledExactlyOnceWith(false)
       expect(snapshotQuery.mock.calls[0]?.[0]).toContain('pg_advisory_lock_shared')

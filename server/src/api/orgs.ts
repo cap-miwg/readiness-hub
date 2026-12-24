@@ -27,6 +27,7 @@ import {
   loadMemberCounts,
   loadOrgInfo,
   loadOrgSettings,
+  loadPlaces,
   orgSummaryOf,
 } from './scope.js'
 import {
@@ -183,10 +184,11 @@ async function handleOrgs(_req: FastifyRequest, reply: FastifyReply, db: Databas
     if (row.depth === 1) parents.set(row.descendant, row.ancestor)
     if (row.depth === 0 && row.descendant !== UNASSIGNED_ORGID) subtree.push(row.descendant)
   }
-  const [orgs, counts, settings] = await Promise.all([
+  const [orgs, counts, settings, places] = await Promise.all([
     loadOrgInfo(subtree, db),
     loadMemberCounts(db),
     loadOrgSettings(db),
+    loadPlaces(subtree, db),
   ])
   const tree = buildOrgTree({
     anchorOrgid,
@@ -194,6 +196,7 @@ async function handleOrgs(_req: FastifyRequest, reply: FastifyReply, db: Databas
     orgs,
     counts,
     excludedUnits: settings.excludedUnits,
+    cities: new Map([...places].flatMap(([id, p]) => (p.city ? [[id, p.city] as const] : []))),
   })
   const body: OrgsResponse = { anchorOrgid, tree }
   reply.send(body)

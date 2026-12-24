@@ -16,7 +16,7 @@ Authorization: Basic base64(eservices_username:eservices_password)
 
 ## What the Hub loads
 
-The authoritative registry is `server/src/ingest/tables.ts`: exact filenames, per-column allowlists, and target types. Files not registered are skipped and logged. Columns not allowlisted are dropped and never stored; that includes `Member.txt`'s `SSN`, `Gender`, `Profession`, `EducationLevel`, `Citizen`, and `Ethnicity` columns. Meeting attendance and vehicle, equipment and property files are loaded. Address and safety files are not.
+The authoritative registry is `server/src/ingest/tables.ts`: exact filenames, per-column allowlists, and target types. Files not registered are skipped and logged. Columns not allowlisted are dropped and never stored; that includes `Member.txt`'s `SSN`, `Gender`, `Profession`, `EducationLevel`, `Citizen`, and `Ethnicity` columns. Meeting attendance and vehicle, equipment and property files are loaded. From the unit address file, only the town and map position of each unit's main meeting place are kept; street, mailing and shipping addresses are dropped, and member addresses are never loaded. From the safety file, only the CAP ID and date are kept, for a little over a year.
 
 Parsing rules:
 

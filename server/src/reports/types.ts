@@ -5,6 +5,7 @@
  * in memory. No pg or fastify imports here.
  */
 
+import type { TrackNext, TrackRating } from '../shared/trackContracts.js'
 import type { Role } from '../shared/contracts.js'
 import type { Jsonified } from '../domain/computedTypes.js'
 import type { LevelsProgress, SeniorDuty, SeniorTrack } from '../domain/senior.js'
@@ -294,6 +295,8 @@ export type ReportDataNeed =
   | 'findingAcks'
   | 'logistics'
   | 'commanders'
+  | 'safety'
+  | 'trackRatings'
 
 export interface ReportData {
   asOf: Date
@@ -329,6 +332,9 @@ export interface ReportData {
   findingAcks: FindingAckSlice[]
   logistics: LogisticsAssetSlice[]
   commanders: CommanderSlice[]
+  /** Latest safety education by CAP ID; null when the file isn't loaded. */
+  safety: Map<number, Date> | null
+  trackRatings: { capid: number; track: string; rating: TrackRating; next: TrackNext }[]
 }
 
 /** Empty scaffold for tests and for defaulting unloaded slices. */
@@ -363,6 +369,8 @@ export function emptyReportData(over: Partial<ReportData> = {}): ReportData {
     findingAcks: [],
     logistics: [],
     commanders: [],
+    safety: null,
+    trackRatings: [],
     ...over,
   }
 }

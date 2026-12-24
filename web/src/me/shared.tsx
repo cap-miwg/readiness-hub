@@ -40,7 +40,7 @@ export function Gauges({ items }: { items: readonly CurrencyItem[] }) {
         const pct = c.daysLeft === null || !c.windowDays ? 0 : Math.max(0, Math.min(100, (c.daysLeft / c.windowDays) * 100))
         return (
           <li key={c.key} className={`gauge ${c.state}`}>
-            <div className="g-top"><strong>{c.key.startsWith('es-') && c.note ? c.note : c.label}</strong><span className="state"><Icon size={18} aria-hidden />{word}</span></div>
+            <div className="g-top"><strong>{c.key.startsWith('es-') && c.note ? c.note : c.label}</strong><span className="state"><Icon size={18} aria-hidden />{c.word ?? word}</span></div>
             <div className="tank" aria-hidden><i style={{ width: `${pct}%` }} /></div>
             <div className="g-sub">
               <span>{c.until ? `${c.state === 'check' ? 'Came due' : c.daysLeft! < 0 ? 'Ran out' : c.firstTime ? 'First course due by' : 'Good through'} ${day(c.until)}` : c.note}</span>

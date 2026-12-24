@@ -4,6 +4,8 @@
  */
 
 /** A number is the Red Service longevity device. */
+import type { TrackGuide, TrackNext, TrackRating } from './trackContracts.js'
+
 export type RibbonDevice = 'bronze-clasp' | 'silver-clasp' | 'bronze-star' | 'silver-star' | 'gold-star' | `${number}`
 
 export interface Ribbon {
@@ -120,9 +122,13 @@ export interface SeniorPath {
   levels: SeniorLevel[]
   tracks: {
     name: string
-    rating: 'NONE' | 'TECHNICIAN' | 'SENIOR' | 'MASTER'
+    rating: TrackRating
     since: string | null
     hasDuty: boolean
+    /** CAP's study guide; null when there is no current one. */
+    guide: TrackGuide | null
+    /** What the next rating asks for; null at Master or without a guide. */
+    next: TrackNext | null
   }[]
 }
 
@@ -140,6 +146,8 @@ export interface CurrencyItem {
   note: string | null
   /** Never done yet; `until` is the day it is due by. */
   firstTime?: boolean
+  /** Said instead of the usual word for the state. */
+  word?: string
 }
 
 export interface EsQual {

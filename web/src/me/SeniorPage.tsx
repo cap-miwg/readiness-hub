@@ -6,7 +6,7 @@ import { Rack, Ribbon } from '../art/Ribbon'
 import { day, monthYear, plural, span } from '../lib'
 import { Notices } from '../shell/Notices'
 import { Page } from '../shell/Page'
-import { LevelDetail } from './Details'
+import { LevelDetail, RUNG, TrackDetail, TrackPaper, type Track } from './Details'
 import { RackNotes } from './RackNotes'
 import { SitDown, SitDownButton } from './SitDown'
 import { EmergencyServices, Gauges, RecordDate, Section, turnoutWords, UnitLink } from './shared'
@@ -16,8 +16,9 @@ export function SeniorPage({ r }: { r: MemberRecord }) {
   const first = r.nextUp[0]
   const me = r.member.self
   const [look, setLook] = useState<string | null>(null)
+  const [track, setTrack] = useState<Track | null>(null)
   return (
-    <Page kind="senior" asOf={r.asOf} after={<>{look && <LevelDetail capid={r.member.capid} level={look} onClose={() => setLook(null)} />}<SitDown r={r} /></>}>
+    <Page kind="senior" asOf={r.asOf} after={<>{look && <LevelDetail capid={r.member.capid} level={look} onClose={() => setLook(null)} />}{track && <TrackDetail t={track} onClose={() => setTrack(null)} />}{track?.next ? <TrackPaper t={track} name={`${r.member.grade} ${r.member.first} ${r.member.last}`} /> : <SitDown r={r} />}</>}>
       <div className="coat">
         <div className="wrap uniform">
           <div className="u-copy">
@@ -52,15 +53,11 @@ export function SeniorPage({ r }: { r: MemberRecord }) {
       {s && <Section tone="tint" title="Education and training" lead={levelLead(s, me)}><Levels levels={s.levels} open={setLook} /></Section>}
 
       {s && (
-        <Section title="Specialties and duties">
-          <div className="two even">
+        <Section title="Specialties and duties" lead={s.tracks.some(t => t.next) ? 'Tap a specialty to see what its next rating takes.' : undefined}>
+          <div className="two">
             <div>
               <h3>Specialty tracks</h3>
-              <ul className="tracks">{s.tracks.map(t => (
-                <li key={t.name} className={t.rating.toLowerCase()}>
-                  <strong>{t.name}</strong><Rating r={t.rating} />
-                  <span>{t.rating === 'NONE' ? `Enrolled ${monthYear(t.since)}` : `${t.rating[0]}${t.rating.slice(1).toLowerCase()}, ${monthYear(t.since)}`}{t.rating === 'NONE' && !t.hasDuty && '. No matching duty yet'}</span>
-                </li>))}
+              <ul className="tracks">{s.tracks.map(t => <TrackRow key={t.name} t={t} open={() => setTrack(t)} />)}
                 {s.tracks.length === 0 && <li><span>Not enrolled in a specialty track yet. A Technician rating is part of Level 2.</span></li>}
               </ul>
             </div>
@@ -134,6 +131,24 @@ function Promotion({ p }: { p: NonNullable<SeniorPath['promotion']> }) {
         <Insignia grade={p.nextGrade} />
       </div>
     </section>
+  )
+}
+
+/** Stars for the ratings held, ticks for the next one, and the next thing the record is missing. */
+function TrackRow({ t, open }: { t: Track; open: () => void }) {
+  const n = t.next
+  const done = n?.checks.filter(c => c.done).length ?? 0
+  const left = n?.checks.find(c => !c.done && c.kind !== 'months') ?? n?.checks.find(c => !c.done)
+  const held = `${t.rating === 'NONE' ? 'Enrolled' : RUNG[t.rating]}${t.since ? `${t.rating === 'NONE' ? '' : ' since'} ${monthYear(t.since)}` : ''}`
+  return (
+    <li className={n?.ready ? 'full' : undefined}>
+      <button type="button" onClick={open}>
+        <span className="t-top"><strong>{t.name}</strong><Rating r={t.rating} /></span>
+        <span className="t-held">{held}{t.rating === 'NONE' && !t.hasDuty && '. No matching duty yet'}</span>
+        {n && n.checks.length > 0 && <span className="t-next"><span className="tasks" aria-hidden>{n.checks.map((c, i) => <i key={i} className={c.done ? 'on' : undefined} />)}</span><span>{n.ready ? `Ready to ask for ${RUNG[n.to]}` : `${done} of ${n.checks.length} toward ${RUNG[n.to]}`}</span></span>}
+        {n && !n.ready && left && <span className="t-left">Next: {left.text}</span>}
+      </button>
+    </li>
   )
 }
 

@@ -9,11 +9,11 @@ import { Page } from '../shell/Page'
 import { flatten, useOrgs, useUnitId } from '../unit/useBoard'
 import { exportReportCsv } from './exportCsv'
 import { exportReportPdf } from './exportPdf'
-import { formatCell } from './format'
+import { formatCell, notesOf } from './format'
 
 const GROUPS: [string, string[]][] = [
-  ['Promotions and progress', ['promotion', 'near-promotion', 'approval', 'cadet-no-promotion', 'promotion-requirements', 'recent-promotions']],
-  ['Training and currency', ['cadet-protection', 'tlc-compliance', 'training', 'discrepancies', 'membership-lapse']],
+  ['Promotions and progress', ['promotion', 'near-promotion', 'approval', 'track-ratings', 'cadet-no-promotion', 'promotion-requirements', 'recent-promotions']],
+  ['Training and currency', ['safety-education', 'cadet-protection', 'tlc-compliance', 'training', 'discrepancies', 'membership-lapse']],
   ['Cadet programs', ['aerospace-education', 'encampment-status', 'oflight-status', 'approaching-age-milestone', 'cac-representatives']],
   ['Awards and command', ['qcua', 'qua', 'commander-terms']],
   ['Membership and resources', ['recruiting-trends', 'retention-analysis', 'participation-summary', 'quiet-members', 'logistics-property']],
@@ -23,9 +23,11 @@ const SAY: Record<string, [title: string, description: string]> = {
   promotion: ['Seniors ready to promote', 'Every requirement on record is met: time, level and position.'],
   'near-promotion': ['Seniors close to promotion', 'Within six months on time in grade, or a few tasks from the level they need.'],
   approval: ['Levels waiting on someone', 'Work that’s finished but still needs to be submitted or approved.'],
+  'track-ratings': ['Specialty ratings within reach', 'Passed the exam, no rating yet. Many only need someone to ask.'],
   'cadet-no-promotion': ['Cadets due for a check-in', 'No promotion in the past 120 days. A conversation usually finds out why.'],
   'promotion-requirements': ['Every cadet, every requirement', 'What each cadet has done and has left for the next step.'],
   'recent-promotions': ['Recent cadet promotions', 'Promoted in the past 30 or 60 days. Good for a shout-out.'],
+  'safety-education': ['Safety education this month', 'Who’s done, and who still needs it. Bring it to the next meeting.'],
   'cadet-protection': ['Cadet Protection training', 'Who’s overdue or due soon on the yearly refresher.'],
   'tlc-compliance': ['Training Leaders of Cadets', 'Who holds current TLC credit, and which units have the two they need.'],
   training: ['Classes to offer next', 'The instructor-led modules the most members still need.'],
@@ -102,17 +104,19 @@ function Report({ r, unit, sub }: { r: ReportMeta; unit: number; sub: boolean })
   if (q.isError) return <p role="alert">{q.error.message}</p>
   const d = q.data
   const save = async (kind: 'csv' | 'pdf') => { try { const out = { ...d, rows }; setNote(`Saved ${kind === 'csv' ? exportReportCsv(r, out) : await exportReportPdf(r, out)}`) } catch { setNote('That didn’t save. Try again.') } }
-  const meta = Object.entries(d.meta ?? {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
+  const meta = Object.entries(d.meta ?? {}).filter(([k, v]) => k !== 'empty' && ['string', 'number', 'boolean'].includes(typeof v))
+  const notes = notesOf(d), empty = typeof d.meta?.['empty'] === 'string' ? d.meta['empty'] : null
   const words = (k: string) => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).toLowerCase().replace(/^./, c => c.toUpperCase())
   return (
     <>
       {meta.length > 0 && <dl className="facts">{meta.map(([k, v]) => <div key={k}><dt>{words(k)}</dt><dd>{formatCell(v)}</dd></div>)}</dl>}
       <div className="filters"><label htmlFor="rf">Find in this report<input id="rf" type="search" value={find} onChange={e => setFind(e.target.value)} /></label><span role="status">{plural(rows.length, 'row')}{note && `. ${note}`}</span>
         <div className="row"><button type="button" className="btn" disabled={rows.length === 0} onClick={() => void save('pdf')}><Download size={20} aria-hidden />PDF</button><button type="button" className="btn" disabled={rows.length === 0} onClick={() => void save('csv')}><Download size={20} aria-hidden />Spreadsheet</button></div></div>
-      {rows.length === 0 ? <p className="empty">{d.rows.length === 0 ? 'Nothing to list for this unit. That’s usually good news.' : 'Nothing matches that search.'}</p> : (
+      {rows.length === 0 ? <p className="empty">{d.rows.length === 0 ? empty ?? 'Nothing to list for this unit. That’s usually good news.' : 'Nothing matches that search.'}</p> : (
         <div className="scroll"><table className="report"><thead><tr>{d.columns.map(c => <th key={c.key} scope="col" aria-sort={sort?.k === c.key ? (sort.up ? 'ascending' : 'descending') : undefined}><button type="button" onClick={() => setSort(s => ({ k: c.key, up: s?.k === c.key ? !s.up : true }))}>{c.header}</button></th>)}</tr></thead>
-          <tbody>{rows.slice(0, max).map((row, i) => <tr key={i}>{d.columns.map((c, j) => { const t = formatCell(row[c.key]); const id = j === 0 || /name|member/i.test(c.key) ? Number(row['capid']) : 0; return <td key={c.key} data-l={c.header}>{id > 0 && /[a-z]/i.test(t) ? <Link to={`/m/${id}`}>{t}</Link> : t}</td> })}</tr>)}</tbody></table></div>)}
+          <tbody>{rows.slice(0, max).map((row, i) => <tr key={i}>{d.columns.map((c, j) => { const t = formatCell(row[c.key]); const id = j === 0 || /name|member(?!Type)/i.test(c.key) ? Number(row['capid']) : 0; return <td key={c.key} data-l={c.header}>{id > 0 && /[a-z]/i.test(t) ? <Link to={`/m/${id}`}>{t}</Link> : t}</td> })}</tr>)}</tbody></table></div>)}
       {rows.length > max && <button type="button" className="btn quiet" onClick={() => setMax(99999)}>Show all {rows.length}</button>}
+      {notes.length > 0 && <div className="rnotes"><h2>Reading this list</h2><ul>{notes.map(n => <li key={n}>{n}</li>)}</ul></div>}
     </>
   )
 }

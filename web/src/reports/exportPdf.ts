@@ -1,7 +1,7 @@
 import type { jsPDF } from 'jspdf'
 import type { ReportMeta, ReportResult } from '@shared/reportContracts'
 import { today } from '../lib'
-import { formatCell, formatExtractDay, slugify } from './format'
+import { formatCell, formatExtractDay, notesOf, slugify } from './format'
 
 /** Lazy-load the PDF stack so it stays out of the main bundle. */
 export async function loadPdfLibs() {
@@ -81,6 +81,15 @@ export async function exportReportPdf(meta: ReportMeta, result: ReportResult): P
       margin: { left: 15, right: 15 },
       theme: 'grid',
     })
+    // The caveats travel with the paper, not just the screen.
+    const lines = notesOf(result).flatMap(n => doc.splitTextToSize(n.replace(/[“”]/g, '"').replace(/’/g, "'"), doc.internal.pageSize.getWidth() - 30) as string[])
+    if (lines.length > 0) {
+      let y = ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? startY) + 8
+      if (y + lines.length * 4.5 > doc.internal.pageSize.getHeight() - 12) { doc.addPage(); y = 18 }
+      doc.setFontSize(9)
+      doc.setFont('helvetica', 'normal')
+      doc.text(lines, 15, y, { lineHeightFactor: 1.35 })
+    }
   }
 
   const date = today(new Date(result.generatedAt))

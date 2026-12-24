@@ -23,6 +23,9 @@ import type {
   CadetPath, CurrencyItem, CurrencyState, EsQual, EsTrainee, FlightSlot, MemberRecord, NextUp, SeniorLevel, SeniorPath,
 } from '../shared/recordContracts.js'
 import { ACTIVITY_NAMES, CADET_STEPS, ELEMENT_OF, GLIDER_CODES, PHASE_NAMES, plainRequirement, POWERED } from '../record/cadetProgram.js'
+import { guideFor, nextRating } from '../domain/tracks.js'
+import { loadTrackFiles, trackFacts } from './trackFacts.js'
+import { safetyToday } from '../domain/safety.js'
 import { buildRack, type RibbonSources } from '../record/ribbons.js'
 import { resolveOwnCapid } from './myProgress.js'
 import { loadOrgInfo } from './scope.js'
@@ -61,6 +64,8 @@ const fmt = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
   return `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m! - 1]} ${y}`
 }
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const monthYearOf = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /** From the birthday, today. The birthday itself never leaves the server. */
@@ -199,6 +204,7 @@ async function seniorPath(m: MemberRow, now: Date): Promise<{ path: SeniorPath; 
   const client = await pool.connect()
   let input
   try { input = await loadMemberLevelDataset(client, m.capid) } finally { client.release() }
+  const files = await loadTrackFiles([m.capid], pool)
   const ds = buildDataset(input)
   const { progress, detail } = calculateLevelsProgress(ds, m.capid, deriveLevelPathMap(ds.plPaths), { detail: true })
   const lp: LevelsProgress = progress
@@ -228,14 +234,23 @@ async function seniorPath(m: MemberRow, now: Date): Promise<{ path: SeniorPath; 
 
   const promotion = promotionToday(m.promotion, now, { joined: m.joined, age: ageToday(m.dob, now) })
   const order = { MASTER: 0, SENIOR: 1, TECHNICIAN: 2, NONE: 3 } as const
+  const facts = trackFacts(files(m.capid), lp, m.detail, isoDate(now)!)
   const tracks: SeniorPath['tracks'] = (m.detail.senior?.tracks ?? [])
-    .map(t => ({ name: trackName(t.name), rating: (t.level in order ? t.level : 'NONE') as keyof typeof order, since: realDate(t.date), hasDuty: t.hasDuty }))
+    .map(t => {
+      const rating = (t.level in order ? t.level : 'NONE') as keyof typeof order, since = realDate(t.date)
+      return { name: trackName(t.name), rating, since, hasDuty: t.hasDuty, guide: guideFor(t.name)?.guide ?? null, next: nextRating(t.name, rating, since, facts) }
+    })
     .sort((a, b) => order[a.rating] - order[b.rating] || a.name.localeCompare(b.name))
   return { path: { promotion, levels, tracks }, openTasks }
 }
 
+const rung = (t: SeniorPath['tracks'][number]) => ({ TECHNICIAN: 'Technician', SENIOR: 'Senior', MASTER: 'Master' })[t.next!.to]
+const share = (t: SeniorPath['tracks'][number]) => t.next!.checks.filter(c => c.done).length / (t.next!.checks.length || 1)
+
+/** eServices still uses some old names. */
+const TRACK_NOW: Readonly<Record<string, string>> = { 'PROFESSIONAL DEVELOPMENT': 'Education and Training', AEROSPACE: 'Aerospace Education', 'STANDARDS AND EVALUATIONS': 'Standardization/Evaluation' }
 export function trackName(raw: string): string {
-  return raw.replace(/ OFFICER$/i, '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()).replace(/\bAnd\b/g, 'and')
+  return TRACK_NOW[raw.trim().toUpperCase()] ?? raw.replace(/ OFFICER$/i, '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()).replace(/\bAnd\b/g, 'and')
 }
 
 // --- Assembly ---
@@ -304,6 +319,12 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     achievements = [...known].map(([id, approved]) => ({ id, approved }))
   }
 
+  const [safe, safeFile] = await Promise.all([
+    pool.query<{ last: Date | null }>('SELECT max(date_completed) AS last FROM safety_education WHERE capid = $1 AND date_completed <= $2::date', [capid, isoDate(now)]),
+    pool.query('SELECT 1 FROM safety_education LIMIT 1'),
+  ])
+  const safety = safeFile.rows.length > 0 ? safetyToday(isoDate(safe.rows[0]?.last ?? null), isoDate(now)!) : null
+
   const seen = await pool.query<{ logged: number; present: number }>(
     `SELECT count(*)::int AS logged, count(*) FILTER (WHERE a.present)::int AS present FROM attendance_attendees a
      JOIN (SELECT DISTINCT attendance_log_id, start_date FROM attendance_meetings) m USING (attendance_log_id)
@@ -356,13 +377,25 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     else if (firstCourseDue) push('cadet-protection', 'Cadet Protection', until, CADET_PROTECTION_CONFIG.newAdultGraceDays, 'New members have 60 days from joining', true)
     else currency.push({ key: 'cadet-protection', label: 'Cadet Protection', state: m.is_cadet_scope && (age ?? 0) < 18 ? 'open' : 'missing', until: null, daysLeft: null, windowDays: 365, note: m.is_cadet_scope ? 'Due before turning 18' : 'Not on record' })
   }
+  if (safety) {
+    const thisMonth = MONTHS[now.getMonth()]!
+    currency.push({
+      key: 'safety', label: 'Safety education', windowDays: 62, until: safety.until, daysLeft: daysTo(safety.until, now),
+      ...(safety.kind === 'done' ? { state: 'good', word: `Done for ${thisMonth}`, note: null }
+        // Some briefings go in weeks late, so this never says the member skipped it.
+        : { state: 'soon', word: safety.kind === 'due' ? `Due in ${thisMonth}` : 'Not recorded', note: safety.last ? `None recorded since ${monthYearOf(safety.last)}` : 'None recorded in the past year' }),
+    })
+  }
   for (const q of [...held, ...expired].filter(q => q.until !== null)) push(`es-${q.achvId}`, q.code || q.name, q.until, 1095, q.code ? q.name : null)
-  currency.sort((a, b) => (a.key === 'membership' ? -2 : a.key === 'cadet-protection' ? -1 : 0) - (b.key === 'membership' ? -2 : b.key === 'cadet-protection' ? -1 : 0) || (a.daysLeft ?? 9e9) - (b.daysLeft ?? 9e9))
+  const place = (k: string) => { const i = ['membership', 'cadet-protection', 'safety'].indexOf(k); return i < 0 ? 3 : i }
+  currency.sort((a, b) => place(a.key) - place(b.key) || (a.daysLeft ?? 9e9) - (b.daysLeft ?? 9e9))
 
   // Next up: what lapses first, then what is ready, then what builds.
   const nextUp: NextUp[] = []
   const thing = (c: CurrencyItem) => (c.key === 'membership' ? (self ? 'your membership' : 'their membership') : c.key === 'cadet-protection' ? 'Cadet Protection training' : c.note ?? c.label)
   for (const c of currency) {
+    // Monthly for everyone, so it goes at the end of the list and never leads the page over something rarer.
+    if (c.key === 'safety') continue
     if (c.key === 'cadet-protection' && firstCourseDue) nextUp.push({ tone: 'act', title: `Complete ${thing(c)}`, detail: c.state === 'check' ? `It was due ${fmt(c.until!)}, after these records were pulled.` : `Due ${fmt(c.until!)}, 60 days after joining.` })
     else if (c.state === 'overdue') nextUp.push({ tone: 'act', title: `Renew ${thing(c)}`, detail: `Ran out ${fmt(c.until!)}.` })
     else if (c.state === 'check') nextUp.push({ tone: 'act', title: `Check that ${thing(c)} is renewed`, detail: `It came due ${fmt(c.until!)}, after these records were pulled.` })
@@ -377,9 +410,17 @@ export async function buildRecord(capid: number, self: boolean, now = new Date()
     for (const t of training_.filter(t => t.done > 0 && t.done < t.total).slice(0, 1)) nextUp.push({ tone: 'build', title: `Finish ${t.name}`, detail: `${t.done} of ${t.total} tasks signed.${t.nextTask ? ` Next: ${t.nextTask.trim()}.` : ''}` })
     const w = senior.levels.find(l => l.state === 'working')
     if (w) nextUp.push({ tone: 'build', title: `Work on ${w.name}`, detail: `${w.tasksTotal ? `${w.tasksDone} of ${w.tasksTotal} done. ` : ''}${openTasks[0] ? `Next: ${openTasks[0]}.` : ''}`.trim() })
-    const enrolled = senior.tracks.find(t => t.rating === 'NONE' && t.hasDuty)
-    if (enrolled) nextUp.push({ tone: 'build', title: `Earn ${self ? 'your' : 'a'} ${enrolled.name} Technician rating`, detail: self ? 'You’re enrolled and already hold the duty.' : 'Enrolled, and already holds the duty.' })
+    // Earned on record: after anything running out, before anything still to build. Otherwise, the track nearest its next rating.
+    const slot = nextUp.findIndex(n => n.tone !== 'act')
+    for (const t of senior.tracks.filter(t => t.next?.ready)) nextUp.splice(slot < 0 ? nextUp.length : slot, 0, { tone: 'ready', title: `${self ? 'Ask about your' : 'Check on the'} ${t.name} ${rung(t)} rating`, detail: 'Everything eServices keeps for it is done. A mentor and the commander sign off the rest.' })
+    const close = senior.tracks.filter(t => t.hasDuty && t.next && !t.next.ready && (t.rating === 'NONE' || t.next.exam)).sort((a, b) => share(b) - share(a))[0]
+    if (close?.next) {
+      const left = close.next.checks.find(c => !c.done && c.kind !== 'months') ?? close.next.checks.find(c => !c.done)
+      nextUp.push({ tone: 'build', title: `Work toward ${self ? 'your' : 'a'} ${close.name} ${rung(close)} rating`, detail: `${close.next.checks.filter(c => c.done).length} of ${close.next.checks.length} on record.${left ? ` Next: ${left.text}.` : ''}` })
+    }
   }
+
+  if (safety && safety.kind !== 'done') nextUp.push({ tone: 'build', title: `${self ? 'Get' : 'Record'} ${MONTHS[now.getMonth()]}’s safety education`, detail: 'Everyone needs it once a month. A unit briefing counts, and so do the online courses.' })
 
   const org = orgs.get(m.orgid)
   const honors = new Set((m.detail.cadet?.honorCreditAchievements ?? []).map(h => h.achievementId))

@@ -23,7 +23,7 @@ export interface StaffSection { key: string; name: string; leads: StaffPost[]; o
 
 export interface StaffCommittee { name: string; chair: StaffPerson[]; members: StaffPerson[] }
 
-export interface StaffUnit { orgid: number; name: string; label: string; seniors: number; cadets: number; commander: StaffPerson[]; units: StaffUnit[] }
+export interface StaffUnit { orgid: number; name: string; label: string; city: string | null; seniors: number; cadets: number; commander: StaffPerson[]; units: StaffUnit[] }
 
 export interface StaffChart {
   commander: StaffPost

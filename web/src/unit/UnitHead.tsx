@@ -18,7 +18,7 @@ export function UnitHead({ u, board, title, sub, children }: { u: Use; board: Bo
     <div className="hero-copy">
       <div className="unitline">
         <button type="button" className="unitbtn" onClick={() => setPick(true)} aria-haspopup="dialog"><b>{unitName(board.org.name)}</b><ChevronDown size={24} aria-hidden /><span className="vh">Change unit</span></button>
-        <span>{board.org.label.split('-').slice(1).join('-')}{board.org.parent && <>, <Link to={`/unit/${board.org.parent.orgid}${keep}`}>{unitName(board.org.parent.name)}</Link></>}</span>
+        <span>{board.org.label.split('-').slice(1).join('-')}{board.org.city && !unitName(board.org.name).includes(board.org.city) && ` in ${board.org.city}`}{board.org.parent && <>, <Link to={`/unit/${board.org.parent.orgid}${keep}`}>{unitName(board.org.parent.name)}</Link></>}</span>
         {u.canSub && <label className="switch"><input id="sub" type="checkbox" checked={u.sub} onChange={e => u.setSub(e.target.checked)} />Include units below</label>}
       </div>
       <h1>{title}</h1>
@@ -36,17 +36,17 @@ function UnitPicker({ u, keep, onClose }: { u: Use; keep: string; onClose: () =>
   const me = useMe()
   const all = u.orgs.data ? flatten(u.orgs.data.tree) : []
   const term = q.trim().toLowerCase()
-  const shown = term ? all.filter(o => `${unitName(o.name)} ${o.name} ${o.wing ?? ''}-${o.unit}`.toLowerCase().includes(term)) : all
+  const shown = term ? all.filter(o => `${unitName(o.name)} ${o.name} ${o.city ?? ''} ${o.wing ?? ''}-${o.unit}`.toLowerCase().includes(term)) : all
   const home = all.find(o => o.orgid === me.data?.homeOrgid)
   const open = (id: number) => { onClose(); go(`/unit/${id}${keep}`) }
   return (
     <dialog className="sheet picker" ref={d => { if (d && !d.open) d.showModal() }} onClose={onClose} aria-labelledby="pick-h">
       <div className="row between"><h2 id="pick-h">Choose a unit</h2><button type="button" className="icon-btn dark" onClick={onClose} aria-label="Close"><X size={28} aria-hidden /></button></div>
       <label htmlFor="pick-q" className="vh">Search units</label>
-      <input id="pick-q" autoFocus placeholder="Name or number, such as Monroe or 063" value={q} onChange={e => setQ(e.target.value)} />
+      <input id="pick-q" autoFocus placeholder="Name, town or number, such as Monroe or 063" value={q} onChange={e => setQ(e.target.value)} />
       <ul>
         {!term && home && <li><button type="button" className="mine" onClick={() => open(home.orgid)}><b>{unitName(home.name)}</b><span>Your unit</span></button></li>}
-        {shown.map(o => <li key={o.orgid} style={{ ['--d' as string]: term ? 0 : o.depth }}><button type="button" className={isCommand(o.type) ? 'hq' : undefined} aria-current={o.orgid === u.orgid || undefined} onClick={() => open(o.orgid)}><b>{unitName(o.name)}</b><span>{o.unit.padStart(3, '0')}</span></button></li>)}
+        {shown.map(o => <li key={o.orgid} style={{ ['--d' as string]: term ? 0 : o.depth }}><button type="button" className={isCommand(o.type) ? 'hq' : undefined} aria-current={o.orgid === u.orgid || undefined} onClick={() => open(o.orgid)}><b>{unitName(o.name)}{o.city && !unitName(o.name).includes(o.city) && <em>{o.city}</em>}</b><span>{o.unit.padStart(3, '0')}</span></button></li>)}
         {shown.length === 0 && <li className="none">No unit matches “{q}”.</li>}
       </ul>
     </dialog>

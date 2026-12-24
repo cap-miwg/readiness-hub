@@ -165,7 +165,7 @@ function Corps({ cadets, s }: { cadets: BoardMember[]; s: StaffResponse }) {
 function Units({ units, fold }: { units: StaffUnit[]; fold: Fold }) {
   const groups = units.some(x => x.units.length > 0)
   const boss = (x: StaffUnit) => x.commander.length > 0 ? <People list={x.commander} /> : <b className="none">No commander on record</b>
-  const size = (x: StaffUnit) => x.seniors + x.cadets > 0 && <span className="job">{[x.seniors > 0 && plural(x.seniors, 'senior'), x.cadets > 0 && plural(x.cadets, 'cadet')].filter(Boolean).join(', ')}</span>
+  const size = (x: StaffUnit) => (x.city || x.seniors + x.cadets > 0) && <span className="job">{[x.city, x.seniors > 0 && plural(x.seniors, 'senior'), x.cadets > 0 && plural(x.cadets, 'cadet')].filter(Boolean).join(', ')}</span>
   const link = (x: StaffUnit) => <Link to={`/unit/${x.orgid}/staff`}>{unitName(x.name)}</Link>
   return (
     <section className="block">

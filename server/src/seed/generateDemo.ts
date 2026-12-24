@@ -415,6 +415,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   const pathCreditRows: Cell[][] = []
   const taskCreditRows: Cell[][] = []
   const volURows: Cell[][] = []
+  const orgAddressRows: Cell[][] = []
+  const safetyRows: Cell[][] = []
 
   const MOD = rel(-3)
 
@@ -631,7 +633,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
 
   // --- duty positions ---
   function duty(m: DemoMember, title: string, functArea: string, lvl: string, asst: 0 | 1, orgid: number): void {
-    dutyRows.push([m.capid, title, functArea, lvl, asst, 'demo', MOD, orgid])
+    // The date is when eServices last changed the position: the only start date it gives.
+    dutyRows.push([m.capid, title, functArea, lvl, asst, 'demo', rel(-(120 + ((m.capid * 47) % 900))), orgid])
   }
   duty(wingCC, 'Commander', 'CC', 'WING', 0, O.wing)
   duty(wingCV, 'Vice Commander', 'CV', 'WING', 0, O.wing)
@@ -657,6 +660,47 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
       cadetDutyRows.push([plan.member.capid, 'Cadet Communications Officer', 'DC', 'UNIT', 0, 'demo', MOD, plan.member.orgid])
     } else if (plan.depth >= 2 && i % 3 === 2) {
       cadetDutyRows.push([plan.member.capid, 'Cadet First Sergeant', 'CP', 'UNIT', 1, 'demo', MOD, plan.member.orgid])
+    }
+  })
+
+  // --- specialty tracks: cadet programs and aerospace officers partway to Technician ---
+  // Some have passed the exam and need only ask; some are short on time or a course.
+  O.squadrons.forEach((orgid, k) => {
+    const [, cadets, , aerospace] = squadronSeniors.get(orgid) ?? []
+    const enroll = (m: DemoMember | undefined, track: string, courses: readonly string[]): void => {
+      if (!m || specTrackRows.some(r => r[0] === m.capid && r[1] === track)) return
+      specTrackRows.push([m.capid, track, 'NONE', '', '', 'demo', rel(-(200 + k * 41))])
+      courses.forEach((c, n) => trainingRows.push([m.capid, c, 'Online', String(3000 + k * 10 + n), rel(-(30 + k * 17 + n * 60)), 'demo', MOD]))
+    }
+    enroll(cadets, 'CADET PROGRAMS', k % 2 === 0 ? ['Technician Rating Exam: Cadet Program', 'TLC Basic'] : ['TLC Basic'])
+    enroll(aerospace, 'AEROSPACE', k % 3 === 2 ? [] : ['Technician Rating Exam: AE'])
+  })
+
+  // --- Cadet Protection: most are current, some are coming due, a few have none ---
+  members.forEach((m, i) => {
+    if ((m.type === 'CADET' && m.dobDays < 18 * 366) || (m.capid * 13) % 9 === 0) return
+    trainingRows.push([m.capid, 'Cadet Protection - Basic Course', 'Online', String(4000 + i), rel(-(15 + ((m.capid * 29) % 335))), 'demo', MOD])
+  })
+
+  // --- where units meet: invented towns, spread over about 100 miles ---
+  const towns = ['Cedar Falls Landing', 'North Harbor', 'Millbrook', 'Lakeview Heights', 'Fort Alder', 'Pine Junction'] as const
+  O.squadrons.forEach((orgid, i) => {
+    const at = [(43 + ((i * 37) % 100) / 100).toFixed(4), (-85 + ((i * 53) % 130) / 100).toFixed(4)]
+    const place = (type: string, city: string): Cell[] => [orgid, WING, squadronUnits[i] as string, type, 'PRIMARY', '100 Example Street', '', city, 'XX', '00000', ...at, 'demo', MOD]
+    orgAddressRows.push(place('MEETING', towns[i] as string), place('MAIL', 'Not Stored'))
+  })
+
+  // --- safety education: once a month for most, with a few who fell behind ---
+  members.forEach((m, i) => {
+    const habit = (m.capid * 31) % 10 // 0 never, 1 and 2 stopped a while ago, the rest keep up
+    if (habit === 0) return
+    for (let back = habit < 3 ? 3 : i % 4 === 0 ? 1 : 0; back < 12; back++) {
+      const first = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() - back, 1))
+      const day = back === 0 ? Math.min(reference.getUTCDate(), 1 + (i % 9)) : 1 + ((i * 7 + back * 3) % 27)
+      if ((i + back) % 9 !== 8 || back < 2) {
+        const on = fmt(addDays(first, day - 1))
+        safetyRows.push([m.capid, 1000 + back, '', on, '', 'demo', on, 'demo', on, 'Demo safety briefing', m.orgid])
+      }
     }
   })
 
@@ -821,6 +865,9 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   put('PL_MemberPathCredit.txt', ['MemberPathCreditID', 'PathID', 'CAPID', 'StatusID', 'Completed', 'Expiration', 'ExtraCreditEarned'], pathCreditRows)
   put('PL_MemberTaskCredit.txt', ['MemberTaskCreditID', 'TaskID', 'CAPID', 'StatusID', 'Completed', 'Expiration', 'Comments', 'AdditionalOptions'], taskCreditRows)
   put('PL_VolUInstructors.txt', ['FullName', 'CAPID', 'Region', 'Wing', 'Unit', 'InstructorType', 'Category', 'PathName'], volURows)
+
+  put('OrgAddresses.txt', ['ORGID', 'Wing', 'Unit', 'Type', 'Priority', 'Addr1', 'Addr2', 'City', 'State', 'Zip', 'Latitude', 'Longitude', 'UsrID', 'DateMod'], orgAddressRows)
+  put('SafetyBriefingsMonthly.txt', ['CAPID', 'BriefingID', 'OtherBriefings', 'DateCompleted', 'ExpirationDate', 'FirstUsr', 'DateCreated', 'UsrID', 'DateMod', 'Title', 'ORGID'], safetyRows)
 
   // Real catalogue/config tables, verbatim.
   for (const [name, text] of Object.entries(CONFIG_TABLE_TEXT)) files.set(name, text)

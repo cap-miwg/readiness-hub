@@ -201,6 +201,8 @@ export interface OrgTreeSource {
   counts: ReadonlyMap<number, number>
   /** app_settings 'org.excluded_units' unit numbers. */
   excludedUnits: readonly string[]
+  /** Town where each unit meets. */
+  cities?: ReadonlyMap<number, string>
 }
 
 function nodeFor(orgid: number, src: OrgTreeSource): OrgTreeNode {
@@ -210,6 +212,7 @@ function nodeFor(orgid: number, src: OrgTreeSource): OrgTreeNode {
     name: info?.name ?? `Org ${orgid}`,
     unit: info?.unit ?? '',
     wing: info?.wing ?? '',
+    city: src.cities?.get(orgid) ?? null,
     type: info?.type ?? '',
     scope: info?.scope ?? '',
     memberCount: src.counts.get(orgid) ?? 0,
