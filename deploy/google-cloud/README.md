@@ -7,7 +7,7 @@ One small server that looks after itself. It has no SSH: `converge.sh` runs at b
 | `converge.sh` | Installs Docker, reads settings and secrets, starts the Hub |
 | `compose.yml` | The database, the app, and Caddy for HTTPS |
 | `spend-cap/` | Turns billing off when the month's cost passes the budget |
-| `cloudbuild.yaml`, `brand.Dockerfile` | Build the image, with the CAP logo added privately |
+| `build.sh`, `cloudbuild.yaml`, `brand.Dockerfile` | Build the image, with the CAP logo added privately |
 
 ## The spending cap
 
@@ -33,7 +33,7 @@ Set `CLOUDSDK_CORE_PROJECT` to the project first. Each change takes effect withi
 | Update these files | `add-metadata --metadata-from-file=startup-script=converge.sh,hub-compose=compose.yml` |
 | Go back to an earlier day | Make a disk from one of the last seven nightly snapshots |
 
-To build an image, copy the repository to a folder outside git, add `brand/logo.svg` and `brand/logo-white.png`, take `brand` out of `.dockerignore`, and run `gcloud builds submit` with `cloudbuild.yaml`.
+To build an image from the committed code: `deploy/google-cloud/build.sh 3.0.1 logo.svg logo-white.png`.
 
 ## Sign-in
 
