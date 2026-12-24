@@ -21,7 +21,9 @@ export interface StaffOffice {
 
 export interface StaffSection { key: string; name: string; leads: StaffPost[]; offices: StaffOffice[] }
 
-export interface StaffUnit { orgid: number; name: string; label: string; commander: StaffPerson[]; units: StaffUnit[] }
+export interface StaffCommittee { name: string; chair: StaffPerson[]; members: StaffPerson[] }
+
+export interface StaffUnit { orgid: number; name: string; label: string; seniors: number; cadets: number; commander: StaffPerson[]; units: StaffUnit[] }
 
 export interface StaffChart {
   commander: StaffPost
@@ -33,6 +35,9 @@ export interface StaffChart {
 
 export interface StaffResponse extends StaffChart {
   orgid: number
+  committees: StaffCommittee[]
+  /** Committees a regulation asks this kind of unit to have that eServices doesn't list. */
+  missingCommittees: string[]
   /** Units directly below this one, each with its own. */
   units: StaffUnit[]
   /** Seniors here who hold no position anywhere. */

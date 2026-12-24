@@ -20,6 +20,7 @@ The app reads the nightly CAPWATCH extract. It can only be as right as what eSer
 | 60-34 | CAPP 60-34, drill tests | Sep 2024 |
 | 60-40 | CAPP 60-40, orientation flights | Oct 2018 |
 | 70-1 | CAPR 70-1, with ICL 25-03 | 31 Mar 2020 |
+| 173-1 | CAPR 173-1, finance, with ICL 17-02. Missouri Wing cites an August 2021 edition we haven't seen | 15 Nov 2012 |
 | 35-5 | CAPR 35-5, promotions, with ICL 19-08 and 20-04 | 22 Nov 2016 |
 | 40-1 | CAPR 40-1, Education and Training, with ICL 26-07 | 24 May 2021 |
 | 40-35 | CAPP 40-35, Command track | 29 Jun 2026 |
@@ -171,6 +172,8 @@ Prerequisites where any one is enough:
 | One person may fill several positions, so every one they hold is shown | 30-1 8.2 |
 | A position counts as open when the figure shows it and nobody holds it, or only an assistant does. "As needed" positions never count | 30-1 figures 11 and 12 |
 | A flight uses the squadron charts only as a guide, so it has no open positions to count | 30-1 7 |
+| Committees every unit needs: finance (a wing can waive it for a unit with no money), awards (not a flight), promotion, and membership for units that take members | 173-1 9.b, 9.c; 39-3 7; 35-5 1.10.1; 39-2 1.5 |
+| Cadets stand by grade, because eServices doesn't record which flight each one is in | Ours |
 | Titles must match exactly. One we don't know goes with its CAPWATCH functional area | Ours |
 | Michigan's two deputies each have part of the staff. eServices lists the operations deputy as the principal and the support deputy as an assistant | Michigan Wing's chart, May 2026. Other wings get figure 5 |
 | Aerospace Education sits with cadet programs in a composite squadron. The figure shows it under both deputies, and the records don't say which | Ours |

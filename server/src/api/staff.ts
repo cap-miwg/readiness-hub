@@ -3,7 +3,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireAuth } from '../auth/guard.js'
 import { snapshotRoute, type DatabaseReader } from '../db/snapshot.js'
-import { buildStaffChart, type StaffDuty } from '../domain/staffChart.js'
+import { buildCommittees, buildStaffChart, type StaffDuty } from '../domain/staffChart.js'
 import type { StaffPerson, StaffResponse, StaffUnit } from '../shared/staffContracts.js'
 import { resolveOrgScope } from './orgs.js'
 import { tidyGrade } from './record.js'
@@ -19,7 +19,7 @@ async function handleStaff(req: FastifyRequest, reply: FastifyReply, db: Databas
   const id = ctx.orgid
   const below = [...new Set(ctx.closure.filter(c => c.ancestor === id).map(c => c.descendant))]
 
-  const [held, orgs, commanders, free, cadets, settings, unlisted] = await Promise.all([
+  const [held, orgs, commanders, free, strength, settings, unlisted, seats] = await Promise.all([
     db.query<Named & { duty: string; area: string | null; asst: boolean | null; cadet: boolean }>(
       `SELECT d.capid, m.name_first, m.name_last, m.rank, d.duty, d.funct_area AS area, d.asst, d.cadet
        FROM (SELECT capid, duty, funct_area, asst, orgid, false AS cadet FROM duty_positions
@@ -35,26 +35,34 @@ async function handleStaff(req: FastifyRequest, reply: FastifyReply, db: Databas
     db.query<Named>(
       `SELECT c.capid, c.name_first, c.name_last, c.rank FROM computed_member c
        WHERE c.orgid = $1 AND c.is_senior_scope AND NOT EXISTS (SELECT 1 FROM duty_positions d WHERE d.capid = c.capid AND trim(d.duty) <> '') ORDER BY c.name_last, c.name_first`, [id]),
-    db.query<{ n: number }>('SELECT count(*)::int AS n FROM computed_member WHERE orgid = $1 AND is_cadet_scope', [id]),
+    db.query<{ orgid: number; seniors: number; cadets: number }>(
+      `SELECT orgid, count(*) FILTER (WHERE is_senior_scope)::int AS seniors, count(*) FILTER (WHERE is_cadet_scope)::int AS cadets
+       FROM computed_member WHERE orgid = ANY($1::int[]) GROUP BY orgid`, [below]),
     loadOrgSettings(db),
     db.query<{ n: number }>(`SELECT count(*)::int AS n FROM duty_positions d WHERE d.orgid = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.capid = d.capid)`, [id]),
+    db.query<Named & { committee: string; chair: string | null }>(
+      `SELECT c.capid, c.committee, c.chair, m.name_first, m.name_last, m.rank FROM mbr_committee c JOIN members m USING (capid)
+       WHERE c.orgid = $1 AND trim(c.committee) <> '' AND upper(m.mbr_status) = 'ACTIVE' ORDER BY m.name_last, m.name_first`, [id]),
   ])
+  const sizeOf = new Map(strength.rows.map(r => [r.orgid, r]))
 
   const org = orgs.rows.find(o => o.orgid === id)
   const duties: StaffDuty[] = held.rows.map(r => ({ ...person(r, r.asst === true), duty: r.duty, area: r.area, cadet: r.cadet }))
-  const chart = buildStaffChart({ type: org?.type ?? '', wing: org?.wing ?? '', hasCadets: (cadets.rows[0]?.n ?? 0) > 0 }, duties)
+  const chart = buildStaffChart({ type: org?.type ?? '', wing: org?.wing ?? '', hasCadets: (sizeOf.get(id)?.cadets ?? 0) > 0 }, duties)
 
   const hidden = new Set(settings.excludedUnits.map(normalizeUnit))
   const under = (up: number): StaffUnit[] => orgs.rows
     .filter(o => o.next_level === up && o.orgid !== up && !hidden.has(normalizeUnit(o.unit)))
     .map(o => ({
       orgid: o.orgid, name: o.name.trim(), label: unitLabel(o.region, o.wing, o.unit).split('-').slice(1).join('-'),
+      seniors: sizeOf.get(o.orgid)?.seniors ?? 0, cadets: sizeOf.get(o.orgid)?.cadets ?? 0,
       commander: commanders.rows.filter(c => c.orgid === o.orgid).map(c => person(c)), units: under(o.orgid),
     }))
     // Groups before the squadrons that answer straight to the wing.
     .sort((a, b) => Number(b.units.length > 0) - Number(a.units.length > 0) || a.label.localeCompare(b.label))
 
-  const body: StaffResponse = { orgid: id, ...chart, units: under(id), free: free.rows.map(r => person(r)), unlisted: unlisted.rows[0]?.n ?? 0 }
+  const boards = buildCommittees(org?.type ?? '', seats.rows.map(r => ({ ...person(r), committee: r.committee, chair: /^(1|true|y)/i.test(r.chair ?? '') })))
+  const body: StaffResponse = { orgid: id, ...chart, ...boards, units: under(id), free: free.rows.map(r => person(r)), unlisted: unlisted.rows[0]?.n ?? 0 }
   reply.send(body)
 }
 

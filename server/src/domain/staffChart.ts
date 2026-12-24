@@ -10,7 +10,7 @@
  *  - Only this unit's own positions appear.
  */
 
-import type { StaffChart, StaffOffice, StaffPerson, StaffPost, StaffSection } from '../shared/staffContracts.js'
+import type { StaffChart, StaffCommittee, StaffOffice, StaffPerson, StaffPost, StaffSection } from '../shared/staffContracts.js'
 
 export interface StaffDuty extends StaffPerson { duty: string; area: string | null; cadet: boolean }
 
@@ -255,3 +255,36 @@ function leadTitle(o: OfficeSpec, type: string): string {
   return (wing ? o.lead.find(t => /^Director /.test(t)) : undefined) ?? o.lead.find(t => !/^(Director|Wing) /.test(t)) ?? o.lead[0]!
 }
 const councilOrder = (t: string) => ['CHAIR', 'VICE CHAIR', 'RECORDER', 'REPRESENTATIVE', 'ASSISTANT'].findIndex(x => (x === 'CHAIR' ? /(?<!VICE )CHAIR$/i.test(t) : t.toUpperCase().endsWith(x)))
+
+/**
+ * Committees and boards, and which ones each kind of unit has to have.
+ *  - Finance: every wing and unit (CAPR 173-1 9.b, 9.c). A wing can waive it for a unit with no money.
+ *  - Awards: region, wing, group and squadron (CAPR 39-3 7).
+ *  - Promotion: every echelon (CAPR 35-5 1.10.1). NCOs may share the senior board.
+ *  - Membership: units, which take in new members (CAPR 39-2 1.5).
+ */
+const COMMITTEES: { name: string; needed: (t: UnitKind) => boolean }[] = [
+  { name: 'Finance Committee', needed: () => true },
+  { name: 'Awards Review Board', needed: t => t !== 'flight' },
+  { name: 'Unit Membership Board', needed: t => t === 'squadron' || t === 'flight' },
+  { name: 'Promotion Review Board (Senior)', needed: () => true },
+  { name: 'Promotion Review Board (Senior - NCO)', needed: () => false },
+  { name: 'Promotion Review Board (Cadet)', needed: () => false },
+]
+type UnitKind = 'headquarters' | 'group' | 'squadron' | 'flight'
+const kindOf = (type: string): UnitKind => (/WING|REGION|NATIONAL/i.test(type) ? 'headquarters' : /GROUP/i.test(type) ? 'group' : /FLIGHT/i.test(type) ? 'flight' : 'squadron')
+
+export function buildCommittees(type: string, seats: readonly (StaffPerson & { committee: string; chair: boolean })[]): { committees: StaffCommittee[]; missingCommittees: string[] } {
+  const found = new Map<string, StaffCommittee>()
+  for (const { committee, chair, ...p } of seats) {
+    const name = committee.trim().replace(/\s+/g, ' ')
+    const c = found.get(titleKey(name)) ?? { name, chair: [], members: [] }
+    ;(chair ? c.chair : c.members).push(p)
+    found.set(titleKey(name), c)
+  }
+  const place = (n: string) => { const i = COMMITTEES.findIndex(c => titleKey(c.name) === titleKey(n)); return i < 0 ? COMMITTEES.length : i }
+  return {
+    committees: [...found.values()].sort((a, b) => place(a.name) - place(b.name) || a.name.localeCompare(b.name)),
+    missingCommittees: COMMITTEES.filter(c => c.needed(kindOf(type)) && !found.has(titleKey(c.name))).map(c => c.name),
+  }
+}

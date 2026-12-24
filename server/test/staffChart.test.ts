@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStaffChart, layoutFor, type StaffDuty } from '../src/domain/staffChart.js'
+import { buildCommittees, buildStaffChart, layoutFor, type StaffDuty } from '../src/domain/staffChart.js'
 import type { StaffChart, StaffPost } from '../src/shared/staffContracts.js'
 
 let n = 900000
@@ -100,5 +100,20 @@ describe('open positions', () => {
   it('a flight owes no particular positions', () => {
     expect(layoutFor({ type: 'FLIGHT', wing: 'XX', hasCadets: true }).standard).toEqual({ offices: [], titles: [] })
     expect(posts(buildStaffChart({ type: 'FLIGHT', wing: 'XX', hasCadets: true }, [])).filter(p => p.open).map(p => p.title)).toEqual(['Commander'])
+  })
+})
+
+describe('committees and boards', () => {
+  const seat = (committee: string, chair = false) => ({ capid: ++n, name: `Person ${n}`, grade: 'Maj', asst: false, committee, chair })
+  it('groups members under each, with the chair apart', () => {
+    const { committees } = buildCommittees('COMPOSITE', [seat('Unit Membership Board'), seat('Finance Committee'), seat('Finance Committee', true), seat('Picnic Committee')])
+    expect(committees.map(c => [c.name, c.chair.length, c.members.length])).toEqual([['Finance Committee', 1, 1], ['Unit Membership Board', 0, 1], ['Picnic Committee', 0, 1]])
+  })
+  it('names what a regulation asks for and eServices doesn’t list', () => {
+    const missing = (type: string, ...have: string[]) => buildCommittees(type, have.map(c => seat(c))).missingCommittees
+    expect(missing('COMPOSITE')).toEqual(['Finance Committee', 'Awards Review Board', 'Unit Membership Board', 'Promotion Review Board (Senior)'])
+    expect(missing('FLIGHT')).not.toContain('Awards Review Board')
+    expect(missing('WING', 'Finance Committee', 'Promotion Review Board (Senior)')).toEqual(['Awards Review Board'])
+    expect(missing('CADET', 'Finance Committee', 'Awards Review Board', 'Unit Membership Board', 'Promotion Review Board (Senior)')).toEqual([])
   })
 })
