@@ -1,0 +1,40 @@
+# The Hub on one Google Cloud server. converge.sh fetches this and runs it.
+# Logs go to Cloud Logging, because nobody signs in to this machine.
+name: hub
+
+x-logs: &logs
+  driver: gcplogs
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    logging: *logs
+    env_file: [{ path: /run/hub/db.env, format: raw }]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U readiness -d readiness"], interval: 5s, timeout: 3s, retries: 60 }
+
+  app:
+    image: ${HUB_IMAGE}
+    restart: always
+    logging: *logs
+    depends_on: { db: { condition: service_healthy } }
+    env_file: [{ path: /run/hub/app.env, format: raw }]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    image: caddy:2-alpine
+    restart: always
+    logging: *logs
+    command: ["caddy", "reverse-proxy", "--from", "${HUB_HOST}", "--to", "app:8080"]
+    ports: ["80:80", "443:443"]
+    environment: { XDG_DATA_HOME: /data, XDG_CONFIG_HOME: /config }
+    volumes: ["caddy_data:/data", "caddy_config:/config"]
+    depends_on: [app]
+
+volumes: { pgdata: {}, caddy_data: {}, caddy_config: {} }

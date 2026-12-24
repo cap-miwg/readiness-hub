@@ -15,6 +15,7 @@ A new Hub, built around people instead of dashboards.
 - Reports leave out ages, birthdays and email addresses for everyone but admins.
 - Notes people send are listed for admins and stay on your server.
 - Works on a phone, with bigger type and stronger contrast.
+- A ready-made Google Cloud setup, with a hard monthly spending cap. See deploy/google-cloud.
 
 ## 2.0.0-review.20260905.5 (local review)
 

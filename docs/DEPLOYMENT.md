@@ -6,6 +6,8 @@ You need four things: a small server, a name for it, a Google sign-in client, an
 
 One Linux machine with Docker, 2 GB of memory and 20 GB of encrypted disk. Open ports 80 and 443 only. Point your chosen name (for example `readiness.miwg.cap.gov`) at it.
 
+On Google Cloud, [deploy/google-cloud](../deploy/google-cloud/README.md) does all of this for you: a server with no remote login, daily snapshots, HTTPS, and a hard monthly spending cap.
+
 Keep the Hub on its own machine. It holds member records, including cadets', so it shouldn't share a server with anything that is open to the public.
 
 ## 2. Google sign-in
