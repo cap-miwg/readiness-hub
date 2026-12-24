@@ -6,6 +6,13 @@
  * error is impossible.
  */
 import v1 from './v1-constants.json' with { type: 'json' }
+import {
+  ES_AGE_REQUIREMENTS_DROPPED,
+  ES_EVALUATOR_ALLOWED_AFTER_ALL,
+  ES_GES_EXTRA_ACHIEVEMENTS,
+  ES_IGNORED_PREREQUISITES,
+  ES_TASK_CORRECTIONS,
+} from './ruleOverrides.js'
 
 function toInt(value: string): number {
   const n = Number.parseInt(value, 10)
@@ -21,7 +28,7 @@ const intSet = (values: readonly string[]): ReadonlySet<number> => new Set(value
  * Well-known ES achievement IDs.
  * v1 ConfigConstants.html:79-81 shipped SET: '217' with a comment admitting
  * SET is really 124 (217 is ICUT); the v1 services used the literal '124' for
- * every SET check. v2 exports the correct values (MIGRATION-V1.md).
+ * every SET check. v2 exports the correct values.
  */
 export const ES_ACHIEVEMENT_IDS = {
   GES: 53,
@@ -54,7 +61,6 @@ export type EsSpecialPrereq =
   | { type: 'OR'; options: number[] }
   | { type: 'CONDITIONAL_MEMBER_TYPE'; seniorAchvId: number; cadetAchvId: number }
   | { type: 'TASK'; taskId: number }
-  | { type: 'OR_WITH_CROSS_TRAINING'; options: { achvId: number; crossTraining: number[] }[] }
 
 export interface EsSpecialCase {
   name: string
@@ -81,41 +87,44 @@ function convertSpecialPrereq(raw: RawSpecialPrereq): EsSpecialPrereq {
       }
     case 'TASK':
       return { type: 'TASK', taskId: toInt(raw.taskID as string) }
-    case 'OR_WITH_CROSS_TRAINING':
-      return {
-        type: 'OR_WITH_CROSS_TRAINING',
-        options: (raw.options as { achvID: string; crossTraining: string[] }[]).map(o => ({
-          achvId: toInt(o.achvID),
-          crossTraining: o.crossTraining.map(toInt),
-        })),
-      }
     default:
       throw new Error(`v1-constants.json: unknown special prerequisite type "${raw.type}"`)
   }
 }
 
 /**
- * Prerequisites eServices does not model in AchvStepAchv: VFR Pilot medical
- * OR, GES member-type conditional + ICS 100, PSC OR-with-cross-training,
- * UASMP task pair (v1 ConfigConstants.html:183-220).
+ * Prerequisites eServices does not model in AchvStepAchv: GES member-type
+ * conditional, exam and OPSEC, and the UASMP task pair (v1
+ * ConfigConstants.html:183-220, corrected by ruleOverrides.ts). Either/or
+ * prerequisites, PSC's included, are ES_ANY_OF_PREREQUISITES.
  */
 export const ES_PREREQUISITE_SPECIAL_CASES: ReadonlyMap<number, EsSpecialCase> = new Map(
-  Object.entries(v1.ES_PREREQUISITE_SPECIAL_CASES).map(([id, raw]) => [
-    toInt(id),
-    {
-      name: raw.name,
-      specialPrereqs: (raw.specialPrereqs as RawSpecialPrereq[]).map(convertSpecialPrereq),
-    },
-  ]),
+  Object.entries(v1.ES_PREREQUISITE_SPECIAL_CASES)
+    .map(([id, raw]): [number, EsSpecialCase] => {
+      const achvId = toInt(id)
+      const extracted = (raw.specialPrereqs as RawSpecialPrereq[])
+        // v1's PSC case, now a row of ES_ANY_OF_PREREQUISITES.
+        .filter(p => p.type !== 'OR_WITH_CROSS_TRAINING')
+        .map(convertSpecialPrereq)
+        .map(p => (p.type === 'TASK' ? { ...p, taskId: ES_TASK_CORRECTIONS[p.taskId] ?? p.taskId } : p))
+      const added: EsSpecialPrereq[] =
+        achvId === ES_ACHIEVEMENT_IDS.GES
+          ? ES_GES_EXTRA_ACHIEVEMENTS.map(extra => ({ type: 'OR', options: [extra] }))
+          : []
+      return [achvId, { name: raw.name, specialPrereqs: [...extracted, ...added] }]
+    })
+    .filter(([achvId, c]) => c.specialPrereqs.length > 0 && !ES_IGNORED_PREREQUISITES.has(achvId)),
 )
 
 /**
- * Minimum age at qualification, AchvID -> years. Carried from v1
- * (ConfigConstants.html:226-261, claiming CAPR 60-1/60-3 as basis); not
- * verified against the regulations, see MIGRATION-V1.md.
+ * Minimum age at qualification, AchvID -> years (v1 ConfigConstants.html:226-261).
+ * CAPR 60-3(I) sets none of these: the source is the age task on each Ops Quals
+ * SQTR (tasks 1242 and 1243).
  */
 export const ES_AGE_REQUIREMENTS: ReadonlyMap<number, number> = new Map(
-  Object.entries(v1.ES_AGE_REQUIREMENTS).map(([id, age]) => [toInt(id), age]),
+  Object.entries(v1.ES_AGE_REQUIREMENTS)
+    .map(([id, age]) => [toInt(id), age] as const)
+    .filter(([id]) => !ES_AGE_REQUIREMENTS_DROPPED.includes(id)),
 )
 
 /** Dashboard special handling ids (GES/OPSEC shown only when missing, SET/CD hidden). */
@@ -127,7 +136,9 @@ export const ES_DASHBOARD_SPECIAL = {
 } as const
 
 /** Qualifications that cannot have Skills Evaluators (GES, SET itself, courses, pilot quals). */
-export const ES_NO_SKILLS_EVALUATOR_IDS: ReadonlySet<number> = intSet(v1.ES_NO_SKILLS_EVALUATOR_IDS)
+export const ES_NO_SKILLS_EVALUATOR_IDS: ReadonlySet<number> = new Set(
+  v1.ES_NO_SKILLS_EVALUATOR_IDS.map(toInt).filter(id => !ES_EVALUATOR_ALLOWED_AFTER_ALL.includes(id)),
+)
 
 /** Non-expiring qualifications excluded from profiles (GES excepted, it is special-cased). */
 export const ES_NON_EXPIRING_EXCLUSIONS: ReadonlySet<number> = intSet(v1.ES_NON_EXPIRING_EXCLUSIONS)
@@ -215,7 +226,11 @@ function convertPosition(raw: RawPosition): TeamPosition {
   return pos
 }
 
-/** Team composition minimums per CAPR 60-3 as encoded by v1 (ConfigConstants.html:297-389). */
+/**
+ * Team positions as encoded by v1 (ConfigConstants.html:297-389). The minimums
+ * esUnit.ts applies are CAPR 60-3(I) 1-17b(3) for ground and UDF teams and
+ * CAPR 70-4 9.1.4 for sUAS; the aircrew minimum is this app's own.
+ */
 export const ES_TEAM_REQUIREMENTS: EsTeamRequirements = (() => {
   const raw = v1.ES_TEAM_REQUIREMENTS
   return {

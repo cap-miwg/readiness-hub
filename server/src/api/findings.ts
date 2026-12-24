@@ -61,7 +61,7 @@ export interface FindingSources {
   qualsExpiring30: number
   /** Cadets whose HFZ credit window closes before they reach time in grade. */
   hfzBeforeTig: number
-  /** Cadets fully READY and awaiting a promotion board. */
+  /** Cadets READY: their part and time in grade are done, leaders confirm the rest. */
   cadetsReady: number
   /** Cadets blocked only by time in grade, eligible within 14 days. */
   tigWithin14: number
@@ -238,7 +238,7 @@ export function rankFindingsFull(
     candidates.push({
       id: 'cadets-ready',
       category: 'plan',
-      text: `${n} ${plural(n, 'cadet is', 'cadets are')} fully ready and awaiting a promotion board.`,
+      text: `${n} ${plural(n, 'cadet has', 'cadets have')} finished everything they control and ${plural(n, 'is', 'are')} ready for a promotion review.`,
       href: `/cadets${scope}&state=READY`,
       actionLabel: 'View ready cadets',
       magnitude: n,
@@ -249,7 +249,7 @@ export function rankFindingsFull(
     candidates.push({
       id: 'tig-within-14',
       category: 'plan',
-      text: `${n} ${plural(n, 'cadet reaches', 'cadets reach')} time-in-grade eligibility within 14 days.`,
+      text: `${n} ${plural(n, 'cadet has', 'cadets have')} everything done and ${plural(n, 'reaches', 'reach')} time in grade within 14 days.`,
       href: `/cadets${scope}&state=TIME_PENDING`,
       actionLabel: 'View cadets',
       magnitude: n,
@@ -461,8 +461,9 @@ function toTime(value: Date | string | null): number | null {
 
 /**
  * One pass over the scope's cadet fact rows: the HFZ-before-TIG collision
- * (window closes before the future TIG date arrives), READY cadets awaiting a
- * board, and TIME_PENDING cadets whose eligibility lands within 14 days.
+ * (window closes before the future TIG date arrives), READY cadets, and
+ * TIME_PENDING cadets whose eligibility lands within 14 days. The windows in
+ * this file (14, 30, 60 days) are this app's own planning aids, not CAP rules.
  */
 export function cadetFindingCountsOf(
   rows: readonly CadetFactRow[],

@@ -1,8 +1,14 @@
 /**
  * Cadet Programs domain module, ported from v1 createCadetDataService
  * (ServicesCadetDataService.html) plus UtilsCadetHelpers.html and
- * UtilsDateHelpers.html. Pure functions over the indexed Dataset; every
+ * UtilsDateHelpers.html, corrected against CAPR 60-1 (18 Aug 2025) and
+ * CAPVA 60-100 (May 2025). Pure functions over the indexed Dataset; every
  * time-dependent computation takes an explicit asOf.
+ *
+ * READY means the cadet has done everything a cadet controls and time in grade
+ * is met. What leaders confirm at the promotion review (oath, participation,
+ * expectations, uniform, feedback) is reported beside it in
+ * leaderConfirmations and never changes the verdict.
  */
 
 import type { CadetHfzRow, CadetRankRow, Dataset, MemberRow } from './dataset.js'
@@ -35,16 +41,33 @@ import {
   MILESTONE_EXAM_TASKS,
   type RequirementKey,
 } from './constants/cadetConstants.js'
+import {
+  ACCELERATED_TIME_IN_GRADE_DAYS,
+  ACCELERATED_WAIVER_TASK,
+  AEROSPACE_FAMILIES,
+  CADET_WELCOME_COURSE_TASK,
+  DRILL_EDITION_DATE,
+  DRILL_PASS_MARKS,
+  LEADERSHIP_CHAPTER_TEST_TASKS,
+  NO_WAIT_ACHIEVEMENTS,
+  SDA_WRITING_ORDER,
+  SDA_WRITING_TYPES,
+  honorCreditParts,
+  type HonorCreditPart,
+} from './constants/ruleOverrides.js'
+import {
+  CADET_PROTECTION_CONFIG,
+  basicCreditOf,
+  buildTrainingIndex,
+  trainingValidUntil,
+} from './cadetProtection.js'
+import { addCalendarDays as addDays, ageOn, calendarDaysBetween } from './dates.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** UtilsDateHelpers.html:3-9: ceil of the absolute day difference. */
 function daysSince(date: Date, asOf: Date): number {
   return Math.ceil(Math.abs(asOf.getTime() - date.getTime()) / DAY_MS)
-}
-
-function addDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * DAY_MS)
 }
 
 function fmtDate(date: Date): string {
@@ -116,15 +139,29 @@ export interface TimeInGrade {
   days: number
   weeks: number
   isEligible: boolean
-  /** Effective date + CADET_TIME_IN_GRADE_DAYS; null without an effective date. */
+  /** Effective date + requiredDays; null without an effective date. */
   eligibleOn: Date | null
+  /** The date time in grade runs from. */
+  since: Date | null
+  /** 56, 28 with an accelerated promotion waiver, or 0 where no wait applies. */
+  requiredDays: number
 }
 
-/** ServicesCadetDataService.html:71-88. */
-export function getTimeInGrade(effectiveDate: Date | null, asOf: Date): TimeInGrade {
-  if (!effectiveDate) return { days: 0, weeks: 0, isEligible: false, eligibleOn: null }
+/**
+ * ServicesCadetDataService.html:71-88. requiredDays comes from
+ * requiredTimeInGradeDays; with 0 the cadet is eligible at once, even before
+ * any grade is on record.
+ */
+export function getTimeInGrade(
+  effectiveDate: Date | null,
+  asOf: Date,
+  requiredDays: number = CADET_TIME_IN_GRADE_DAYS,
+): TimeInGrade {
+  if (!effectiveDate) {
+    return { days: 0, weeks: 0, isEligible: requiredDays === 0, eligibleOn: null, since: null, requiredDays }
+  }
   const days = daysSince(effectiveDate, asOf)
-  const eligibleOn = addDays(effectiveDate, CADET_TIME_IN_GRADE_DAYS)
+  const eligibleOn = addDays(effectiveDate, requiredDays)
   return {
     days,
     weeks: Math.floor(days / 7),
@@ -132,9 +169,84 @@ export function getTimeInGrade(effectiveDate: Date | null, asOf: Date): TimeInGr
     // stored tigEligibleOn (timeSensitive.deriveCadetState: asOf >= eligibleOn).
     // v1 used Math.ceil(daysSince) >= 56, which could flip eligible a few
     // hours earlier on a partial day 56; documented sub-day deviation.
-    isEligible: asOf.getTime() >= eligibleOn.getTime(),
+    isEligible: requiredDays === 0 || asOf.getTime() >= eligibleOn.getTime(),
     eligibleOn,
+    since: effectiveDate,
+    requiredDays,
   }
+}
+
+/** The milestone that opens each phase; Phase I opens on joining. */
+const PHASE_OPENED_BY: Readonly<Record<number, number>> = { 2: 4, 3: 10, 4: 14 }
+
+/**
+ * Whether an accelerated promotion waiver on record covers the phase the
+ * achievement is in. JROTC credit is counted per phase (CAPR 60-1 5.6.2.3.1),
+ * while ROTC and academy credit lasts (5.6.2.3.2); eServices keeps one dated
+ * credit that does not say which it is. One given in this phase counts. One
+ * from an earlier phase is reported and left for a leader to confirm.
+ */
+function acceleratedWaiver(
+  dataset: Dataset,
+  capid: number,
+  achievementId: number,
+): 'current' | 'earlier' | null {
+  const credits = (dataset.taskCreditsByCapid.get(capid) ?? []).filter(
+    c => c.taskId === ACCELERATED_WAIVER_TASK && c.statusId === 8,
+  )
+  if (credits.length === 0) return null
+  const openedBy = PHASE_OPENED_BY[phaseFromAchievement(achievementId)]
+  if (openedBy === undefined) return 'current'
+  const phaseStart = resolveApprovalDate(dataset, capid, openedBy)
+  return phaseStart !== null && credits.some(c => c.completed !== null && c.completed >= phaseStart)
+    ? 'current'
+    : 'earlier'
+}
+
+/** Days of time in grade an achievement needs (CAPR 60-1 5.6.2): 56, 28 or 0. */
+export function requiredTimeInGradeDays(
+  dataset: Dataset,
+  capid: number,
+  achievementId: number,
+): number {
+  if (NO_WAIT_ACHIEVEMENTS.includes(achievementId)) return 0
+  return acceleratedWaiver(dataset, capid, achievementId) === 'current'
+    ? ACCELERATED_TIME_IN_GRADE_DAYS
+    : CADET_TIME_IN_GRADE_DAYS
+}
+
+export interface CadetStanding {
+  /** Highest approved CadetAchvID; 0 when none. */
+  currentAchievement: number
+  /** Null once Spaatz is approved. */
+  nextAchievement: number | null
+  timeInGrade: TimeInGrade
+}
+
+/**
+ * Where a cadet stands today: the achievement held, the one being worked, and
+ * time in grade toward it with the right wait. Time runs from the current
+ * achievement's APPROVAL date, not the rank date: consecutive achievements can
+ * share a grade (CadetAchvID 8 and 9 are both C/CMSgt, so Billy Mitchell time
+ * runs from Achievement 8's approval). The rank date, then the join date, are
+ * fallbacks (ServicesCadetDataService.html:868-879).
+ */
+export function cadetStandingOf(dataset: Dataset, capid: number, asOf: Date): CadetStanding {
+  const approved = getApprovedAchievements(dataset, capid)
+  const currentAchievement = approved.length > 0 ? Math.max(...approved) : 0
+  const next = currentAchievement + 1
+  const nextAchievement = next <= CADET_MAX_ACHIEVEMENT_ID ? next : null
+  const approvedOn =
+    currentAchievement > 0 ? resolveApprovalDate(dataset, capid, currentAchievement) : null
+  const since =
+    approvedOn ??
+    getCurrentCadetRank(dataset, capid)?.rankDate ??
+    (currentAchievement === 0 ? (dataset.memberByCapid.get(capid)?.joined ?? null) : null)
+  const requiredDays =
+    nextAchievement !== null
+      ? requiredTimeInGradeDays(dataset, capid, nextAchievement)
+      : CADET_TIME_IN_GRADE_DAYS
+  return { currentAchievement, nextAchievement, timeInGrade: getTimeInGrade(since, asOf, requiredDays) }
 }
 
 // --- HFZ ---
@@ -149,10 +261,14 @@ export interface HfzStatus {
   validUntil: Date | null
 }
 
+/** Extensions and medical categories are not in the CAPWATCH fitness file (CAPR 60-1 5.4.5.5, 5.4.5.6). */
+const HFZ_EXCEPTION_NOTE = 'unless extended or medically exempt'
+
 /**
- * ServicesCadetDataService.html:90-194. Achievements 1-3 need ANY HFZ attempt
- * within 180 days of asOf; achievement 4 (Wright Brothers) and beyond need a
- * PASSING HFZ within 180 days.
+ * ServicesCadetDataService.html:90-194. Achievements 1-3 need ANY CPFT attempt
+ * within 180 days of asOf; achievement 4 (Wright Brothers) through Eaker need
+ * the Healthy Fitness Zone within 180 days (CAPR 60-1 5.4.5.3, 5.4.5.4).
+ * Spaatz uses the Air Force Academy test instead: callers skip it (5.8.5.2).
  */
 export function checkHfzStatus(
   dataset: Dataset,
@@ -165,17 +281,18 @@ export function checkHfzStatus(
     .filter((h): h is CadetHfzRow & { dateTaken: Date } => h.dateTaken !== null)
     .sort((a, b) => b.dateTaken.getTime() - a.dateTaken.getTime())
   if (records.length === 0) {
-    return { status: 'NOT_ATTEMPTED', message: 'No HFZ record found', date: null, validUntil: null }
+    return { status: 'NOT_ATTEMPTED', message: 'No fitness test on record', date: null, validUntil: null }
   }
 
-  const cutoff = asOf.getTime() - HFZ_CREDIT_WINDOW_DAYS * DAY_MS
+  // "Within 180 days" includes the 180th day, all of it.
+  const inWindow = (h: { dateTaken: Date }) => calendarDaysBetween(h.dateTaken, asOf) <= HFZ_CREDIT_WINDOW_DAYS
   const valid = requiresPassing
-    ? records.find(h => h.isPassed && h.dateTaken.getTime() >= cutoff)
-    : records.find(h => h.dateTaken.getTime() >= cutoff)
+    ? records.find(h => h.isPassed && inWindow(h))
+    : records.find(inWindow)
   if (valid) {
     return {
       status: valid.isPassed ? 'PASSED' : 'ATTEMPTED',
-      message: `HFZ ${valid.isPassed ? 'Passed' : 'Attempted'} on ${fmtDate(valid.dateTaken)}`,
+      message: `${valid.isPassed ? 'HFZ attained' : 'CPFT attempted'} on ${fmtDate(valid.dateTaken)}`,
       date: valid.dateTaken,
       validUntil: addDays(valid.dateTaken, HFZ_CREDIT_WINDOW_DAYS),
     }
@@ -184,12 +301,12 @@ export function checkHfzStatus(
   const lastPassing = records.find(h => h.isPassed)
   const last = lastPassing ?? records[0]
   if (!last) {
-    return { status: 'NOT_ATTEMPTED', message: 'No HFZ record found', date: null, validUntil: null }
+    return { status: 'NOT_ATTEMPTED', message: 'No fitness test on record', date: null, validUntil: null }
   }
   const ago = Math.floor((asOf.getTime() - last.dateTaken.getTime()) / DAY_MS)
   return {
     status: 'EXPIRED',
-    message: `${lastPassing ? 'Last passing HFZ' : 'Last HFZ attempt'}: ${fmtDate(last.dateTaken)} (${ago} days ago)`,
+    message: `${lastPassing ? 'HFZ last attained' : 'CPFT last attempted'} ${fmtDate(last.dateTaken)}, ${ago} days ago, ${HFZ_EXCEPTION_NOTE}`,
     date: last.dateTaken,
     validUntil: null,
   }
@@ -218,6 +335,13 @@ function checkEncampment(dataset: Dataset, capid: number): EncampmentCheck {
 
 const CLS_ACTIVITY_TYPES: ReadonlySet<string> = new Set(['RCLS', 'COS', 'COS STAFF'])
 
+/** Whole days until time in grade is met; 0 once it is. */
+function daysLeft(tig: TimeInGrade, asOf: Date): number {
+  if (tig.isEligible) return 0
+  if (tig.eligibleOn === null) return tig.requiredDays
+  return Math.ceil((tig.eligibleOn.getTime() - asOf.getTime()) / DAY_MS)
+}
+
 /** ServicesCadetDataService.html:207-218: RCLS / COS / COS* activity credit. */
 function checkCls(dataset: Dataset, capid: number): boolean {
   return (dataset.cadetActivitiesByCapid.get(capid) ?? []).some(a => {
@@ -239,6 +363,16 @@ export function phaseFromAchievement(achievementId: number): number {
   return 0
 }
 
+/**
+ * The phase a cadet is in, 1 to 4: the phase of the achievement being worked.
+ * A milestone award completes its phase (CAPR 60-1 5.1), so a cadet holding
+ * Wright Brothers is in Phase II. Spaatz is an award after Phase IV, not a
+ * fifth phase (5.1, 1.10).
+ */
+export function currentPhaseOf(nextAchievement: number | null): number {
+  return nextAchievement === null ? 4 : Math.min(4, phaseFromAchievement(nextAchievement) || 1)
+}
+
 export function isMilestoneAchievement(achievementId: number): boolean {
   return CADET_MILESTONE_ACHIEVEMENTS.includes(achievementId)
 }
@@ -251,28 +385,99 @@ export function achievementDisplayName(achievementId: number): string {
 }
 
 /**
- * UtilsCadetHelpers.html:32-35. Milestones are absent from the public map and
- * fall through to their raw CadetAchvID; 0 maps to null.
+ * The number CAP gives an achievement, 1 to 16. Milestone awards have a name
+ * and no number, so they return null: never fall back to the raw CadetAchvID,
+ * which would show Billy Mitchell as "Achievement 10". Code that needs to order
+ * or compare steps must use the CadetAchvID.
  */
 export function publicAchievementNumber(achievementId: number): number | null {
-  return CADET_PUBLIC_ACHIEVEMENT_NUMBERS.get(achievementId) ?? (achievementId || null)
+  return CADET_PUBLIC_ACHIEVEMENT_NUMBERS.get(achievementId) ?? null
 }
 
 // --- Achievement requirement evaluation ---
+
+/**
+ * Who settles a requirement. 'cadet' requirements and 'time' decide READY;
+ * 'leader' requirements are confirmed at the promotion review.
+ */
+export type RequirementOwner = 'cadet' | 'leader' | 'time'
 
 export interface RequirementStatus {
   key: RequirementKey
   label: string
   completed: boolean
   value: string | null
+  owner: RequirementOwner
+}
+
+export type LeaderConfirmationKey =
+  | 'cadetOath'
+  | 'activeParticipation'
+  | 'leadershipExpectations'
+  | 'uniformWear'
+  | 'leadershipFeedback'
+  | 'fitnessActivity'
+  | 'spaatzApproval'
+
+/** One thing a leader confirms at the promotion review. Never gates READY. */
+export interface LeaderConfirmation {
+  key: LeaderConfirmationKey
+  label: string
+  /** True or false as eServices has it; null when eServices keeps no record of it. */
+  recorded: boolean | null
 }
 
 export interface AchievementRequirementsResult {
   achievementId: number
   requirements: RequirementStatus[]
   completed: RequirementStatus[]
+  /** What the cadet can still do comes first. */
   pending: RequirementStatus[]
+  /** Share of every listed requirement, leader items and time in grade included. */
   completionPercent: number
+  leaderConfirmations: LeaderConfirmation[]
+}
+
+/** Confirmed by leaders at the review (CAPR 60-1 5.2.3, 5.7, 5.7.1). */
+const LEADER_KEYS: ReadonlySet<RequirementKey> = new Set([
+  'cadetOath',
+  'activeParticipation',
+  'leadershipExpectations',
+  'uniformWear',
+  'leadershipFeedback',
+])
+
+function ownerOf(key: RequirementKey): RequirementOwner {
+  return key === 'timeInGrade' ? 'time' : LEADER_KEYS.has(key) ? 'leader' : 'cadet'
+}
+
+const LEADER_LABELS: Readonly<Record<LeaderConfirmationKey, string>> = {
+  cadetOath: 'Cadet Oath from memory',
+  activeParticipation: 'Active participation in unit meetings',
+  leadershipExpectations: 'Meets the leadership expectations for the grade',
+  uniformWear: 'Wears the uniform properly',
+  leadershipFeedback: 'Leadership feedback for this phase (CAPF 60-90 series)',
+  fitnessActivity: 'One 45-minute fitness activity since the last promotion',
+  spaatzApproval: 'Unit and wing commander approval to test (CAPF 60-87)',
+}
+
+function leaderConfirmationsOf(
+  achievementId: number,
+  requirements: readonly RequirementStatus[],
+): LeaderConfirmation[] {
+  const item = (key: LeaderConfirmationKey, recorded: boolean | null): LeaderConfirmation => ({
+    key,
+    label: LEADER_LABELS[key],
+    recorded,
+  })
+  // Spaatz: unit and wing approval, nothing recorded task by task (CAPR 60-1 5.8.1).
+  if (achievementId === 21) return [item('spaatzApproval', null)]
+  const out = requirements
+    .filter(r => r.owner === 'leader')
+    .map(r => item(r.key as LeaderConfirmationKey, r.completed))
+  // Achievement 2 through Eaker; eServices has no task for it (CAPR 60-1 5.4.5.3, 5.4.5.4).
+  if (achievementId >= 2) out.push(item('fitnessActivity', null))
+  return out
 }
 
 const ACHIEVEMENT_SCOPED_LABELS: Partial<Record<RequirementKey, string>> = {
@@ -351,9 +556,18 @@ export function getAchievementRequirements(
 
   const keys = CADET_ACHIEVEMENT_REQUIREMENTS.get(achievementId) ?? CADET_DEFAULT_REQUIREMENTS
   const reqs = new Map<RequirementKey, RequirementStatus>()
-  for (const key of keys) {
-    reqs.set(key, { key, label: requirementLabel(key, achievementId), completed: false, value: null })
+  const addReq = (key: RequirementKey): RequirementStatus => {
+    const added: RequirementStatus = {
+      key,
+      label: requirementLabel(key, achievementId),
+      completed: false,
+      value: null,
+      owner: ownerOf(key),
+    }
+    reqs.set(key, added)
+    return added
   }
+  for (const key of keys) addReq(key)
   const req = (key: RequirementKey): RequirementStatus | undefined => reqs.get(key)
 
   const taskActiveParticipation =
@@ -369,18 +583,37 @@ export function getAchievementRequirements(
 
   const tigReq = req('timeInGrade')
   if (timeInGrade && tigReq) {
-    // TIG waived for achievement 1 (new cadets have none until C/Amn) and for
-    // achievement 21 (C/Lt Col to C/Col is immediately eligible):
-    // ServicesCadetDataService.html:288-296
-    if (achievementId === 1 || achievementId === 21) {
+    // The wait depends on the achievement asked about, not on the one the
+    // caller had in mind, so it is settled here (CAPR 60-1 5.6.2).
+    const requiredDays = requiredTimeInGradeDays(dataset, capid, achievementId)
+    const tig = getTimeInGrade(timeInGrade.since, asOf, requiredDays)
+    if (requiredDays === 0) {
       tigReq.completed = true
       tigReq.value = 'No time in grade requirement'
     } else {
-      tigReq.completed = timeInGrade.isEligible
-      tigReq.value = timeInGrade.isEligible
-        ? `${timeInGrade.days} days (${timeInGrade.weeks} weeks)`
-        : `${timeInGrade.days} days (need ${CADET_TIME_IN_GRADE_DAYS - timeInGrade.days} more days)`
+      tigReq.completed = tig.isEligible
+      tigReq.value = tig.isEligible
+        ? `${tig.days} days (${tig.weeks} weeks)`
+        : `${tig.days} days (need ${daysLeft(tig, asOf)} more days)`
+      if (requiredDays === ACCELERATED_TIME_IN_GRADE_DAYS) {
+        tigReq.value += `, accelerated: ${ACCELERATED_TIME_IN_GRADE_DAYS} days`
+      } else if (!tig.isEligible && acceleratedWaiver(dataset, capid, achievementId) === 'earlier') {
+        tigReq.value += '. An accelerated waiver from an earlier phase is on record: confirm whether it still applies'
+      }
     }
+  }
+
+  // Cadets 18 and over may not promote without current Cadet Protection
+  // training (CAPR 60-2 3.2.3).
+  const dob = dataset.memberByCapid.get(capid)?.dob ?? null
+  if (dob !== null && ageOn(dob, asOf) >= CADET_PROTECTION_CONFIG.cadetRequiredAge) {
+    const protection = checkCadetProtection(dataset, capid, asOf)
+    const protectionReq = addReq('cadetProtection')
+    protectionReq.completed = protection.current
+    protectionReq.value =
+      protection.validUntil === null
+        ? 'Not on record'
+        : `${protection.current ? 'Current through' : 'Ran out'} ${fmtDate(protection.validUntil)}`
   }
 
   const fitnessReq = req('physicalFitness')
@@ -415,26 +648,27 @@ export function getAchievementRequirements(
     feedbackReq.value = done ? 'Completed' : 'Not completed'
   }
 
+  const welcomeReq = req('cadetWelcomeCourse')
+  if (welcomeReq) {
+    const done = isTaskCompleted(CADET_WELCOME_COURSE_TASK)
+    welcomeReq.completed = done
+    welcomeReq.value = done ? 'Completed' : 'Not completed'
+  }
+
   const leadershipReq = req('leadershipTest')
   if (leadershipReq) {
-    // New system first (Cadet Interactive modules / Learn to Lead chapters in
-    // PL_MemberTaskCredit), then the old CadetAchv written test
-    // (ServicesCadetDataService.html:339-376, :495-520). CadetAchvID 15+ uses
-    // Learn to Lead chapter tasks (:345).
-    const mod = moduleCompletion(ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(achievementId), isTaskCompleted)
-    const viaChapter = achievementId >= 15
-    let completed = false
+    // Either the Cadet Interactive module or the Learn to Lead chapter test
+    // (CAPR 60-1 5.4.1), then the old CadetAchv written test, which eServices
+    // stopped filling in 2021. CadetAchvID 15+ has only the chapter test.
+    const viaModule = moduleCompletion(
+      ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(achievementId),
+      isTaskCompleted,
+    ).completed
+    const viaTest = isTaskCompleted(LEADERSHIP_CHAPTER_TEST_TASKS.get(achievementId))
+    let completed = viaModule || viaTest
     let value = 'Not started'
-    if (mod.completed) {
-      completed = true
-      value = viaChapter
-        ? 'Completed via Learn to Lead Chapter'
-        : mod.total === 1
-          ? 'Completed via Cadet Interactive Module'
-          : `Completed via ${mod.total} Cadet Interactive Modules`
-    } else if (mod.doneCount > 0) {
-      value = `${mod.doneCount}/${mod.total} modules completed`
-    }
+    if (viaModule && achievementId < 15) value = 'Completed via Cadet Interactive Module'
+    else if (completed) value = 'Completed via Learn to Lead Chapter'
     if (!completed && achvData?.leadLabDateP) {
       const score = scoreOrZero(achvData.leadLabScore)
       completed = score >= CADET_MIN_TEST_SCORE
@@ -446,21 +680,23 @@ export function getAchievementRequirements(
 
   const aerospaceReq = req('aerospaceTest')
   if (aerospaceReq) {
-    // CadetAchvID 11+ satisfies this with Journey of Flight tests instead of
-    // Aerospace Dimensions modules (ServicesCadetDataService.html:386)
-    const mod = moduleCompletion(ACHIEVEMENT_AEROSPACE_MODULE_TASKS.get(achievementId), isTaskCompleted)
+    // The test CAPVA 60-100 assigns to this achievement, or as many different
+    // tests from the same book as the achievement's place in it: eServices
+    // accepts any of them, and cadets took them in any order before May 2025.
     const isJof = achievementId >= 11
-    let completed = false
+    const viaAssigned = moduleCompletion(
+      ACHIEVEMENT_AEROSPACE_MODULE_TASKS.get(achievementId),
+      isTaskCompleted,
+    ).completed
+    const family = AEROSPACE_FAMILIES.find(f => f.achievements.includes(achievementId))
+    const needed = family !== undefined ? family.achievements.indexOf(achievementId) + 1 : 0
+    const done = family?.tasks.filter(t => isTaskCompleted(t)).length ?? 0
+    let completed = viaAssigned || (needed > 0 && done >= needed)
     let value = 'Not started'
-    if (mod.completed) {
-      completed = true
+    if (viaAssigned) {
       value = isJof ? 'Completed via Journey of Flight Test' : 'Completed via Cadet Interactive Module'
-    } else if (mod.doneCount > 0) {
-      // v1 says "tests completed" only in the no-record branch (:534-536)
-      value =
-        isJof && !achvData
-          ? `${mod.doneCount}/${mod.total} tests completed`
-          : `${mod.doneCount}/${mod.total} modules completed`
+    } else if (completed) {
+      value = `Completed: ${done} different tests done, taken out of order`
     }
     if (!completed && achvData?.aeDateP) {
       const score = scoreOrZero(achvData.aeScore)
@@ -473,12 +709,15 @@ export function getAchievementRequirements(
 
   const drillReq = req('drillTest')
   if (drillReq) {
-    // ServicesCadetDataService.html:413-422: with a DrillDate, any score above
-    // zero or the PL task counts; otherwise the PL task alone
+    // The PL task, or an old raw score at or above that test's own pass mark
+    // (CAPP 60-34). A score below it is a failed test, not a pass.
     if (achvData?.drillDate) {
       const score = scoreOrZero(achvData.drillScore)
-      drillReq.completed = score > 0 || taskDrillTest
-      drillReq.value = `Score: ${score} on ${fmtDate(achvData.drillDate)}`
+      const mark = DRILL_PASS_MARKS.get(achievementId)
+      const pass =
+        achvData.drillDate < DRILL_EDITION_DATE ? (mark?.earlierPass ?? mark?.pass) : mark?.pass
+      drillReq.completed = taskDrillTest || (pass !== undefined && score >= pass)
+      drillReq.value = `Score: ${score} on ${fmtDate(achvData.drillDate)}${drillReq.completed || pass === undefined ? '' : ` (needs ${pass})`}`
     } else {
       drillReq.completed = taskDrillTest
       drillReq.value = taskDrillTest ? 'Completed' : 'Not started'
@@ -532,17 +771,21 @@ export function getAchievementRequirements(
       sdaWritingReq.completed = true
       sdaWritingReq.value = `Completed on ${fmtDate(achvData.technicalWritingAssignmentDate)}`
     } else {
-      // Any one of the eight writing assignment tasks satisfies it
-      const done = CADET_SDA_WRITING_TASKS.some(t => isTaskCompleted(t))
-      if (achvData) {
-        if (done) {
-          sdaWritingReq.completed = true
-          sdaWritingReq.value = 'Completed'
-        }
-      } else {
-        sdaWritingReq.completed = done
-        sdaWritingReq.value = done ? 'Completed' : 'Not started'
+      // One new document type per achievement, none repeated (CAPR 60-1
+      // 5.4.4.2). The tasks do not say which achievement they were for, so the
+      // cadet needs as many different types as achievements with a paper.
+      const types = new Set<number | string>(CADET_SDA_WRITING_TASKS.filter(t => isTaskCompleted(t)))
+      for (const a of dataset.cadetAchvByCapid.get(capid) ?? []) {
+        if (!a.technicalWritingAssignmentDate) continue
+        const name = (a.technicalWritingAssignment ?? '').toUpperCase().trim()
+        types.add(SDA_WRITING_TYPES[name] ?? `achievement ${a.cadetAchvId}`)
       }
+      const needed = SDA_WRITING_ORDER.indexOf(achievementId) + 1
+      const done = needed > 0 && types.size >= needed
+      sdaWritingReq.completed = done
+      sdaWritingReq.value = done
+        ? 'Completed'
+        : `${types.size} of ${needed} different papers on record`
     }
   }
 
@@ -645,24 +888,44 @@ export function getAchievementRequirements(
 
   const all = [...reqs.values()]
   const completedList = all.filter(r => r.completed)
-  const pendingList = all.filter(r => !r.completed)
+  const open = all.filter(r => !r.completed)
+  const pendingList = [...open.filter(r => r.owner === 'cadet'), ...open.filter(r => r.owner !== 'cadet')]
   return {
     achievementId,
     requirements: all,
     completed: completedList,
     pending: pendingList,
     completionPercent: Math.round((completedList.length / all.length) * 100),
+    leaderConfirmations: leaderConfirmationsOf(achievementId, all),
   }
+}
+
+/** Cadet Protection currency for one cadet from the training table (CAPR 60-2 3.2.3, 3.2.4). */
+export function checkCadetProtection(
+  dataset: Dataset,
+  capid: number,
+  asOf: Date,
+): { current: boolean; validUntil: Date | null } {
+  const entry = buildTrainingIndex(dataset.trainingByCapid.get(capid) ?? []).get(capid)
+  const credit = basicCreditOf(entry)
+  if (credit === null) return { current: false, validUntil: null }
+  const validUntil = trainingValidUntil(credit.date)
+  // Good through the last day.
+  return { current: asOf.getTime() < addDays(validUntil, 1).getTime(), validUntil }
+}
+
+/** Encampment credit: the PL task, which also carries equivalents, or a dated activity (CAPR 60-1 9.6). */
+export function hasEncampmentCredit(dataset: Dataset, capid: number): boolean {
+  return (
+    makeTaskCheck(dataset, capid)(MILESTONE_EXAM_TASKS.encampment) ||
+    checkEncampment(dataset, capid).completed
+  )
 }
 
 // --- Honor credit ---
 
-export interface HonorCreditLegacyDetails {
-  leadershipModule: boolean
-  aerospaceModule: boolean
-  leadershipTest: boolean
-  aerospaceTest: boolean
-}
+/** Null where the achievement has no such part (CAPR 60-1 5.4.1.2, 5.4.1.4). */
+export type HonorCreditLegacyDetails = Record<HonorCreditPart, boolean | null>
 
 export interface HonorCreditResult {
   earned: boolean
@@ -689,9 +952,9 @@ function scoreOrNaN(score: string | null): number {
 /**
  * Honor credit for one achievement (ServicesCadetDataService.html:691-768).
  * Primary source is PL_MemberPathCredit.ExtraCreditEarned on the achievement's
- * path with StatusID 8; the legacy four-condition fallback (both interactive
- * modules plus both written tests at >= 80) applies ONLY when no path credit
- * rows exist for that path.
+ * path with StatusID 8. Only when no path credit rows exist for that path is it
+ * worked out: every interactive module and written test the achievement has,
+ * which differs by phase, and never in Phase IV (CAPR 60-1 5.4.1.4).
  */
 export function checkHonorCredit(
   dataset: Dataset,
@@ -722,21 +985,36 @@ export function checkHonorCredit(
     a => a.cadetAchvId === achievementId,
   )
   const isTaskCompleted = makeTaskCheck(dataset, capid)
-  const leadTasks = ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(achievementId)
-  const aeroTasks = ACHIEVEMENT_AEROSPACE_MODULE_TASKS.get(achievementId)
-  const legacyDetails: HonorCreditLegacyDetails = {
-    leadershipModule: !!leadTasks && leadTasks.every(t => isTaskCompleted(t)),
-    aerospaceModule: !!aeroTasks && aeroTasks.every(t => isTaskCompleted(t)),
-    leadershipTest:
-      !!achvData?.leadLabDateP && scoreOrNaN(achvData.leadLabScore) >= CADET_MIN_TEST_SCORE,
-    aerospaceTest: !!achvData?.aeDateP && scoreOrNaN(achvData.aeScore) >= CADET_MIN_TEST_SCORE,
+  const parts = honorCreditParts(achievementId)
+  if (parts === null) {
+    return { earned: false, earnedDate: null, reason: 'Not available in Phase IV', legacyDetails: null }
   }
-  const earned =
-    legacyDetails.leadershipModule &&
-    legacyDetails.aerospaceModule &&
-    legacyDetails.leadershipTest &&
-    legacyDetails.aerospaceTest
-  return { earned, earnedDate: null, reason: null, legacyDetails }
+  const allDone = (tasks: readonly number[] | undefined): boolean =>
+    tasks !== undefined && tasks.every(t => isTaskCompleted(t))
+  const aerospaceTasks = ACHIEVEMENT_AEROSPACE_MODULE_TASKS.get(achievementId)
+  const evidence: Record<HonorCreditPart, boolean> = {
+    leadershipModule: allDone(ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(achievementId)),
+    leadershipTest:
+      isTaskCompleted(LEADERSHIP_CHAPTER_TEST_TASKS.get(achievementId)) ||
+      (!!achvData?.leadLabDateP && scoreOrNaN(achvData.leadLabScore) >= CADET_MIN_TEST_SCORE),
+    aerospaceModule: allDone(aerospaceTasks),
+    // Journey of Flight tasks are the written test itself.
+    aerospaceTest:
+      (achievementId >= 11 && allDone(aerospaceTasks)) ||
+      (!!achvData?.aeDateP && scoreOrNaN(achvData.aeScore) >= CADET_MIN_TEST_SCORE),
+  }
+  const part = (key: HonorCreditPart): boolean | null => (parts.includes(key) ? evidence[key] : null)
+  return {
+    earned: parts.every(p => evidence[p]),
+    earnedDate: null,
+    reason: null,
+    legacyDetails: {
+      leadershipModule: part('leadershipModule'),
+      aerospaceModule: part('aerospaceModule'),
+      leadershipTest: part('leadershipTest'),
+      aerospaceTest: part('aerospaceTest'),
+    },
+  }
 }
 
 // --- Promotion readiness ---
@@ -754,16 +1032,37 @@ export interface PromotionReadiness {
   message: string
 }
 
-/**
- * Excluded from the readiness gate (ServicesCadetDataService.html:777-783):
- * activeParticipation and cadetOath are staff checkboxes, timeInGrade passes
- * on its own with time.
- */
-const NON_CONTROLLABLE_KEYS: ReadonlySet<RequirementKey> = new Set([
-  'activeParticipation',
-  'cadetOath',
-  'timeInGrade',
-])
+export interface ReadinessTally {
+  /** Requirements the cadet controls: these and time in grade decide READY. */
+  controllableDone: number
+  controllableTotal: number
+  /** Of the leadership, fitness and aerospace groups, how many are done. */
+  hardDone: number
+}
+
+/** The one count behind both the live verdict and the facts stored for later. */
+export function tallyRequirements(requirements: readonly RequirementStatus[]): ReadinessTally {
+  const byKey = new Map(requirements.map(r => [r.key, r] as const))
+  const done = (key: RequirementKey): boolean => byKey.get(key)?.completed === true
+  const controllable = requirements.filter(r => r.owner === 'cadet')
+  return {
+    controllableDone: controllable.filter(r => r.completed).length,
+    controllableTotal: controllable.length,
+    // NEARLY_READY is this app's own marker, not CAP's: 2 of the 3 groups
+    // (ServicesCadetDataService.html:791-805). Eaker's leadership work is its
+    // speech and essay.
+    hardDone: [
+      done('leadershipTest') ||
+        done('wrightBrothersLeadershipExam') ||
+        done('mitchellLeadershipExam') ||
+        done('earhartLeadershipExam') ||
+        (done('eakerSpeech') && done('eakerEssay')) ||
+        done('spaatzLeadershipExam'),
+      done('physicalFitness') || done('spaatzCFA'),
+      done('aerospaceTest') || done('mitchellAerospaceExam') || done('spaatzJOFExam'),
+    ].filter(Boolean).length,
+  }
+}
 
 /** Six-state machine ported from ServicesCadetDataService.html:770-810. */
 export function calculatePromotionReadiness(
@@ -778,38 +1077,20 @@ export function calculatePromotionReadiness(
     return { state: 'SPAATZ_COMPLETE', message: 'Spaatz Award achieved!' }
   }
 
-  const reqData = getAchievementRequirements(dataset, capid, next, timeInGrade, asOf)
-  // READY gates on raw TIG eligibility even where the requirement itself is
-  // waived (achievements 1 and 21), exactly as v1 does
-  // (ServicesCadetDataService.html:775, :786)
-  const tigReady = timeInGrade.isEligible
-  const controllable = reqData.requirements.filter(r => !NON_CONTROLLABLE_KEYS.has(r.key))
-  const controllableDone = controllable.filter(r => r.completed).length
-  const reqsReady = controllableDone === controllable.length
+  const { requirements } = getAchievementRequirements(dataset, capid, next, timeInGrade, asOf)
+  // The wait for this step, so Achievement 1 and Spaatz have none (CAPR 60-1 5.6.2).
+  const tig = getTimeInGrade(timeInGrade.since, asOf, requiredTimeInGradeDays(dataset, capid, next))
+  const tally = tallyRequirements(requirements)
+  const reqsReady = tally.controllableDone === tally.controllableTotal
 
-  if (tigReady && reqsReady) return { state: 'READY', message: 'Ready for promotion!' }
-  if (reqsReady && !tigReady) {
-    return {
-      state: 'TIME_PENDING',
-      message: `${CADET_TIME_IN_GRADE_DAYS - timeInGrade.days} days until eligible`,
-    }
+  if (tig.isEligible && reqsReady) {
+    return { state: 'READY', message: 'Ready for a promotion review' }
   }
-
-  const byKey = new Map(reqData.requirements.map(r => [r.key, r] as const))
-  const done = (key: RequirementKey): boolean => byKey.get(key)?.completed === true
-  // NEARLY_READY: 2 of the 3 hard requirement groups
-  // (ServicesCadetDataService.html:791-805)
-  const hardDone = [
-    done('leadershipTest') ||
-      done('wrightBrothersLeadershipExam') ||
-      done('mitchellLeadershipExam') ||
-      done('earhartLeadershipExam') ||
-      done('spaatzLeadershipExam'),
-    done('physicalFitness') || done('spaatzCFA'),
-    done('aerospaceTest') || done('mitchellAerospaceExam') || done('spaatzJOFExam'),
-  ].filter(Boolean).length
-  if (hardDone >= 2) return { state: 'NEARLY_READY', message: 'Nearly ready!' }
-  if (controllableDone > 0) return { state: 'IN_PROGRESS', message: 'In progress' }
+  if (reqsReady) {
+    return { state: 'TIME_PENDING', message: `${daysLeft(tig, asOf)} days until eligible` }
+  }
+  if (tally.hardDone >= 2) return { state: 'NEARLY_READY', message: 'Nearly ready' }
+  if (tally.controllableDone > 0) return { state: 'IN_PROGRESS', message: 'In progress' }
   return { state: 'NOT_STARTED', message: 'Not started' }
 }
 
@@ -848,16 +1129,19 @@ export interface ProcessedCadet {
   publicAchievementNumber: number | null
   nextAchievement: number | null
   nextAchievementName: string | null
+  /** Phase being worked, 1 to 4 (currentPhaseOf). */
   phase: number
   timeInGrade: TimeInGrade
   /** Stored date the read layer re-derives TIG state from at any asOf. */
   tigCompleteOn: Date | null
   /** Approval-date based; feeds the 90+/120-day promotion tiles and reports. */
   lastPromotionDate: Date | null
-  /** HFZ status against the next achievement's rule; null past Spaatz. */
+  /** Fitness status against the next achievement's rule; null from Spaatz on. */
   hfz: HfzStatus | null
   /** Stored date the read layer re-derives HFZ currency from at any asOf. */
   hfzValidUntil: Date | null
+  /** Last day of current Cadet Protection training; null when none is on record. */
+  protectionValidUntil: Date | null
   promotion: PromotionReadiness
   nextRequirements: AchievementRequirementsResult | null
   milestoneAwards: MilestoneAward[]
@@ -877,28 +1161,18 @@ export function processCadet(dataset: Dataset, member: MemberRow, asOf: Date): P
   const capid = member.capid
   const currentRank = getCurrentCadetRank(dataset, capid)
   const approved = getApprovedAchievements(dataset, capid)
-  const currentAchievement = approved.length > 0 ? Math.max(...approved) : 0
-  const next = currentAchievement + 1
-  const nextAchievement = next <= CADET_MAX_ACHIEVEMENT_ID ? next : null
-
-  // TIG runs from the current achievement's APPROVAL date, not the rank date:
-  // consecutive achievements can share a grade (CadetAchvID 8 and 9 are both
-  // C/CMSgt, so Billy Mitchell TIG must run from Achievement 9's approval).
-  // Rank date is only the fallback when no approval date resolves.
-  // ServicesCadetDataService.html:868-879.
-  let effectiveDate = currentRank?.rankDate ?? null
-  if (currentAchievement > 0) {
-    const aprDate = resolveApprovalDate(dataset, capid, currentAchievement)
-    if (aprDate) effectiveDate = aprDate
-  }
-  const timeInGrade = getTimeInGrade(effectiveDate, asOf)
+  const { currentAchievement, nextAchievement, timeInGrade } = cadetStandingOf(dataset, capid, asOf)
 
   const promotion = calculatePromotionReadiness(dataset, capid, currentAchievement, timeInGrade, asOf)
   const nextRequirements =
     nextAchievement !== null
       ? getAchievementRequirements(dataset, capid, nextAchievement, timeInGrade, asOf)
       : null
-  const hfz = nextAchievement !== null ? checkHfzStatus(dataset, capid, nextAchievement, asOf) : null
+  // Spaatz takes the Air Force Academy fitness test, not the HFZ (CAPR 60-1 5.8.5.2).
+  const hfz =
+    nextAchievement !== null && nextAchievement < CADET_MAX_ACHIEVEMENT_ID
+      ? checkHfzStatus(dataset, capid, nextAchievement, asOf)
+      : null
 
   const milestoneAwards: MilestoneAward[] = []
   for (const a of dataset.cadetAwardsByCapid.get(capid) ?? []) {
@@ -932,12 +1206,15 @@ export function processCadet(dataset: Dataset, member: MemberRow, asOf: Date): P
     publicAchievementNumber: publicAchievementNumber(currentAchievement),
     nextAchievement,
     nextAchievementName: nextAchievement !== null ? achievementDisplayName(nextAchievement) : null,
-    phase: phaseFromAchievement(currentAchievement),
+    phase: currentPhaseOf(nextAchievement),
     timeInGrade,
     tigCompleteOn: timeInGrade.eligibleOn,
-    lastPromotionDate: effectiveDate,
+    // A cadet still on Achievement 1 has a rank date at most, never a join date.
+    lastPromotionDate:
+      currentAchievement === 0 ? (currentRank?.rankDate ?? null) : timeInGrade.since,
     hfz,
     hfzValidUntil: hfz?.validUntil ?? null,
+    protectionValidUntil: checkCadetProtection(dataset, capid, asOf).validUntil,
     promotion,
     nextRequirements,
     milestoneAwards,

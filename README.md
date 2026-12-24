@@ -1,60 +1,64 @@
 # CAP Readiness Hub
 
-One place for commanders, senior members, and cadets to monitor readiness, training, and staffing, computed entirely from CAPWATCH data. No data entry anywhere in the system.
+**See where you stand, what comes next, and how to help the person beside you.**
 
-This is **v2**: a self-hosted, containerized application (TypeScript, PostgreSQL, React) sized for a unit, a wing, or larger. The original Google Apps Script version lives on the [`v1.11.0`](https://github.com/cap-miwg/readiness-hub/releases/tag/v1.11.0) tag and keeps working where deployed; see [docs/MIGRATION-V1.md](docs/MIGRATION-V1.md).
+The Readiness Hub reads your wing's CAPWATCH records, checks them against current CAP regulations, and says what's next in plain words. eServices is always the official record. The Hub makes it easier to read.
 
-## What it does
+![A cadet's page: the whole program as a climb, with an aircraft at the cadet's current step](docs/images/cadet.png)
 
-- **Unit Overview**: strength, ES team capability (ground, aircrew, sUAS, mission base, command), qualification health, evaluator coverage, unit comparison across sub-units.
-- **Senior Dashboard**: Education & Training level progress, specialty tracks, duty positions, promotion eligibility per CAPR 35-5.
-- **Cadet Dashboard**: promotion readiness for all 21 achievements (leadership, aerospace, fitness, character, SDA/staff service), HFZ currency, honor credit, phase breakdown.
-- **Reports**: exportable readiness reports (promotion eligibility, membership expiration, cadet protection, TLC, encampment, orientation flights, QCUA/QUA tracking, and more).
-- **Org Chart**: the unit's command structure from CAPWATCH duty assignments, senior and cadet chains, with export.
+<sub>Everyone in these pictures is invented.</sub>
 
-Data comes from the standard CAPWATCH export: upload the zip by hand or let the built-in scheduler fetch it daily from eServices. Everything is recomputed on ingest and served from PostgreSQL, so pages load in milliseconds regardless of wing size.
+## What members see
 
-## Quick start
+- **My page.** Seniors see their uniform: grade, nameplate, and the ribbons on record in order of precedence, then what to do next. Cadets see the whole program as one climb, with a CAP Cessna at the step they've reached.
+- **Anyone's page.** Every signed-in member can look up anyone else and print a one-page sit-down sheet. A flight sergeant can help a new cadet without waiting for someone with eServices access.
+- **Squadron, Cadets, Seniors.** Who's ready to promote, who needs what, and what one meeting could do the most good.
+- **Missions.** The teams a unit could actually send, counting each person once.
+- **Staff.** Who does what, and which positions are open.
+- **Reports.** Lists to print or open in a spreadsheet, including Quality Cadet Unit Award tracking and commander terms.
 
-Requires Docker (with compose v2).
+Every unit page also works for a group or the whole wing.
+
+![A squadron page with its guidon, the most useful next step, and every member in formation](docs/images/squadron.png)
+
+## Try it
+
+You need Docker. Nothing here uses real members.
 
 ```
 git clone https://github.com/cap-miwg/readiness-hub && cd readiness-hub
 ./quickstart.sh --demo
 ```
 
-Open http://localhost:8080, pick a demo user, look around. The demo dataset is synthetic; no real member data is involved.
+Open http://localhost:8080 and sign in as `admin@example.org`, then use **Find a member** to open anyone in the demo wing.
 
-For a real deployment (Google Workspace sign-in, TLS, real CAPWATCH data), follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+To run it for your wing, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). It takes a small server, a Google sign-in client, and someone with CAPWATCH download permission.
 
-## Configuration
+## Where the numbers come from
 
-Everything is environment variables in `.env` (template: `env.example`).
+Every rule is listed with its regulation in [docs/rules/RULES.md](docs/rules/RULES.md), along with what we couldn't verify and what is our own judgment. If a number looks wrong, use the link at the bottom of any page, or open an issue. Please leave out names.
 
-| Variable | Purpose |
-|---|---|
-| `AUTH_MODE` | `dev` (local user picker, demo only) or `google` (Workspace OIDC) |
-| `ALLOWED_DOMAINS` | Workspace domains allowed to sign in, comma-separated |
-| `ADMIN_EMAILS` | users who get ingest/settings/audit access |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth Web client for sign-in |
-| `CAPWATCH_ORGID`, `ESERVICES_USERNAME`, `ESERVICES_PASSWORD` | optional scheduled fetch (needs CAPWATCH download permission) |
-| `CAPWATCH_FETCH_CRON` | fetch schedule, default 04:00 America/New_York |
-| `BASE_URL`, `APP_PORT`, `APP_BIND` | where the app lives |
+## Member information
 
-## Member data and privacy
+- Social Security numbers, gender, ethnicity, profession and education are dropped as the file is read. They never reach the database.
+- The pages never show birth dates, home addresses, phone numbers or parent contacts.
+- Any member with a wing account can see any other member's progress. That's a deliberate choice: people help each other best when they can see what's needed. If your wing needs something tighter, decide that before you launch.
+- This repository is public. Never commit member data, and never attach it to an issue.
 
-The database holds what the app renders, behind authentication. The ingest drops sensitive CAPWATCH columns (`SSN`, `Gender`, `Ethnicity`, and others) at the parse boundary; they are never stored. Cadet date of birth and parent/guardian contact are visible only to admin users. Address, attendance, and safety tables are not ingested at all. Raw zips are never written to disk. Read [docs/CAPWATCH.md](docs/CAPWATCH.md) before deploying with real data, and keep deployments behind TLS.
+More in [docs/CAPWATCH.md](docs/CAPWATCH.md).
 
-## Development
+## Working on it
 
 ```
-docker compose up db -d            # just the database
-cd server && npm install && npm run dev   # API on :8080
-cd web && npm install && npm run dev      # Vite on :5173, proxies /api
+docker compose up db -d
+cd server && npm ci && npm run dev     # API on :8080
+cd web && npm ci && npm run dev        # Pages on :5190
 ```
 
-Tests: `cd server && npm test`. Architecture and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`npm test` in each folder. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+The original Google Apps Script version is on the [`v1.11.0`](https://github.com/cap-miwg/readiness-hub/releases/tag/v1.11.0) tag. Moving from it: [docs/MIGRATION-V1.md](docs/MIGRATION-V1.md).
 
 ## License
 
-MIT. Built by and for Civil Air Patrol volunteers; not an official CAP or USAF publication.
+MIT. Built by Civil Air Patrol volunteers. Not an official publication of CAP or the U.S. Air Force. CAP insignia and ribbons are drawn from CAPR 39-1 and CAPR 39-3; the CAP logo is not included.

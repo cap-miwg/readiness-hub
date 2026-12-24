@@ -87,6 +87,8 @@ export interface SeniorPath {
     nextGrade: string
     eligible: boolean
     earliest: string | null
+    /** What the record can't show, such as the commander's recommendation. */
+    notes: string[]
     gates: {
       key: 'time' | 'level' | 'duty' | 'membership'
       label: string
@@ -161,7 +163,13 @@ export interface MemberRecord {
   ribbons: RibbonOnRecord[]
   nextUp: NextUp[]
   currency: CurrencyItem[]
-  es: { held: EsQual[]; training: EsTrainee[]; expired: EsQual[] }
+  es: {
+    held: EsQual[]
+    training: EsTrainee[]
+    expired: EsQual[]
+    /** Not started, prerequisites on record, and old enough: what they could begin next. */
+    open: { achvId: number; code: string; name: string }[]
+  }
   cadet: CadetPath | null
   senior: SeniorPath | null
 }

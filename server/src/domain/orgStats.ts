@@ -285,9 +285,9 @@ export interface RetentionMetrics {
 
 /**
  * Retention estimated as Renewals / (Renewals + Estimated Attrition), where
- * attrition = recruited - net change. When no attrition is detectable v1
- * hardcodes 95 (stable or growing) or 75 (renewals but no attrition estimate);
- * ported as-is (v1 :356-364).
+ * attrition = recruited - net change (v1 :356-364). CAPWATCH does not say who
+ * left, so this is an estimate, and null when there is nothing to estimate
+ * from. v1 filled that gap with an invented 95 or 75 percent.
  */
 export function calculateRetentionLoad(
   monthlyData: readonly MonthlyEntry[],
@@ -312,18 +312,11 @@ export function calculateRetentionLoad(
 
   const estimatedAttrition = Math.max(0, totalRecruited - netChange)
 
-  let retentionRate: number | null = null
-  if (totalRenewals + estimatedAttrition > 0) {
-    retentionRate = (totalRenewals / (totalRenewals + estimatedAttrition)) * 100
-  } else if (startTotal > 0 && endTotal >= startTotal) {
-    retentionRate = 95
-  } else if (totalRenewals > 0) {
-    retentionRate = 75
-  }
-
-  if (retentionRate !== null) {
-    retentionRate = Math.min(100, Math.max(0, retentionRate))
-  }
+  // No renewals and no losses means no evidence either way: report no data.
+  const retentionRate =
+    totalRenewals + estimatedAttrition > 0
+      ? (totalRenewals / (totalRenewals + estimatedAttrition)) * 100
+      : null
 
   const healthIndicator =
     retentionRate === null

@@ -4,10 +4,14 @@
  * (self vs subtree), so both computed_org granularities reuse the same
  * function (docs/ARCHITECTURE.md: unit ES readiness is a step function over
  * the merged member set and is not additive).
+ *
+ * Every team is counted in people: nobody fills two seats, however many
+ * qualifications they hold. Each kind of team is counted on its own, so the
+ * same people can appear in the ground, UDF and aircrew figures.
  */
 import type { Dataset, MbrAchievementRow, MemberRow } from './dataset.js'
+import { checkSkillsEvaluator } from './es.js'
 import {
-  ES_ACHIEVEMENT_IDS,
   ES_ACHV_TO_POSITION,
   ES_DASHBOARD_SPECIAL,
   ES_EXCLUDED_ACHIEVEMENT_IDS,
@@ -84,6 +88,80 @@ export interface QualifiedMember {
 
 export type TeamColor = 'green' | 'blue' | 'amber' | 'red'
 
+/** Who holds each position, each person once, and the people behind it. */
+interface Holders {
+  byCode: Map<string, Set<number>>
+  qualifiedMembers: QualifiedMember[]
+}
+
+function holdersOf(
+  dataset: Dataset,
+  members: readonly MemberRow[],
+  positions: readonly { code: string; achvId: number }[],
+): Holders {
+  const byCode = new Map(positions.map(p => [p.code, new Set<number>()] as const))
+  const qualifiedMembers: QualifiedMember[] = []
+  for (const m of members) {
+    const held = new Set(getMemberActiveQuals(dataset, m.capid).map(q => q.achvId))
+    const codes = positions.filter(p => held.has(p.achvId)).map(p => p.code)
+    for (const code of codes) byCode.get(code)?.add(m.capid)
+    if (codes.length > 0) {
+      qualifiedMembers.push({
+        capid: m.capid,
+        name: `${m.nameFirst} ${m.nameLast}`,
+        rank: m.rank,
+        positions: codes,
+      })
+    }
+  }
+  return { byCode, qualifiedMembers }
+}
+
+/** Everyone holding at least one of the positions, each person once. */
+function peopleWith(holders: Holders, codes: readonly string[]): Set<number> {
+  const people = new Set<number>()
+  for (const code of codes) for (const capid of holders.byCode.get(code) ?? []) people.add(capid)
+  return people
+}
+
+const union = (a: ReadonlySet<number>, b: ReadonlySet<number>): Set<number> => new Set([...a, ...b])
+
+/**
+ * How many whole teams two pools of people can fill at once when each team
+ * takes `a.seats` from one and `b.seats` from the other and nobody sits twice.
+ */
+function teamsFrom(
+  a: { people: ReadonlySet<number>; seats: number },
+  b: { people: ReadonlySet<number>; seats: number },
+): number {
+  return Math.min(
+    Math.floor(a.people.size / a.seats),
+    Math.floor(b.people.size / b.seats),
+    Math.floor(union(a.people, b.people).size / (a.seats + b.seats)),
+  )
+}
+
+/** The most seats different people can fill at the same time, one seat each. */
+export function seatsFilled(seats: readonly ReadonlySet<number>[]): number {
+  const seatOf = new Map<number, number>()
+  const place = (seat: number, tried: Set<number>): boolean => {
+    for (const capid of seats[seat] ?? []) {
+      if (tried.has(capid)) continue
+      tried.add(capid)
+      const taken = seatOf.get(capid)
+      if (taken === undefined || place(taken, tried)) {
+        seatOf.set(capid, seat)
+        return true
+      }
+    }
+    return false
+  }
+  return seats.filter((_, seat) => place(seat, new Set())).length
+}
+
+const countsOf = <K extends string>(holders: Holders, codes: readonly K[]): Record<K, number> =>
+  Object.fromEntries(codes.map(c => [c, holders.byCode.get(c)?.size ?? 0])) as Record<K, number>
+
 export interface FieldOpsCapacity {
   name: string
   shortName: string
@@ -93,75 +171,62 @@ export interface FieldOpsCapacity {
   canFieldUDF: boolean
   groundTeamsFieldable: number
   udfTeamsFieldable: number
+  /** People holding each qualification; one person can be in several. */
   positionCounts: { GTL: number; GTM1: number; GTM2: number; GTM3: number; UDF: number; GBD: number }
+  /** Different people: ground team leaders, holders of any GTM level, either, and UDF. */
+  people: { leaders: number; members: number; leadersOrMembers: number; udf: number }
   gaps: string[]
   qualifiedMembers: QualifiedMember[]
   color: TeamColor
 }
 
-/** Ground team: 1 GTL + 3 GTMs minimum; UDF team: 2 UDF members (CAPR 60-3 as encoded by v1 :149-155). */
+const FIELD_CODES = ['GTL', 'GTM1', 'GTM2', 'GTM3', 'UDF', 'GBD'] as const
+const GTM_PER_TEAM = 3
+const UDF_PER_TEAM = 2
+
+/**
+ * A ground team is one leader and three other people qualified as members; a
+ * UDF team is two people (CAPR 60-3(I) 1-17b(3)). The regulation also lets
+ * supervised trainees fill member seats, which this count leaves out.
+ */
 export function calculateFieldOpsCapacity(dataset: Dataset, members: readonly MemberRow[]): FieldOpsCapacity {
   const req = ES_TEAM_REQUIREMENTS.fieldOps
-  let gtl = 0
-  let gtm1 = 0
-  let gtm2 = 0
-  let gtm3 = 0
-  let udf = 0
-  let gbd = 0
-  const qualifiedMembers: QualifiedMember[] = []
+  const holders = holdersOf(
+    dataset,
+    members,
+    FIELD_CODES.map(code => ({ code, achvId: req.achvIds[code] })),
+  )
+  const leaders = peopleWith(holders, ['GTL'])
+  const gtms = peopleWith(holders, ['GTM1', 'GTM2', 'GTM3'])
+  const udf = peopleWith(holders, ['UDF'])
+  const either = union(leaders, gtms)
 
-  for (const m of members) {
-    const positions: string[] = []
-    for (const q of getMemberActiveQuals(dataset, m.capid)) {
-      if (q.achvId === req.achvIds.GTL) {
-        gtl++
-        positions.push('GTL')
-      }
-      if (q.achvId === req.achvIds.GTM1) {
-        gtm1++
-        positions.push('GTM1')
-      }
-      if (q.achvId === req.achvIds.GTM2) {
-        gtm2++
-        positions.push('GTM2')
-      }
-      if (q.achvId === req.achvIds.GTM3) {
-        gtm3++
-        positions.push('GTM3')
-      }
-      if (q.achvId === req.achvIds.UDF) {
-        udf++
-        positions.push('UDF')
-      }
-      if (q.achvId === req.achvIds.GBD) {
-        gbd++
-        positions.push('GBD')
-      }
-    }
-    if (positions.length > 0) {
-      qualifiedMembers.push({ capid: m.capid, name: `${m.nameFirst} ${m.nameLast}`, rank: m.rank, positions })
-    }
-  }
-
-  const gtmTotal = gtm1 + gtm2 + gtm3
-  const groundTeamsFieldable = Math.min(gtl, Math.floor(gtmTotal / 3))
-  const canFieldGround = gtl >= 1 && gtmTotal >= 3
-  const udfTeamsFieldable = Math.floor(udf / 2)
-  const canFieldUDF = udf >= 2
-  const canField = canFieldGround || canFieldUDF
+  const groundTeamsFieldable = teamsFrom(
+    { people: leaders, seats: 1 },
+    { people: gtms, seats: GTM_PER_TEAM },
+  )
+  const udfTeamsFieldable = Math.floor(udf.size / UDF_PER_TEAM)
+  const canFieldGround = groundTeamsFieldable >= 1
+  const canFieldUDF = udfTeamsFieldable >= 1
 
   const gaps: string[] = []
-  if (gtl < 1) gaps.push('Need 1 GTL for ground team')
-  else if (gtl === 1 && canFieldGround) gaps.push('Single GTL (SPOF)')
-  if (gtmTotal < 3) gaps.push(`Need ${3 - gtmTotal} more GTM`)
-  if (udf < 2) gaps.push(`Need ${2 - udf} more UDF`)
+  if (leaders.size < 1) gaps.push('Need 1 GTL for ground team')
+  else if (leaders.size === 1 && canFieldGround) gaps.push('Single GTL (SPOF)')
+  // With a leader on hand, that person's own GTM ratings do not fill a second seat.
+  const gtmShort = Math.max(
+    0,
+    GTM_PER_TEAM - gtms.size,
+    leaders.size > 0 ? GTM_PER_TEAM + 1 - either.size : 0,
+  )
+  if (gtmShort > 0) gaps.push(`Need ${gtmShort} more GTM`)
+  if (udf.size < UDF_PER_TEAM) gaps.push(`Need ${UDF_PER_TEAM - udf.size} more UDF`)
 
   let color: TeamColor = 'red'
   if (canFieldGround && canFieldUDF) {
     color = groundTeamsFieldable >= 2 || udfTeamsFieldable >= 2 ? 'green' : 'blue'
   } else if (canFieldGround || canFieldUDF) {
     color = 'blue'
-  } else if (gtl > 0 || gtmTotal > 0 || udf > 0) {
+  } else if (either.size > 0 || udf.size > 0) {
     color = 'amber'
   }
 
@@ -169,14 +234,20 @@ export function calculateFieldOpsCapacity(dataset: Dataset, members: readonly Me
     name: req.name,
     shortName: req.shortName,
     icon: req.icon,
-    canField,
+    canField: canFieldGround || canFieldUDF,
     canFieldGround,
     canFieldUDF,
     groundTeamsFieldable,
     udfTeamsFieldable,
-    positionCounts: { GTL: gtl, GTM1: gtm1, GTM2: gtm2, GTM3: gtm3, UDF: udf, GBD: gbd },
+    positionCounts: countsOf(holders, FIELD_CODES),
+    people: {
+      leaders: leaders.size,
+      members: gtms.size,
+      leadersOrMembers: either.size,
+      udf: udf.size,
+    },
     gaps,
-    qualifiedMembers,
+    qualifiedMembers: holders.qualifiedMembers,
     color,
   }
 }
@@ -185,67 +256,49 @@ export interface AircrewCapacity {
   name: string
   shortName: string
   icon: string
+  /** At least one search crew: a mission pilot and a different scanner or observer. */
   canField: boolean
   teamsFieldable: number
+  /** People holding each qualification; one person can be in several. */
   positionCounts: { MP: number; TMP: number; MS: number; MO: number; AP: number; AOBD: number }
+  /** Different people; transportPilots hold TMP and not MP. */
+  people: { missionPilots: number; transportPilots: number; scanners: number; pilotsOrScanners: number }
   gaps: string[]
   qualifiedMembers: QualifiedMember[]
   color: TeamColor
 }
 
-/** Each aircrew needs 1 pilot (MP/TMP) and 1 scanner/observer (MS/MO). */
+const AIR_CODES = ['MP', 'TMP', 'MS', 'MO', 'AP', 'AOBD'] as const
+
+/**
+ * A search crew here is one SAR/DR mission pilot and one other person qualified
+ * as scanner or observer. CAPR 60-3(I) sets no fixed minimum and calls pilot,
+ * observer and scanner "typical" (1-16), so two is this app's own floor. A
+ * transport mission pilot may only fly transport, ferry and high bird sorties
+ * and is not counted as a search pilot.
+ */
 export function calculateAircrewCapacity(dataset: Dataset, members: readonly MemberRow[]): AircrewCapacity {
   const req = ES_TEAM_REQUIREMENTS.aircrew
-  let mp = 0
-  let tmp = 0
-  let ms = 0
-  let mo = 0
-  let ap = 0
-  let aobd = 0
-  const qualifiedMembers: QualifiedMember[] = []
+  const holders = holdersOf(
+    dataset,
+    members,
+    AIR_CODES.map(code => ({ code, achvId: req.achvIds[code] })),
+  )
+  const pilots = peopleWith(holders, ['MP'])
+  const scanners = peopleWith(holders, ['MS', 'MO'])
+  const either = union(pilots, scanners)
+  const transportPilots = [...peopleWith(holders, ['TMP'])].filter(c => !pilots.has(c)).length
 
-  for (const m of members) {
-    const positions: string[] = []
-    for (const q of getMemberActiveQuals(dataset, m.capid)) {
-      if (q.achvId === req.achvIds.MP) {
-        mp++
-        positions.push('MP')
-      }
-      if (q.achvId === req.achvIds.TMP) {
-        tmp++
-        positions.push('TMP')
-      }
-      if (q.achvId === req.achvIds.MS) {
-        ms++
-        positions.push('MS')
-      }
-      if (q.achvId === req.achvIds.MO) {
-        mo++
-        positions.push('MO')
-      }
-      if (q.achvId === req.achvIds.AP) {
-        ap++
-        positions.push('AP')
-      }
-      if (q.achvId === req.achvIds.AOBD) {
-        aobd++
-        positions.push('AOBD')
-      }
-    }
-    if (positions.length > 0) {
-      qualifiedMembers.push({ capid: m.capid, name: `${m.nameFirst} ${m.nameLast}`, rank: m.rank, positions })
-    }
-  }
-
-  const pilotTotal = mp + tmp
-  const scannerTotal = ms + mo
-  const teamsFieldable = Math.min(pilotTotal, scannerTotal)
-  const canField = pilotTotal >= 1 && scannerTotal >= 1
+  const teamsFieldable = teamsFrom({ people: pilots, seats: 1 }, { people: scanners, seats: 1 })
+  const canField = teamsFieldable >= 1
 
   const gaps: string[] = []
-  if (pilotTotal < 1) gaps.push('Need 1 pilot (MP/TMP)')
-  else if (pilotTotal === 1) gaps.push('Single pilot (SPOF risk)')
-  if (scannerTotal < 1) gaps.push('Need 1 scanner (MS/MO)')
+  if (pilots.size < 1) {
+    gaps.push('Need 1 mission pilot (MP)')
+    if (transportPilots > 0) gaps.push('TMP pilots can fly transport, ferry and high bird sorties only')
+  } else if (pilots.size === 1) gaps.push('Single pilot (SPOF risk)')
+  if (scanners.size < 1) gaps.push('Need 1 scanner (MS/MO)')
+  else if (pilots.size > 0 && !canField) gaps.push('Need 1 more person: the only pilot is the only scanner')
 
   return {
     name: req.name,
@@ -253,16 +306,16 @@ export function calculateAircrewCapacity(dataset: Dataset, members: readonly Mem
     icon: req.icon,
     canField,
     teamsFieldable,
-    positionCounts: { MP: mp, TMP: tmp, MS: ms, MO: mo, AP: ap, AOBD: aobd },
+    positionCounts: countsOf(holders, AIR_CODES),
+    people: {
+      missionPilots: pilots.size,
+      transportPilots,
+      scanners: scanners.size,
+      pilotsOrScanners: either.size,
+    },
     gaps,
-    qualifiedMembers,
-    color: canField
-      ? teamsFieldable >= 2
-        ? 'green'
-        : 'blue'
-      : pilotTotal > 0 || scannerTotal > 0
-        ? 'amber'
-        : 'red',
+    qualifiedMembers: holders.qualifiedMembers,
+    color: canField ? (teamsFieldable >= 2 ? 'green' : 'blue') : holders.qualifiedMembers.length > 0 ? 'amber' : 'red',
   }
 }
 
@@ -273,40 +326,34 @@ export interface SuasCapacity {
   canField: boolean
   teamsFieldable: number
   positionCounts: { UASMP: number; UAST: number }
+  /** Different people: mission pilots, and holders of either qualification. */
+  people: { pilots: number; pilotsOrTechnicians: number }
   gaps: string[]
   qualifiedMembers: QualifiedMember[]
   color: TeamColor
 }
 
+const SUAS_CODES = ['UASMP', 'UAST'] as const
+
+/**
+ * An sUAS crew is two people, one of them a qualified pilot (CAPR 70-4 9.1.4).
+ * The regulation lets the second be a trainee; this count needs both qualified.
+ */
 export function calculateSuasCapacity(dataset: Dataset, members: readonly MemberRow[]): SuasCapacity {
   const req = ES_TEAM_REQUIREMENTS.suas
-  let uasmp = 0
-  let uast = 0
-  const qualifiedMembers: QualifiedMember[] = []
-
-  for (const m of members) {
-    const positions: string[] = []
-    for (const q of getMemberActiveQuals(dataset, m.capid)) {
-      if (q.achvId === req.achvIds.UASMP) {
-        uasmp++
-        positions.push('UASMP')
-      }
-      if (q.achvId === req.achvIds.UAST) {
-        uast++
-        positions.push('UAST')
-      }
-    }
-    if (positions.length > 0) {
-      qualifiedMembers.push({ capid: m.capid, name: `${m.nameFirst} ${m.nameLast}`, rank: m.rank, positions })
-    }
-  }
-
-  const teamsFieldable = Math.min(uasmp, uast)
-  const canField = uasmp >= 1 && uast >= 1
+  const holders = holdersOf(
+    dataset,
+    members,
+    SUAS_CODES.map(code => ({ code, achvId: req.achvIds[code] })),
+  )
+  const pilots = peopleWith(holders, ['UASMP'])
+  const either = peopleWith(holders, SUAS_CODES)
+  const teamsFieldable = teamsFrom({ people: pilots, seats: 1 }, { people: either, seats: 1 })
+  const canField = teamsFieldable >= 1
 
   const gaps: string[] = []
-  if (uasmp < 1) gaps.push('Need 1 UASMP')
-  if (uast < 1) gaps.push('Need 1 UAST')
+  if (pilots.size < 1) gaps.push('Need 1 UASMP')
+  if (either.size < 2) gaps.push('Need a second qualified person (UAST or UASMP)')
 
   return {
     name: req.name,
@@ -314,10 +361,11 @@ export function calculateSuasCapacity(dataset: Dataset, members: readonly Member
     icon: req.icon,
     canField,
     teamsFieldable,
-    positionCounts: { UASMP: uasmp, UAST: uast },
+    positionCounts: countsOf(holders, SUAS_CODES),
+    people: { pilots: pilots.size, pilotsOrTechnicians: either.size },
     gaps,
-    qualifiedMembers,
-    color: canField ? 'green' : uasmp > 0 || uast > 0 ? 'amber' : 'red',
+    qualifiedMembers: holders.qualifiedMembers,
+    color: canField ? 'green' : either.size > 0 ? 'amber' : 'red',
   }
 }
 
@@ -327,7 +375,10 @@ export interface MissionBaseCapacity {
   icon: string
   isStaffing: true
   qualifiedCount: number
+  /** Positions different people could staff at the same time. */
   positionsCovered: number
+  /** Positions someone is qualified for, even if it is the same person. */
+  positionsHeld: number
   totalPositionTypes: number
   hasMinimum: boolean
   positionCounts: Record<string, number>
@@ -341,32 +392,17 @@ export function calculateMissionBaseCapacity(
   members: readonly MemberRow[],
 ): MissionBaseCapacity {
   const req = ES_TEAM_REQUIREMENTS.missionBase
-  const positionCounts: Record<string, number> = {}
-  for (const pos of req.positions) positionCounts[pos.code] = 0
-  const qualifiedMembers: QualifiedMember[] = []
+  const holders = holdersOf(dataset, members, req.positions)
+  const codes = req.positions.map(p => p.code)
+  const positionCounts = countsOf(holders, codes)
+  const seats = (wanted: readonly string[]): Set<number>[] => wanted.map(c => peopleWith(holders, [c]))
+  const positionsCovered = seatsFilled(seats(codes))
 
-  for (const m of members) {
-    const positions: string[] = []
-    for (const q of getMemberActiveQuals(dataset, m.capid)) {
-      const posInfo = req.positions.find(p => p.achvId === q.achvId)
-      if (posInfo !== undefined) {
-        positionCounts[posInfo.code] = (positionCounts[posInfo.code] ?? 0) + 1
-        positions.push(posInfo.code)
-      }
-    }
-    if (positions.length > 0) {
-      qualifiedMembers.push({ capid: m.capid, name: `${m.nameFirst} ${m.nameLast}`, rank: m.rank, positions })
-    }
-  }
-
-  const qualifiedCount = qualifiedMembers.length
-  const positionsCovered = Object.values(positionCounts).filter(c => c > 0).length
-  const totalPositionTypes = req.positions.length
-  const hasMinimum = req.minimumPositions.every(code => (positionCounts[code] ?? 0) >= 1)
-
-  const gaps: string[] = []
-  for (const code of req.minimumPositions) {
-    if ((positionCounts[code] ?? 0) < 1) gaps.push(`Need ${code}`)
+  const missing = req.minimumPositions.filter(code => (positionCounts[code] ?? 0) < 1)
+  const hasMinimum = seatsFilled(seats(req.minimumPositions)) === req.minimumPositions.length
+  const gaps = missing.map(code => `Need ${code}`)
+  if (missing.length === 0 && !hasMinimum) {
+    gaps.push(`${req.minimumPositions.join(' and ')} rest on one person`)
   }
 
   return {
@@ -374,13 +410,14 @@ export function calculateMissionBaseCapacity(
     shortName: req.shortName,
     icon: req.icon,
     isStaffing: true,
-    qualifiedCount,
+    qualifiedCount: holders.qualifiedMembers.length,
     positionsCovered,
-    totalPositionTypes,
+    positionsHeld: codes.filter(c => (positionCounts[c] ?? 0) > 0).length,
+    totalPositionTypes: req.positions.length,
     hasMinimum,
     positionCounts,
     gaps,
-    qualifiedMembers,
+    qualifiedMembers: holders.qualifiedMembers,
     color:
       positionsCovered >= 6 ? 'green' : positionsCovered >= 4 ? 'blue' : positionsCovered >= 2 ? 'amber' : 'red',
   }
@@ -392,67 +429,69 @@ export interface CommandCapacity {
   icon: string
   isStaffing: true
   qualifiedCount: number
+  /** Positions different people could staff at the same time. */
   positionsCovered: number
+  /** Positions someone is qualified for, even if it is the same person. */
+  positionsHeld: number
   totalPositionTypes: number
   hasIC: boolean
+  /** Different people qualified as a section chief. */
   sectionChiefCount: number
+  /** Section chiefs left once one person sits as incident commander. */
+  sectionChiefsBesidesIc: number
   positionCounts: Record<string, number>
   gaps: string[]
   qualifiedMembers: QualifiedMember[]
   color: TeamColor
 }
 
+const IC_CODES = ['IC1', 'IC2', 'IC3'] as const
+
 export function calculateCommandCapacity(dataset: Dataset, members: readonly MemberRow[]): CommandCapacity {
   const req = ES_TEAM_REQUIREMENTS.command
-  const positionCounts: Record<string, number> = {}
-  for (const pos of req.positions) positionCounts[pos.code] = 0
-  const qualifiedMembers: QualifiedMember[] = []
-  let hasIC = false
-  let sectionChiefCount = 0
-
-  for (const m of members) {
-    const positions: string[] = []
-    for (const q of getMemberActiveQuals(dataset, m.capid)) {
-      const posInfo = req.positions.find(p => p.achvId === q.achvId)
-      if (posInfo !== undefined) {
-        positionCounts[posInfo.code] = (positionCounts[posInfo.code] ?? 0) + 1
-        positions.push(posInfo.code)
-        if (req.icAchvIds.includes(q.achvId)) hasIC = true
-        if (req.sectionChiefAchvIds.includes(q.achvId)) sectionChiefCount++
-      }
-    }
-    if (positions.length > 0) {
-      qualifiedMembers.push({ capid: m.capid, name: `${m.nameFirst} ${m.nameLast}`, rank: m.rank, positions })
-    }
-  }
-
-  const qualifiedCount = qualifiedMembers.length
-  const positionsCovered = Object.values(positionCounts).filter(c => c > 0).length
-  const totalPositionTypes = req.positions.length
+  const holders = holdersOf(dataset, members, req.positions)
+  const codes = req.positions.map(p => p.code)
+  const positionCounts = countsOf(holders, codes)
+  // One incident commander runs a mission, whatever the level held.
+  const seats = [
+    peopleWith(holders, IC_CODES),
+    ...codes.filter(c => !(IC_CODES as readonly string[]).includes(c)).map(c => peopleWith(holders, [c])),
+  ]
+  const ics = peopleWith(holders, IC_CODES)
+  const chiefs = peopleWith(
+    holders,
+    req.positions.filter(p => req.sectionChiefAchvIds.includes(p.achvId)).map(p => p.code),
+  )
+  const hasIC = ics.size > 0
+  const sectionChiefsBesidesIc = hasIC
+    ? Math.min(chiefs.size, union(chiefs, ics).size - 1)
+    : chiefs.size
 
   const gaps: string[] = []
   if (!hasIC) gaps.push('Need IC')
-  if (sectionChiefCount < 2) gaps.push('Limited section chiefs')
+  if (sectionChiefsBesidesIc < 2) gaps.push('Limited section chiefs')
 
   return {
     name: req.name,
     shortName: req.shortName,
     icon: req.icon,
     isStaffing: true,
-    qualifiedCount,
-    positionsCovered,
-    totalPositionTypes,
+    qualifiedCount: holders.qualifiedMembers.length,
+    positionsCovered: seatsFilled(seats),
+    positionsHeld: codes.filter(c => (positionCounts[c] ?? 0) > 0).length,
+    totalPositionTypes: req.positions.length,
     hasIC,
-    sectionChiefCount,
+    sectionChiefCount: chiefs.size,
+    sectionChiefsBesidesIc,
     positionCounts,
     gaps,
-    qualifiedMembers,
+    qualifiedMembers: holders.qualifiedMembers,
     color:
-      hasIC && sectionChiefCount >= 3
+      hasIC && sectionChiefsBesidesIc >= 3
         ? 'green'
-        : hasIC && sectionChiefCount >= 1
+        : hasIC && sectionChiefsBesidesIc >= 1
           ? 'blue'
-          : hasIC || sectionChiefCount > 0
+          : hasIC || chiefs.size > 0
             ? 'amber'
             : 'red',
   }
@@ -587,10 +626,9 @@ export interface EvaluatorAvailability {
 }
 
 /**
- * Members with an active SET (124) can evaluate the active quals they have
- * held 1+ year in an allowed functional area; coverage compares against the
- * unit's active evaluator-eligible quals (v1 :570-646). The ICUT duty-title
- * rule is not applied here, matching v1's unit analysis.
+ * What the unit's Skills Evaluators can sign off, by the same rule the member
+ * profile uses (es.ts checkSkillsEvaluator); coverage compares against the
+ * unit's active evaluator-eligible quals (v1 :570-646).
  */
 export function calculateEvaluatorAvailability(
   dataset: Dataset,
@@ -599,8 +637,6 @@ export function calculateEvaluatorAvailability(
 ): EvaluatorAvailability {
   const evaluators: UnitEvaluator[] = []
   const qualsCovered = new Set<number>()
-  const oneYearAgo = new Date(asOf)
-  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
 
   const isEvaluatorEligibleQual = (achvId: number): boolean => {
     if (ES_NO_SKILLS_EVALUATOR_IDS.has(achvId)) return false
@@ -609,19 +645,11 @@ export function calculateEvaluatorAvailability(
   }
 
   for (const m of members) {
-    const quals = getMemberActiveQuals(dataset, m.capid)
-    const hasSET = quals.some(q => q.achvId === ES_ACHIEVEMENT_IDS.SET_ACTUAL)
-    if (!hasSET) continue
-
     const canEvaluate: { achvId: number; name: string }[] = []
-    for (const q of quals) {
-      if (q.completed === null) continue
-      if (q.completed > oneYearAgo) continue
-      if (!isEvaluatorEligibleQual(q.achvId)) continue
-      canEvaluate.push({
-        achvId: q.achvId,
-        name: dataset.esAchievementById.get(q.achvId)?.achv ?? String(q.achvId),
-      })
+    for (const q of getMemberActiveQuals(dataset, m.capid)) {
+      const def = dataset.esAchievementById.get(q.achvId)
+      if (!checkSkillsEvaluator(dataset, m, q, def?.functionalArea ?? null, asOf)) continue
+      canEvaluate.push({ achvId: q.achvId, name: def?.achv ?? String(q.achvId) })
       qualsCovered.add(q.achvId)
     }
     if (canEvaluate.length > 0) {
@@ -663,78 +691,54 @@ export interface SinglePointOfFailure {
   severity: 'high' | 'medium'
 }
 
+/**
+ * A job only one person can do. Counted in people: a sole pilot holding both MP
+ * and TMP is still one pilot, and when the only pilot is also a scanner, a
+ * single other scanner is what the crew rests on.
+ */
 export function identifySinglePointsOfFailure(teams: UnitTeams): SinglePointOfFailure[] {
   const spofs: SinglePointOfFailure[] = []
-
-  if (teams.fieldOps.positionCounts.GTL === 1) {
-    const gtl = teams.fieldOps.qualifiedMembers.find(m => m.positions.includes('GTL'))
-    if (gtl !== undefined) {
-      spofs.push({
-        position: 'GTL',
-        positionName: 'Ground Team Leader',
-        member: gtl.name,
-        capid: gtl.capid,
-        impact: 'Cannot field any ground teams without GTL',
-        severity: 'high',
-      })
-    }
+  const holding = (from: readonly QualifiedMember[], codes: readonly string[]): QualifiedMember[] =>
+    from.filter(m => m.positions.some(p => codes.includes(p)))
+  const flag = (
+    people: readonly QualifiedMember[],
+    rest: Pick<SinglePointOfFailure, 'position' | 'positionName' | 'impact' | 'severity'>,
+  ): void => {
+    const only = people[0]
+    if (people.length === 1 && only !== undefined) spofs.push({ ...rest, member: only.name, capid: only.capid })
   }
 
-  const pilotTotal = teams.aircrew.positionCounts.MP + teams.aircrew.positionCounts.TMP
-  if (pilotTotal === 1) {
-    const pilot = teams.aircrew.qualifiedMembers.find(
-      m => m.positions.includes('MP') || m.positions.includes('TMP'),
-    )
-    if (pilot !== undefined) {
-      spofs.push({
-        position: 'Pilot',
-        positionName: 'Mission Pilot',
-        member: pilot.name,
-        capid: pilot.capid,
-        impact: 'Cannot field any aircrews without pilot',
-        severity: 'high',
-      })
-    }
-  }
+  flag(holding(teams.fieldOps.qualifiedMembers, ['GTL']), {
+    position: 'GTL',
+    positionName: 'Ground Team Leader',
+    impact: 'Cannot field any ground teams without GTL',
+    severity: 'high',
+  })
 
-  const scannerTotal = teams.aircrew.positionCounts.MS + teams.aircrew.positionCounts.MO
-  if (scannerTotal === 1) {
-    const scanner = teams.aircrew.qualifiedMembers.find(
-      m => m.positions.includes('MS') || m.positions.includes('MO'),
-    )
-    if (scanner !== undefined) {
-      spofs.push({
-        position: 'Scanner',
-        positionName: 'Mission Scanner/Observer',
-        member: scanner.name,
-        capid: scanner.capid,
-        impact: 'Cannot field any aircrews without scanner',
-        severity: 'high',
-      })
-    }
-  }
+  const pilots = holding(teams.aircrew.qualifiedMembers, ['MP'])
+  flag(pilots, {
+    position: 'Pilot',
+    positionName: 'Mission Pilot',
+    impact: 'Cannot field any aircrews without pilot',
+    severity: 'high',
+  })
+  const solePilot = pilots.length === 1 ? pilots[0]?.capid : undefined
+  flag(
+    holding(teams.aircrew.qualifiedMembers, ['MS', 'MO']).filter(m => m.capid !== solePilot),
+    {
+      position: 'Scanner',
+      positionName: 'Mission Scanner/Observer',
+      impact: 'Cannot field any aircrews without scanner',
+      severity: 'high',
+    },
+  )
 
-  if (teams.command.hasIC) {
-    const icCount =
-      (teams.command.positionCounts['IC3'] ?? 0) +
-      (teams.command.positionCounts['IC2'] ?? 0) +
-      (teams.command.positionCounts['IC1'] ?? 0)
-    if (icCount === 1) {
-      const ic = teams.command.qualifiedMembers.find(m =>
-        m.positions.some(p => p === 'IC3' || p === 'IC2' || p === 'IC1'),
-      )
-      if (ic !== undefined) {
-        spofs.push({
-          position: 'IC',
-          positionName: 'Incident Commander',
-          member: ic.name,
-          capid: ic.capid,
-          impact: 'Limited command flexibility',
-          severity: 'medium',
-        })
-      }
-    }
-  }
+  flag(holding(teams.command.qualifiedMembers, IC_CODES), {
+    position: 'IC',
+    positionName: 'Incident Commander',
+    impact: 'Limited command flexibility',
+    severity: 'medium',
+  })
 
   return spofs
 }
@@ -821,7 +825,7 @@ export function generateRecommendations(
     recommendations.push({
       priority: 'medium',
       area: 'Foundation',
-      recommendation: `${qualifications.missingGES.length} senior member(s) without GES - required for all ES activities`,
+      recommendation: `${qualifications.missingGES.length} member(s) without GES - required for all ES activities`,
       impact: 'Cannot participate in ES missions',
     })
   }
@@ -875,7 +879,6 @@ export function calculateReadinessScore(
   const weights = ES_READINESS_WEIGHTS
 
   const fieldOpsTeams = teams.fieldOps.groundTeamsFieldable + teams.fieldOps.udfTeamsFieldable
-  const pilotTotal = teams.aircrew.positionCounts.MP + teams.aircrew.positionCounts.TMP
   const teamScores = {
     fieldOps: teams.fieldOps.canField
       ? fieldOpsTeams >= 2
@@ -888,12 +891,12 @@ export function calculateReadinessScore(
       ? teams.aircrew.teamsFieldable >= 2
         ? 100
         : 80
-      : pilotTotal > 0
+      : teams.aircrew.people.missionPilots > 0
         ? 40
         : 0,
     suas: teams.suas.canField ? 100 : 0,
     missionBase: (teams.missionBase.positionsCovered / teams.missionBase.totalPositionTypes) * 100,
-    command: teams.command.hasIC ? (teams.command.sectionChiefCount >= 3 ? 100 : 70) : 30,
+    command: teams.command.hasIC ? (teams.command.sectionChiefsBesidesIc >= 3 ? 100 : 70) : 30,
   }
   const teamScore =
     teamScores.fieldOps * 0.3 +
@@ -977,7 +980,8 @@ export function generateQuickSummary(teams: UnitTeams): string {
     return 'No operational teams available'
   }
 
-  return `Can field ${summaryParts.join(', ')}`
+  // The same people can be behind more than one of these.
+  return `Can field ${summaryParts.join(', ')}${summaryParts.length > 1 ? ', each counted on its own' : ''}`
 }
 
 export interface UnitEsAnalysis {

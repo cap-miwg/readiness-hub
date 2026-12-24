@@ -1,8 +1,15 @@
 # Changelog
 
-The What's New panel on the Home page is built from this file at build time.
-Format: one `## version` heading per release, `### area` subheadings, short
-plain-language entries members can understand.
+## 3.0.0
+
+A new Hub, built around people instead of dashboards.
+
+- Your own page, starting with what to do next. Seniors see their grade and ribbons; cadets see the whole climb.
+- Look up any member, and print a one-page sheet to sit down with them.
+- The Cadets page lists who needs what, with the things that would promote the most cadets first.
+- Missions counts each person once, so the teams it shows are teams you could send.
+- Rules checked against current CAP regulations and corrected. See docs/rules/RULES.md.
+- Works on a phone, with bigger type and stronger contrast.
 
 ## 2.0.0-review.20260905.5 (local review)
 

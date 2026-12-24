@@ -146,7 +146,7 @@ describe('rankFindings: the ranked Needs Attention queue', () => {
       '1 membership expires within 30 days.',
     )
     expect(byId.get('cadets-ready')?.text).toBe(
-      '1 cadet is fully ready and awaiting a promotion board.',
+      '1 cadet has finished everything they control and is ready for a promotion review.',
     )
     expect(byId.get('seniors-awaiting-approval')?.text).toBe(
       '1 senior member has a completed level awaiting approval.',

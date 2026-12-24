@@ -1,53 +1,61 @@
-# Deploying Readiness Hub v2
+# Running the Hub for your wing
 
-The contract is `docker compose up`. Anything that runs Docker works: a unit laptop, a wing VM, a cloud instance.
+You need four things: a small server, a name for it, a Google sign-in client, and a member with CAPWATCH download permission.
 
-## First run
+## 1. The server
+
+One Linux machine with Docker, 2 GB of memory and 20 GB of encrypted disk. Open ports 80 and 443 only. Point your chosen name (for example `readiness.miwg.cap.gov`) at it.
+
+Keep the Hub on its own machine. It holds member records, including cadets', so it shouldn't share a server with anything that is open to the public.
+
+## 2. Google sign-in
+
+In a Google Cloud project your wing owns, create an OAuth client of type "Web application" with this redirect address:
+
+```
+https://<your name>/auth/callback
+```
+
+Only accounts in the domains you list can get in.
+
+## 3. Settings
 
 ```
 git clone https://github.com/cap-miwg/readiness-hub && cd readiness-hub
-./quickstart.sh          # writes .env with generated secrets, builds, starts
-./quickstart.sh --demo   # same, plus seeds the synthetic demo dataset
+./quickstart.sh            # writes the settings file with generated secrets
+docker compose stop
 ```
 
-Open http://localhost:8080. The default `.env` uses `AUTH_MODE=dev` (a user picker, no Google setup needed) and binds only to localhost. That is the demo posture: real member data behind dev auth is refused unless you explicitly set `DEV_ALLOW_REAL_INGEST=true`, and you should not.
+Then edit the settings file it wrote:
 
-## Production posture (real CAPWATCH data)
+| Setting | Value |
+|---|---|
+| `AUTH_MODE` | `google` |
+| `BASE_URL` | `https://<your name>` |
+| `HUB_HOST` | `<your name>` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from step 2 |
+| `ALLOWED_DOMAINS` | your wing's domain |
+| `ADMIN_EMAILS` | at least two people |
+| `CAPWATCH_ORGID` | your wing's ORGID (not its charter number; see [CAPWATCH.md](CAPWATCH.md)) |
+| `ESERVICES_USERNAME`, `ESERVICES_PASSWORD` | the member who downloads CAPWATCH |
 
-1. **Google sign-in.** Create an OAuth 2.0 Web client in Google Cloud Console (any project owned by your Workspace). Authorized redirect URI: `https://<your-host>/auth/callback`. Put the client ID/secret in `.env`, set `AUTH_MODE=google`, `ALLOWED_DOMAINS=<yourwing>.cap.gov`, `ADMIN_EMAILS=<you>@<yourwing>.cap.gov`, and `BASE_URL=https://<your-host>`.
-2. **TLS.** Required for any non-localhost deployment. Put a reverse proxy in front; Caddy makes this two lines:
-   ```
-   readiness.example.org {
-     reverse_proxy 127.0.0.1:8080
-   }
-   ```
-   Keep the compose bind on 127.0.0.1 and let the proxy own the network edge.
-3. **Data.** Either upload a CAPWATCH zip in Admin > Ingest, or set `CAPWATCH_ORGID` + `ESERVICES_USERNAME`/`ESERVICES_PASSWORD` for the daily fetch. The account needs CAPWATCH download permission (annual security course + attestation). `ORGID` is the eServices org key, not the charter number (docs/CAPWATCH.md).
+Put the official logo files in `brand/` (see `brand/README.md`).
 
-## Monitoring
-
-`GET /healthz` reports ok plus ingest health (last run, extract age, auth-failure flag). Point any free uptime monitor at it. The most important alert: extract age keeps growing, which means credentials or the annual attestation lapsed; the fetch stops retrying on auth failures until configuration changes.
-
-## Upgrades
-
-Releases publish images to GHCR on version tags. Pin a tag in your compose override and upgrade deliberately:
+## 4. Start it
 
 ```
-docker compose pull && docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-Migrations are forward-only and run at boot under a lock. Rolling back an image does not roll back the schema; recovery from a bad migration is restore-from-backup or re-ingest (below). Do not track a moving branch in production.
+That adds HTTPS with a certificate that renews itself, and a rolling week of backups in `backups/`. Sign in, open **Admin**, and choose **Get it from eServices now**. After that it refreshes itself at 0400 every night.
 
-The `postgres:16-alpine` major version is pinned. Moving to a new Postgres major requires a dump/restore; do not just change the tag.
+## Keeping it going
 
-## Backups and recovery
+- **Watch one address.** `https://<your name>/healthz` reports the age of the records. Point a free uptime monitor at it. If the age keeps growing, the CAPWATCH login has usually lapsed: the annual security course, the attestation, or a changed password.
+- **Updates.** Check out a release tag, then run the start command again with `--build`. The database upgrades itself.
+- **Two people, always.** Two admins and, ideally, two members with CAPWATCH permission.
+- **If the server dies.** Set up a new one, restore the settings file, and load the latest CAPWATCH file. That is a complete recovery apart from notices, feedback and the activity log, which are in the nightly backup and restore with `pg_restore`.
 
-Most of the database rebuilds from the next CAPWATCH zip. The irreplaceable state is small: `.env`, app settings, feedback, audit/ingest history.
+## Local preview
 
-- Quick backup: `docker compose exec db pg_dump -U readiness readiness | gzip > backup.sql.gz` (cron it if you want history). Backups contain member PII including minors' data: encrypt them (`age`, `gpg`) and cap retention.
-- Restore: `gunzip -c backup.sql.gz | docker compose exec -T db psql -U readiness readiness`
-- Nothing-but-the-laptop-died recovery: re-run `./quickstart.sh`, restore `.env` (or re-enter settings), re-ingest the latest zip. That is a complete recovery.
-
-## Resources
-
-Wing scale (about 1,700 members, 85k task rows) runs comfortably in the defaults. Region scale is a stated goal but not yet validated; if you try it, give the app service memory headroom (compose `mem_limit`, e.g. 2g) and watch the first ingest.
+`AUTH_MODE=dev` replaces sign-in with a box that opens any member's page. It is for one person on one computer. The server refuses to pair it with Google settings, and refuses real records unless `DEV_ALLOW_REAL_INGEST=true` is set on purpose. Never expose it to a network.

@@ -31,13 +31,19 @@ import {
   type OrganizationRow,
 } from './dataset.js'
 import { loadDatasetInput } from './loadDataset.js'
-import { deriveLevelPathMap, processSenior, type PromotionDetails } from './senior.js'
-import { processCadet, publicAchievementNumber, type ProcessedCadet } from './cadet.js'
+import { deriveLevelPathMap, isSeniorMember, processSenior, type PromotionDetails } from './senior.js'
+import {
+  processCadet,
+  publicAchievementNumber,
+  tallyRequirements,
+  type ProcessedCadet,
+} from './cadet.js'
+import { ageOn, addCalendarMonths } from './dates.js'
+import { trackForDuty } from './dutyTrack.js'
 import { buildEsQualifications, type EsQualification } from './es.js'
 import { analyzeUnit } from './esUnit.js'
 import { classifyMemberType, getMetricsForUnit } from './orgStats.js'
-import { DUTY_TO_TRACK_MAP, PROMOTION_RULES, normalizeRank, type LevelId } from './constants/index.js'
-import type { RequirementKey } from './constants/cadetConstants.js'
+import type { LevelId } from './constants/index.js'
 import {
   COMPUTED_MEMBER_COLUMNS,
   COMPUTED_MEMBER_DUTY_COLUMNS,
@@ -63,10 +69,6 @@ import {
 export interface ComputeLog {
   info: (msg: string) => void
 }
-
-// v1 Index.html:672 approximates a month as 30.44 days for duty-duration
-// arithmetic; the promotable_on duty-gap estimate keeps that parity.
-const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.44
 
 /** JSONB payloads store Dates as ISO strings; round-trip once at assembly. */
 function jsonify<T>(value: T): Jsonified<T> {
@@ -136,15 +138,6 @@ export function buildOrgComputeContext(
 
 // --- Cadet state facts ---
 
-// Mirrors NON_CONTROLLABLE_KEYS in cadet.ts (module-private): staff checkboxes
-// and TIG are excluded from the readiness gate
-// (v1 ServicesCadetDataService.html:777-783).
-const NON_CONTROLLABLE_KEYS: ReadonlySet<RequirementKey> = new Set([
-  'activeParticipation',
-  'cadetOath',
-  'timeInGrade',
-])
-
 export function buildCadetStateFacts(processed: ProcessedCadet): CadetStateFacts {
   const tigEligibleOn = processed.tigCompleteOn !== null ? isoDate(processed.tigCompleteOn) : null
   const reqs = processed.nextRequirements
@@ -162,31 +155,22 @@ export function buildCadetStateFacts(processed: ProcessedCadet): CadetStateFacts
     }
   }
 
-  const byKey = new Map(reqs.requirements.map(r => [r.key, r] as const))
-  const done = (key: RequirementKey): boolean => byKey.get(key)?.completed === true
-  const controllable = reqs.requirements.filter(r => !NON_CONTROLLABLE_KEYS.has(r.key))
-  const controllableDone = controllable.filter(r => r.completed).length
-  // Mirrors the 3 hard requirement groups in cadet.ts
-  // calculatePromotionReadiness (v1 ServicesCadetDataService.html:791-805).
-  const hardDone = [
-    done('leadershipTest') ||
-      done('wrightBrothersLeadershipExam') ||
-      done('mitchellLeadershipExam') ||
-      done('earhartLeadershipExam') ||
-      done('spaatzLeadershipExam'),
-    done('physicalFitness') || done('spaatzCFA'),
-    done('aerospaceTest') || done('mitchellAerospaceExam') || done('spaatzJOFExam'),
-  ].filter(Boolean).length
-
+  const done = (key: string): boolean => reqs.requirements.some(r => r.key === key && r.completed)
+  const tally = tallyRequirements(reqs.requirements)
   return {
     spaatzComplete: false,
-    reqsReady: controllableDone === controllable.length,
+    reqsReady: tally.controllableDone === tally.controllableTotal,
     hfzCounted: done('physicalFitness') && processed.hfz?.validUntil != null,
     hfzValidUntil: processed.hfzValidUntil !== null ? isoDate(processed.hfzValidUntil) : null,
     tigEligibleOn,
-    hardDone,
-    controllableDone,
-    controllableTotal: controllable.length,
+    noWait: processed.timeInGrade.requiredDays === 0,
+    protectionValidUntil:
+      done('cadetProtection') && processed.protectionValidUntil !== null
+        ? isoDate(processed.protectionValidUntil)
+        : null,
+    hardDone: tally.hardDone,
+    controllableDone: tally.controllableDone,
+    controllableTotal: tally.controllableTotal,
     stateAtCompute: processed.promotion.state,
   }
 }
@@ -195,38 +179,23 @@ export function buildCadetStateFacts(processed: ProcessedCadet): CadetStateFacts
 
 /**
  * The date a senior becomes fully promotion-eligible assuming only time
- * remains: the latest of the TIG date, the membership-minimum date, and an
- * estimated duty-months completion date. Null while a non-time requirement
- * (level, missing duty assignment) is outstanding or a required date is
- * unknowable (no RankDate / no Joined).
+ * remains: the later of the time in grade date and the membership-minimum date.
+ * Null while a non-time requirement (level, duty position) is outstanding or a
+ * required date is unknowable (no RankDate / no Joined).
  */
 export function seniorPromotableOn(
   member: MemberRow,
   details: PromotionDetails | null,
-  asOf: Date,
 ): Date | null {
   if (details === null) return null
-  const rules = PROMOTION_RULES[normalizeRank(member.rank)]
-  if (rules === undefined) return null
-  if (!details.isLevelMet) return null
+  if (!details.isLevelMet || !details.isDutyMet) return null
   if (details.eligibleDate === null) return null
 
   const candidates: number[] = [details.eligibleDate.getTime()]
 
   if (details.membershipMonthsRequired !== null && !details.isMembershipMet) {
     if (member.joined === null) return null
-    const membershipDate = new Date(member.joined)
-    membershipDate.setMonth(membershipDate.getMonth() + details.membershipMonthsRequired)
-    candidates.push(membershipDate.getTime())
-  }
-
-  if (details.dutyReq !== null) {
-    if (details.dutyStatusString.startsWith('Missing Assignment')) return null
-    if (!details.isDutyMet) {
-      const requiredMonths = rules.dutyMonths ?? 0
-      const gapMonths = Math.max(0, requiredMonths - details.currentDutyMonths)
-      candidates.push(asOf.getTime() + gapMonths * MS_PER_MONTH)
-    }
+    candidates.push(addCalendarMonths(member.joined, details.membershipMonthsRequired).getTime())
   }
 
   return new Date(Math.max(...candidates))
@@ -260,7 +229,7 @@ function dutyJunctionRows(dataset: Dataset, capid: number): ComputedMemberDutyRo
       duty: d.duty,
       asst: d.asst,
       heldAtOrgid: d.orgid,
-      functArea: d.functArea ?? DUTY_TO_TRACK_MAP[d.duty.toUpperCase().trim()] ?? null,
+      functArea: d.functArea ?? trackForDuty(d.duty),
       lvl: d.lvl,
       source,
     })
@@ -283,8 +252,7 @@ export function assembleMemberRow(
 ): AssembledMember {
   const type = member.type.toUpperCase()
   const isCadetScope = type === 'CADET'
-  // Senior surfaces show SENIOR and LIFE types (v1 ServicesDataService.html:314-321).
-  const isSeniorScope = type === 'SENIOR' || type === 'LIFE'
+  const isSeniorScope = isSeniorMember(member.type)
 
   const processedSenior = isSeniorScope ? processSenior(dataset, member, asOf, levelPathMap) : null
   const processedCadet = isCadetScope ? processCadet(dataset, member, asOf) : null
@@ -313,9 +281,10 @@ export function assembleMemberRow(
 
   let promotableOn: Date | null = null
   if (processedSenior !== null) {
-    promotableOn = seniorPromotableOn(member, processedSenior.promotion, asOf)
+    promotableOn = seniorPromotableOn(member, processedSenior.promotion)
   } else if (facts !== null && facts.reqsReady && !facts.spaatzComplete) {
-    promotableOn = processedCadet?.tigCompleteOn ?? null
+    // A step with no wait and no date on record is open today.
+    promotableOn = processedCadet?.tigCompleteOn ?? (facts.noWait === true ? asOf : null)
   }
 
   const rank =
@@ -326,11 +295,7 @@ export function assembleMemberRow(
       : member.rankDate
   const fullName = `${rank} ${member.nameLast}, ${member.nameFirst}`.trim()
 
-  // Age at compute with 365.25-day years, v1 parity (es.ts checkSpecialPrerequisites).
-  const ageAsofCompute =
-    member.dob !== null
-      ? Math.floor((asOf.getTime() - member.dob.getTime()) / (86_400_000 * 365.25))
-      : null
+  const ageAsofCompute = member.dob !== null ? ageOn(member.dob, asOf) : null
   const dobYear = member.dob !== null ? Number(isoDate(member.dob).slice(0, 4)) : null
 
   const row: ComputedMemberRow = {
@@ -681,14 +646,12 @@ export function buildOrgChart(
   for (const d of cadetDuties) assignedCapids.add(d.capid)
   const unassignedSeniors = sortMembers(
     scopeMembers
-      .filter(m => {
-        const t = m.type.toUpperCase()
-        return (
-          (t === 'SENIOR' || t === 'LIFE') &&
+      .filter(
+        m =>
+          isSeniorMember(m.type) &&
           m.mbrStatus.toUpperCase() === 'ACTIVE' &&
-          !assignedCapids.has(m.capid)
-        )
-      })
+          !assignedCapids.has(m.capid),
+      )
       .map(memberOnlyEntry),
   )
   const additionalMembersNode =
@@ -1023,15 +986,13 @@ export function buildOrgChart(
   for (const child of rootChildren) collectPlaced(child)
   const otherStaff = sortMembers(
     scopeMembers
-      .filter(m => {
-        const t = m.type.toUpperCase()
-        return (
-          (t === 'SENIOR' || t === 'LIFE') &&
+      .filter(
+        m =>
+          isSeniorMember(m.type) &&
           m.mbrStatus.toUpperCase() === 'ACTIVE' &&
           assignedCapids.has(m.capid) &&
-          !placedCapids.has(m.capid)
-        )
-      })
+          !placedCapids.has(m.capid),
+      )
       .map(m => {
         const titles = [
           ...duties.filter(d => d.capid === m.capid),

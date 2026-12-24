@@ -13,6 +13,7 @@ import type { EsQualification } from '../domain/es.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 import type { PlGroupRow, PlPathRow, PlTaskRow } from '../domain/dataset.js'
 import type { LevelId } from '../domain/constants/index.js'
+import type { AgeMilestone } from '../domain/timeSensitive.js'
 
 export type JsonLevelsProgress = Jsonified<LevelsProgress>
 export type JsonSeniorDuty = Jsonified<SeniorDuty>
@@ -63,9 +64,16 @@ export interface ReportMember {
   cadetRequirements?: JsonRequirementStatus[] | null
   currentAchievementName?: string | null
   nextAchievementName?: string | null
+  /** Approved achievements with honor credit (domain/cadet.ts checkHonorCredit). */
+  honorCreditAchievementIds?: number[]
   /** need memberEsAll: detail->esAll (profile view; includes GES). */
   esAll?: JsonEsQualification[] | null
-  /** need memberDob, admin sessions only (docs/ARCHITECTURE.md, PII posture). */
+  /**
+   * need ageMilestones: the member turns 18 or 21 within the planning window.
+   * Worked out from the date of birth in the loader; the date itself stays there.
+   */
+  ageMilestone?: AgeMilestone | null
+  /** need ageMilestones, admin sessions only (docs/ARCHITECTURE.md, PII posture). */
   dob?: Date | null
 }
 
@@ -249,17 +257,28 @@ export interface LogisticsAssetSlice {
   status: string
 }
 
+/** Commanders.txt: who commands a unit and the assignment date CAPWATCH holds. */
+export interface CommanderSlice {
+  orgid: number
+  capid: number
+  rank: string
+  nameLast: string
+  nameFirst: string
+  dateAssigned: Date | null
+}
+
 /** What a report definition asks the loader to fetch. */
 export type ReportDataNeed =
   | 'memberLevelProgress'
   | 'memberSeniorDetail'
   | 'memberCadetDetail'
   | 'memberEsAll'
-  | 'memberDob'
+  | 'ageMilestones'
   | 'training'
   | 'duties'
   | 'oflights'
   | 'cadetActivities'
+  | 'encampmentCredits'
   | 'achv1Approvals'
   | 'cadetRanks'
   | 'seniorLevels'
@@ -272,6 +291,7 @@ export type ReportDataNeed =
   | 'participation'
   | 'findingAcks'
   | 'logistics'
+  | 'commanders'
 
 export interface ReportData {
   asOf: Date
@@ -287,6 +307,8 @@ export interface ReportData {
   duties: DutySlice[]
   oflights: OFlightSlice[]
   cadetActivities: ActivitySlice[]
+  /** Members credited with encampment as a task, which includes equivalents (CAPR 60-1 9.6). */
+  encampmentCredits: ReadonlySet<number>
   achv1Approvals: Achv1AprSlice[]
   cadetRanks: CadetRankSlice[]
   committees: CommitteeSlice[]
@@ -304,6 +326,7 @@ export interface ReportData {
   participation: ParticipationSlice
   findingAcks: FindingAckSlice[]
   logistics: LogisticsAssetSlice[]
+  commanders: CommanderSlice[]
 }
 
 /** Empty scaffold for tests and for defaulting unloaded slices. */
@@ -320,6 +343,7 @@ export function emptyReportData(over: Partial<ReportData> = {}): ReportData {
     duties: [],
     oflights: [],
     cadetActivities: [],
+    encampmentCredits: new Set<number>(),
     achv1Approvals: [],
     cadetRanks: [],
     committees: [],
@@ -336,6 +360,7 @@ export function emptyReportData(over: Partial<ReportData> = {}): ReportData {
     participation: { units: [], quietMembers: null },
     findingAcks: [],
     logistics: [],
+    commanders: [],
     ...over,
   }
 }

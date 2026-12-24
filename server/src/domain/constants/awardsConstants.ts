@@ -24,15 +24,25 @@ export const QUA_CAPTAIN_OR_HIGHER_RANKS: ReadonlySet<string> = new Set(v1.QUA_C
 /** NCO rank spellings (alternative to the officer path for the SM promotion criterion). */
 export const QUA_NCO_RANKS: ReadonlySet<string> = new Set(v1.QUA_NCO_RANKS)
 
-export interface QuaEligibleUnitType {
-  type: string
-  threshold: number
+export interface QuaUnitCategory {
   label: string
+  /** Share of seniors completing a new E&T level in the year, percent. */
+  newLevelPercent: number
 }
 
-/** Unit types eligible for QUA and their member-count thresholds. */
-export const QUA_ELIGIBLE_UNIT_TYPES: Readonly<Record<string, QuaEligibleUnitType>> =
-  v1.QUA_ELIGIBLE_UNIT_TYPES
+/**
+ * Units the award covers and the one criterion that differs between them (GLR
+ * Supplement 2 to CAPR 39-3, 26 Dec 2025, 23.1). The supplement names a figure
+ * for groups and for senior and composite squadrons; cadet squadrons and
+ * flights are read as 10 percent.
+ */
+export const QUA_UNIT_CATEGORIES = {
+  GROUP: { label: 'Group', newLevelPercent: 15 },
+  SENIOR_SQUADRON: { label: 'Senior Squadron', newLevelPercent: 10 },
+  COMPOSITE_SQUADRON: { label: 'Composite Squadron', newLevelPercent: 10 },
+  CADET_SQUADRON: { label: 'Cadet Squadron', newLevelPercent: 10 },
+  FLIGHT: { label: 'Flight', newLevelPercent: 10 },
+} as const satisfies Record<string, QuaUnitCategory>
 
 /** Training course names accepted as Cadet Protection Training (checked within 1 year). */
 export const QUA_CADET_PROTECTION_COURSES: readonly string[] = v1.QUA_CADET_PROTECTION_COURSES

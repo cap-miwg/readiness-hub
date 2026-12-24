@@ -1,15 +1,15 @@
 /**
- * The 20 v1 report generators, ported server-side. Each is a pure function
- * (data: ReportData) => ReportResult so tests can drive them with in-memory
- * rowsets. v1 sources are the generate* functions in Index.html; line
- * citations mark the constraints that came from there.
+ * The report generators: the 20 from v1, ported server-side, and those added
+ * since. Each is a pure function (data: ReportData) => ReportResult so tests can
+ * drive them with in-memory rowsets. v1 sources are the generate* functions in
+ * Index.html; line citations mark the constraints that came from there. The
+ * rules behind them are in docs/rules/RULES.md.
  */
 
 import {
   AEROSPACE_DIMENSIONS_MODULES,
   CADET_MIN_TEST_SCORE,
   CADET_PHASES,
-  DUTY_TO_TRACK_MAP,
   ES_ACHIEVEMENT_IDS,
   LEVELS,
   LEVEL_ORDER,
@@ -17,16 +17,19 @@ import {
   LEVEL2_TASK_TRACKS,
   PROMOTION_RULES,
   QUA_CAPTAIN_OR_HIGHER_RANKS,
-  QUA_ELIGIBLE_UNIT_TYPES,
   QUA_OPERATIONAL_ES_ACHIEVEMENT_IDS,
+  QUA_UNIT_CATEGORIES,
   QUA_YEAGER_AWARD_NAME,
   normalizeRank,
   type LevelId,
 } from '../domain/constants/index.js'
-import { phaseFromAchievement } from '../domain/cadet.js'
+import { currentPhaseOf, phaseFromAchievement } from '../domain/cadet.js'
+import { addCalendarMonths, birthdayAt, wholeMonthsBetween } from '../domain/dates.js'
+import { missingTrackFor } from '../domain/dutyTrack.js'
+import { calculateRetentionLoad, type MonthlyEntry } from '../domain/orgStats.js'
 import { UNASSIGNED_ORGID } from '../ingest/orgTree.js'
 import type { RequirementKey } from '../domain/constants/index.js'
-import { ageAsOf, approachingAge, daysUntil } from '../domain/timeSensitive.js'
+import { AGE_MILESTONE_WINDOW_DAYS, daysUntil } from '../domain/timeSensitive.js'
 import type { ReportColumn, ReportResult } from '../shared/reportContracts.js'
 import {
   buildTrainingIndex,
@@ -39,12 +42,15 @@ import {
   isoDate,
   memberName,
   promotionDetailsNow,
+  requiresTlc,
   reviveDate,
   unitDisplayName,
   unitInfoOf,
   type CpStatus,
 } from './helpers.js'
 import type {
+  ActivitySlice,
+  CommanderSlice,
   DutySlice,
   JsonOrgStatsMetrics,
   LogisticsAssetSlice,
@@ -85,6 +91,17 @@ const seniorsOf = (data: ReportData): ReportMember[] => data.members.filter(m =>
 const cadetsOf = (data: ReportData): ReportMember[] => data.members.filter(m => m.isCadetScope)
 const bothOf = (data: ReportData): ReportMember[] =>
   data.members.filter(m => m.isSeniorScope || m.isCadetScope)
+
+/**
+ * Whether a share reaches a published percentage. Whole numbers only: rounding
+ * first would let 44.5 percent pass a 45 percent rule.
+ */
+const reaches = (count: number, total: number, percent: number): boolean =>
+  total > 0 && count * 100 >= percent * total
+
+/** For display: one decimal, cut rather than rounded so it never reads as met when it is not. */
+const shareOf = (count: number, total: number): number =>
+  total > 0 ? Math.floor((count * 1000) / total) / 10 : 0
 
 function groupByCapid<T extends { capid: number }>(rows: readonly T[]): Map<number, T[]> {
   const m = new Map<number, T[]>()
@@ -187,10 +204,8 @@ export function generateMostNeededTraining(data: ReportData): ReportResult {
           if (levelId === 'L2P1' || levelId === 'L2P2') {
             const memberTrack = m.level2Track ?? null
             const appliesTo = LEVEL2_TASK_TRACKS.get(taskId) ?? ['ALL']
-            if (
-              memberTrack !== null &&
-              !(appliesTo.includes('ALL') || appliesTo.includes(memberTrack))
-            )
+            // With no path on record, only the modules every path has are sure.
+            if (!appliesTo.includes('ALL') && (memberTrack === null || !appliesTo.includes(memberTrack)))
               continue
           }
           const isDone = cfg.completedCapidsByTaskId.get(taskId)?.has(m.capid) === true
@@ -238,22 +253,16 @@ export function generateDiscrepanciesReport(data: ReportData): ReportResult {
     col('rank', 'Grade'),
     col('unit', 'Unit'),
     col('issueCount', 'Issues'),
-    col('issuesText', 'Missing Tracks'),
+    col('issuesText', 'Suggested Tracks'),
   ]
   const pool = seniorsOf(data)
   const rows: Row[] = []
   for (const m of pool) {
-    const tracks = m.seniorTracks ?? []
+    const enrolled = (m.seniorTracks ?? []).map(t => t.name)
     const issues: { duty: string; requiredTrack: string }[] = []
     for (const duty of m.seniorDuties ?? []) {
-      const cleanDuty = duty.name.toUpperCase().trim()
-      const requiredTrack = DUTY_TO_TRACK_MAP[cleanDuty]
-      if (requiredTrack === undefined) continue
-      const hasEnrolled = tracks.some(t => {
-        const trackName = t.name.toUpperCase().trim()
-        return trackName.includes(requiredTrack) || requiredTrack.includes(trackName)
-      })
-      if (!hasEnrolled) issues.push({ duty: duty.name, requiredTrack })
+      const suggested = missingTrackFor(duty.name, enrolled, m.seniorCurrentLevelNum ?? 0)
+      if (suggested !== null) issues.push({ duty: duty.name, requiredTrack: suggested })
     }
     if (issues.length > 0) {
       rows.push({
@@ -263,7 +272,7 @@ export function generateDiscrepanciesReport(data: ReportData): ReportResult {
         unit: unitDisplayName(data.orgs, m.orgid),
         issues,
         issueCount: issues.length,
-        issuesText: issues.map(i => `${i.duty}: needs ${i.requiredTrack}`).join('; '),
+        issuesText: issues.map(i => `${i.duty}: ${i.requiredTrack}`).join('; '),
       })
     }
   }
@@ -354,6 +363,7 @@ export function generatePromotionEligibilityReport(data: ReportData): ReportResu
       levelDisplay: `${promo.levelCurrent} (${promo.levelRequired} req)`,
       dutyStatus: promo.dutyStatusString !== '' ? promo.dutyStatusString : 'N/A',
       eligibleDate: isoDate(promo.eligibleDate),
+      notes: promo.notes,
     })
   }
   rows.sort((a, b) => {
@@ -362,7 +372,11 @@ export function generatePromotionEligibilityReport(data: ReportData): ReportResu
     if (ai !== bi) return ai - bi
     return (a['memberName'] as string).localeCompare(b['memberName'] as string)
   })
-  return finish(data, columns, rows, pool.length)
+  return finish(data, columns, rows, pool.length, {
+    notes: [
+      'Officer grades also need age 21, a high school diploma or equivalent, and the commander\'s recommendation (CAPR 35-5 2.1.1). Those are not in CAPWATCH.',
+    ],
+  })
 }
 
 // --- 5. Near Promotion (v1 Index.html:1741-1942) ---
@@ -383,7 +397,6 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
   const pool = seniorsOf(data)
   // v1 thresholds (Index.html:1751-1753).
   const NEAR_TIG_THRESHOLD = 6
-  const NEAR_DUTY_THRESHOLD = 6
   const MAX_TASKS_REMAINING = 5
   const rows: Row[] = []
 
@@ -396,23 +409,16 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
     const tigMonthsRemaining = promo.tigMonthsRequired - promo.tigMonthsCurrent
     const isNearTIG = tigMonthsRemaining > 0 && tigMonthsRemaining <= NEAR_TIG_THRESHOLD
 
-    let dutyMonthsRemaining = 0
-    let isNearDuty = false
-    if (promo.dutyReq !== null && !promo.isDutyMet && promo.currentDutyMonths > 0) {
-      const requiredDutyMonths = rules?.dutyMonths ?? 0
-      if (requiredDutyMonths > 0) {
-        dutyMonthsRemaining = requiredDutyMonths - promo.currentDutyMonths
-        isNearDuty = dutyMonthsRemaining > 0 && dutyMonthsRemaining <= NEAR_DUTY_THRESHOLD
-      }
-    }
-
     // Remaining-task count from stored level totals. v1 seeded this counter at
     // 5 (Index.html:1778); ported as a plain count of incomplete required tasks.
+    // Null when it cannot be known: a Level II part whose path is not on record.
+    let pathUnknown = false
     let tasksRemaining = 0
     if (!promo.isLevelMet && rules !== undefined) {
       const remainingForLevel = (levelId: LevelId): number => {
         const lp = m.levelProgress?.[levelId]
         if (lp === undefined || lp.status === 'completed') return 0
+        if (lp.percent === null) pathUnknown = true
         return Math.max(0, lp.totalReq - lp.totalComp)
       }
       if (rules.requiredParts !== undefined && rules.requiredParts.length > 0) {
@@ -428,7 +434,7 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
         }
       }
     }
-    const isNearLevel = !promo.isLevelMet && tasksRemaining <= MAX_TASKS_REMAINING
+    const isNearLevel = !promo.isLevelMet && !pathUnknown && tasksRemaining <= MAX_TASKS_REMAINING
 
     let category = ''
     const blockingFactors: string[] = []
@@ -449,24 +455,16 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
         if (priority === 0 || priority > 2) priority = 2
       } else {
         category = category !== '' ? `${category} + Training` : 'Training Pending'
-        blockingFactors.push(`${tasksRemaining} tasks remaining`)
+        blockingFactors.push(
+          pathUnknown ? 'Level II path not on record' : `${tasksRemaining} tasks remaining`,
+        )
         if (priority === 0 || priority > 5) priority = 5
       }
     }
     if (promo.dutyReq !== null && !promo.isDutyMet) {
-      if (promo.currentDutyMonths === 0) {
-        category = category !== '' ? `${category} + Duty` : 'Duty Assignment Needed'
-        blockingFactors.push(`Needs ${promo.dutyReq}`)
-        if (priority === 0 || priority > 3) priority = 3
-      } else if (isNearDuty) {
-        category = category !== '' ? `${category} + Duty` : 'Duty Time Pending (Near)'
-        blockingFactors.push(`${dutyMonthsRemaining}m until duty req`)
-        if (priority === 0 || priority > 1) priority = 1
-      } else {
-        category = category !== '' ? `${category} + Duty` : 'Duty Time Pending'
-        blockingFactors.push(`${dutyMonthsRemaining}m until duty req`)
-        if (priority === 0 || priority > 4) priority = 4
-      }
+      category = category !== '' ? `${category} + Duty` : 'Duty Assignment Needed'
+      blockingFactors.push(`Needs ${promo.dutyReq}`)
+      if (priority === 0 || priority > 3) priority = 3
     }
     // CAPR 35-5 fig 2 note: SM -> 2d Lt six-month membership minimum (v2
     // correction, not in v1's report).
@@ -480,7 +478,6 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
     if (
       isNearTIG ||
       isNearLevel ||
-      isNearDuty ||
       (blockingFactors.length > 0 && blockingFactors.length <= 2)
     ) {
       rows.push({
@@ -497,7 +494,7 @@ export function generateNearPromotionReport(data: ReportData): ReportResult {
           : `${tigMonthsRemaining}m remaining (${promo.tigMonthsCurrent}/${promo.tigMonthsRequired})`,
         levelCurrent: promo.levelCurrent,
         levelRequired: promo.levelRequired,
-        tasksRemaining,
+        tasksRemaining: pathUnknown ? null : tasksRemaining,
         dutyStatus: promo.dutyStatusString !== '' ? promo.dutyStatusString : 'N/A',
         eligibleDate: isoDate(promo.eligibleDate),
       })
@@ -633,10 +630,11 @@ export function generateCadetProtectionReport(data: ReportData): ReportResult {
   const dutiesByCapid = groupByCapid(data.duties)
   const statusLabelMap: Record<string, string> = {
     'due-soon': 'Due Soon',
+    'due-by': 'Due By',
     overdue: 'Overdue',
     missing: 'Missing',
   }
-  const severityMap: Record<string, number> = { missing: 3, overdue: 3, 'due-soon': 2 }
+  const severityMap: Record<string, number> = { missing: 3, overdue: 3, 'due-soon': 2, 'due-by': 1 }
   const rows: Row[] = []
 
   const pushRow = (
@@ -662,7 +660,9 @@ export function generateCadetProtectionReport(data: ReportData): ReportResult {
       unit: unitDisplayName(data.orgs, m.orgid),
       memberType: m.memberType,
       rank: m.rank !== '' ? m.rank : 'N/A',
-      course: course.label,
+      course: course.renewedBy === 'advanced' && course.id === 'basic'
+        ? `${course.label} (renewed by Advanced)`
+        : course.label,
       requirement,
       status: statusLabelMap[statusKey] ?? 'Due Soon',
       lastCompleted: course.lastCompleted !== null ? isoDate(course.lastCompleted) : 'Not completed',
@@ -677,7 +677,7 @@ export function generateCadetProtectionReport(data: ReportData): ReportResult {
   for (const m of pool) {
     const cp = getCadetProtectionStatus(m, training, advancedDutyRequired(m, dutiesByCapid, data.orgs), data.asOf)
     const flagged = cp.requiredCourses.filter(c =>
-      c.status === 'overdue' || c.status === 'missing' || c.status === 'due-soon',
+      ['overdue', 'missing', 'due-soon', 'due-by'].includes(c.status),
     )
     for (const course of flagged) pushRow(m, cp, course, course.status, 'Required', null, null)
     if (flagged.length === 0 && cp.basicEligibleUnstarted) {
@@ -702,10 +702,10 @@ export function generateTlcComplianceReport(data: ReportData): ReportResult {
   const pool = seniorsOf(data)
   const training = buildTrainingIndex(data.training)
   const dutiesByCapid = groupByCapid(data.duties)
-  // CAPR 60-1 baseline v1 applied: 2 TLC-qualified seniors per cadet/composite
-  // unit; groups and 000/999 special units exempt (Index.html:2115-2116).
+  // Two members with a current TLC in every cadet and composite squadron or
+  // flight (CAPR 60-1 2.3.2.5); every other unit is exempt.
   const requiredCount = 2
-  const specialUnits = new Set(['000', '999'])
+  const unitsWithCadets = new Set(cadetsOf(data).map(m => m.orgid))
 
   if (data.descendants) {
     const columns = [
@@ -760,7 +760,7 @@ export function generateTlcComplianceReport(data: ReportData): ReportResult {
     const rows: Row[] = [...unitMap.values()]
       .map(b => {
         const qualified = b.current + b.dueSoon
-        const isExempt = b.unitType.includes('GROUP') || specialUnits.has(b.unitNum)
+        const isExempt = !requiresTlc(b, unitsWithCadets.has(b.orgid))
         const isCompliant = isExempt ? true : qualified >= requiredCount
         return {
           orgid: b.orgid,
@@ -841,8 +841,10 @@ export function generateTlcComplianceReport(data: ReportData): ReportResult {
       if (delta !== 0) return delta
       return a.memberName.localeCompare(b.memberName)
     })
-  const scopeInfo = unitInfoOf(data.orgs, data.orgid)
-  const scopeIsExempt = scopeInfo.unitType.includes('GROUP') || specialUnits.has(scopeInfo.unitNum)
+  const scopeIsExempt = !requiresTlc(
+    unitInfoOf(data.orgs, data.orgid),
+    unitsWithCadets.has(data.orgid),
+  )
   return finish(data, columns, rows, pool.length, {
     view: 'individual',
     required: scopeIsExempt ? 0 : requiredCount,
@@ -867,7 +869,7 @@ export function generateAerospaceEducationReport(data: ReportData): ReportResult
   const rows: Row[] = []
 
   for (const m of pool) {
-    const currentAchv = m.nextAchvId !== null ? m.nextAchvId - 1 : 21
+    const honorCredits = new Set(m.honorCreditAchievementIds ?? [])
     const achievements = achvByCapid.get(m.capid) ?? []
     const taskRows = aeTasksByCapid.get(m.capid) ?? []
     const row: Row = {
@@ -875,9 +877,8 @@ export function generateAerospaceEducationReport(data: ReportData): ReportResult
       memberName: memberName(m),
       unit: unitDisplayName(data.orgs, m.orgid),
       rank: m.rank !== '' ? m.rank : 'N/A',
-      phase: currentAchv > 0 ? (currentAchv <= 9 ? 'Phase 1 or 2' : 'Phase 3+') : 'N/A',
+      phase: cadetPhaseLabel(m.nextAchvId),
     }
-    let totalHonorCredits = 0
     const modules: Row[] = []
     for (const module of AEROSPACE_DIMENSIONS_MODULES) {
       // v1 read interactive dates/scores from MbrTasks AdditionalOptions
@@ -894,8 +895,9 @@ export function generateAerospaceEducationReport(data: ReportData): ReportResult
           : 0
       const testDate = achvRecord?.aeDateP ?? null
       const testCompleted = testScore >= CADET_MIN_TEST_SCORE && testDate !== null
-      const honorCredit = interactiveCompleted && testCompleted
-      if (honorCredit) totalHonorCredits++
+      // Honor credit takes the leadership work too, so both aerospace halves
+      // alone do not earn it (CAPR 60-1 5.4.1.4).
+      const honorCredit = honorCredits.has(module.achievementId)
       row[`module${module.moduleNum}`] =
         interactiveCompleted && testCompleted
           ? 'Both'
@@ -916,7 +918,7 @@ export function generateAerospaceEducationReport(data: ReportData): ReportResult
       })
     }
     row['modules'] = modules
-    row['totalHonorCredits'] = totalHonorCredits
+    row['totalHonorCredits'] = honorCredits.size
     rows.push(row)
   }
 
@@ -925,6 +927,15 @@ export function generateAerospaceEducationReport(data: ReportData): ReportResult
 }
 
 // --- 11. Encampment Completion Status (v1 Index.html:2341-2381) ---
+
+function completedEncampments(
+  activities: readonly ActivitySlice[] | undefined,
+): (ActivitySlice & { completed: Date })[] {
+  return (activities ?? []).filter(
+    (a): a is ActivitySlice & { completed: Date } =>
+      a.type.toUpperCase().trim() === 'ENCAMP' && a.completed !== null,
+  )
+}
 
 export function generateEncampmentReport(data: ReportData): ReportResult {
   const columns = [
@@ -938,18 +949,22 @@ export function generateEncampmentReport(data: ReportData): ReportResult {
   const pool = cadetsOf(data)
   const activitiesByCapid = groupByCapid(data.cadetActivities)
   const rows: Row[] = pool.map(m => {
-    const encampments = (activitiesByCapid.get(m.capid) ?? [])
-      .filter(a => a.type.toUpperCase().includes('ENCAMP'))
-      .sort((a, b) => (a.completed?.getTime() ?? 0) - (b.completed?.getTime() ?? 0))
+    // The same rule as the Mitchell requirement (domain/cadet.ts): a dated
+    // encampment, or the credit eServices gives for an equivalent program.
+    const encampments = completedEncampments(activitiesByCapid.get(m.capid)).sort(
+      (a, b) => a.completed.getTime() - b.completed.getTime(),
+    )
     const first = encampments[0]
+    const hasCredit = encampments.length > 0 || data.encampmentCredits.has(m.capid)
     return {
       capid: m.capid,
       memberName: memberName(m),
       unit: unitDisplayName(data.orgs, m.orgid),
       rank: m.rank !== '' ? m.rank : 'N/A',
-      encampmentStatus: encampments.length > 0 ? 'Completed' : 'Not Completed',
-      completionDate: first !== undefined && first.completed !== null ? isoDate(first.completed) : 'N/A',
-      hasEncampment: encampments.length > 0,
+      encampmentStatus:
+        encampments.length > 0 ? 'Completed' : hasCredit ? 'Completed (credit on record)' : 'Not Completed',
+      completionDate: first !== undefined ? isoDate(first.completed) : 'N/A',
+      hasEncampment: hasCredit,
       encampments: encampments.map(e => ({
         type: e.type,
         location: e.location ?? 'N/A',
@@ -967,14 +982,26 @@ export function generateEncampmentReport(data: ReportData): ReportResult {
 
 // --- 12. Orientation Flights Status (v1 Index.html:2384-2462) ---
 
-/** Powered O-Flight syllabi 6-10; 99 is a back-seat ride (v1 :2396-2402, :2439). */
+/** Powered orientation flight syllabi and their titles (CAPP 60-40, Attachment 2). */
 const POWERED_SYLLABI = [
-  { num: 6, name: 'Ground Handling' },
-  { num: 7, name: 'Normal Maneuvers' },
-  { num: 8, name: 'Advanced Maneuvers' },
-  { num: 9, name: 'Instruments' },
+  { num: 6, name: 'Ground Handling, Preflight, Takeoff and Landing' },
+  { num: 7, name: 'Normal Flight Maneuvers' },
+  { num: 8, name: 'Advanced Flight Maneuvers' },
+  { num: 9, name: 'Use of Instruments in Flight' },
   { num: 10, name: 'Weather' },
 ] as const
+
+/** Glider 1 to 5 and balloon 11 to 15 (CAPP 60-40, Attachments 1 and 3). */
+const GLIDER_SYLLABI = [1, 2, 3, 4, 5] as const
+const BALLOON_SYLLABI = [11, 12, 13, 14, 15] as const
+/** A front-seat flight flown without reimbursement (CAPP 60-40 1.7). */
+const UNREIMBURSED = 75
+/** A glider sortie that finishes only part of a syllabus (CAPR 70-1 6.4.3). */
+const PARTIAL_GLIDER = 50
+/** Back seat. Current CAPP 60-40 does not list this code; older sources and the extract use it. */
+const BACK_SEAT = 99
+/** CAP orientation flights end on the 18th birthday (CAPR 70-1 6.4.2; CAPR 60-1 8.3.1.1). */
+const OFLIGHT_AGE_LIMIT = 18
 
 export function generateOFlightReport(data: ReportData): ReportResult {
   const columns = [
@@ -982,50 +1009,65 @@ export function generateOFlightReport(data: ReportData): ReportResult {
     col('unit', 'Unit'),
     col('joinDate', 'Joined'),
     col('age', 'Age'),
+    col('eligibility', 'CAP Flights'),
     ...POWERED_SYLLABI.map(s => col(`syllabus${s.num}`, `Syl ${s.num}`)),
     col('totalPoweredFlights', 'Powered Flights'),
+    col('gliderFlights', 'Glider Flights'),
+    col('balloonFlights', 'Balloon Flights'),
     col('backSeatRides', 'Back Seat'),
-    col('completedSyllabi', 'Syllabi Done'),
+    col('completedSyllabi', 'Powered Syllabi Done'),
   ]
   const pool = cadetsOf(data)
   const flightsByCapid = groupByCapid(data.oflights)
   const rows: Row[] = pool.map(m => {
-    const flights = flightsByCapid.get(m.capid) ?? []
-    let totalPoweredFlights = 0
-    let completedSyllabi = 0
+    const flights = (flightsByCapid.get(m.capid) ?? []).map(f => ({
+      code: f.syllabus !== null ? Number.parseInt(f.syllabus, 10) : Number.NaN,
+      date: f.fltDate,
+    }))
+    const countOf = (codes: readonly number[]): number =>
+      flights.filter(f => codes.includes(f.code)).length
+    const isClosed = m.ageAsofCompute !== null && m.ageAsofCompute >= OFLIGHT_AGE_LIMIT
     const row: Row = {
       capid: m.capid,
       memberName: memberName(m),
       unit: unitDisplayName(data.orgs, m.orgid),
       joinDate: isoDate(m.joined) ?? 'N/A',
       age: m.ageAsofCompute ?? 'N/A',
+      eligibility: isClosed ? 'Closed at 18' : 'Open',
+      isClosed,
     }
     for (const syllabus of POWERED_SYLLABI) {
-      const matches = flights.filter(
-        f => f.syllabus !== null && Number.parseInt(f.syllabus, 10) === syllabus.num,
-      )
+      const matches = flights.filter(f => f.code === syllabus.num)
       const latest = matches
-        .filter(f => f.fltDate !== null)
-        .sort((a, b) => (b.fltDate as Date).getTime() - (a.fltDate as Date).getTime())[0]
-      row[`syllabus${syllabus.num}`] =
-        matches.length > 0 ? (isoDate(latest?.fltDate ?? null) ?? 'Yes') : ''
-      totalPoweredFlights += matches.length
-      if (matches.length > 0) completedSyllabi++
+        .flatMap(f => (f.date !== null ? [f.date] : []))
+        .sort((a, b) => b.getTime() - a.getTime())[0]
+      row[`syllabus${syllabus.num}`] = matches.length > 0 ? (isoDate(latest) ?? 'Yes') : ''
     }
-    const backSeatRides = flights.filter(
-      f => f.syllabus !== null && Number.parseInt(f.syllabus, 10) === 99,
-    ).length
-    row['totalPoweredFlights'] = totalPoweredFlights
-    row['backSeatRides'] = backSeatRides
-    row['completedSyllabi'] = completedSyllabi
-    row['hasAnyFlight'] = totalPoweredFlights > 0 || backSeatRides > 0
+    const powered = POWERED_SYLLABI.map(s => s.num as number)
+    row['totalPoweredFlights'] = countOf(powered)
+    row['gliderFlights'] = countOf([...GLIDER_SYLLABI, PARTIAL_GLIDER])
+    row['gliderSyllabiDone'] = GLIDER_SYLLABI.filter(n => countOf([n]) > 0).length
+    row['balloonFlights'] = countOf(BALLOON_SYLLABI)
+    row['unreimbursedFlights'] = countOf([UNREIMBURSED])
+    row['backSeatRides'] = countOf([BACK_SEAT])
+    row['completedSyllabi'] = powered.filter(n => countOf([n]) > 0).length
+    // Any row is a flight, whatever its code.
+    row['hasAnyFlight'] = flights.length > 0
     return row
   })
-  rows.sort((a, b) => {
-    if (a['hasAnyFlight'] !== b['hasAnyFlight']) return (a['hasAnyFlight'] as boolean) ? 1 : -1
-    return (a['memberName'] as string).localeCompare(b['memberName'] as string)
+  // Cadets who can still fly and never have come first.
+  const rankOf = (r: Row): number => (r['isClosed'] === true ? 2 : r['hasAnyFlight'] === true ? 1 : 0)
+  rows.sort(
+    (a, b) =>
+      rankOf(a) - rankOf(b) ||
+      (a['memberName'] as string).localeCompare(b['memberName'] as string),
+  )
+  return finish(data, columns, rows, pool.length, {
+    notes: [
+      'CAP orientation flights end on the 18th birthday (CAPR 70-1 6.4.2). Military flights are still allowed.',
+      'Back seat is syllabus code 99, which the current CAPP 60-40 does not list.',
+    ],
   })
-  return finish(data, columns, rows, pool.length)
 }
 
 // --- 13. Cadets, Recent Promotions (v1 Index.html:2465-2506) ---
@@ -1078,6 +1120,7 @@ export function generateRecentPromotionsReport(data: ReportData): ReportResult {
 const REQUIREMENT_GROUPS: Record<string, readonly RequirementKey[]> = {
   leadership: [
     'leadershipTest',
+    'cadetWelcomeCourse',
     'wrightBrothersLeadershipExam',
     'mitchellLeadershipExam',
     'earhartLeadershipExam',
@@ -1094,6 +1137,7 @@ const REQUIREMENT_GROUPS: Record<string, readonly RequirementKey[]> = {
   ],
   activity: [
     'activeParticipation',
+    'cadetProtection',
     'cadetWingmanCourse',
     'encampment',
     'cls',
@@ -1109,9 +1153,9 @@ const REQUIREMENT_GROUPS: Record<string, readonly RequirementKey[]> = {
   ],
 }
 
-function cadetPhaseLabel(achievementId: number): string {
-  const phaseId = phaseFromAchievement(achievementId)
-  if (phaseId === 0) return 'Phase I'
+/** "Phase II" for the phase a cadet is working in (domain/cadet.ts currentPhaseOf). */
+function cadetPhaseLabel(nextAchvId: number | null): string {
+  const phaseId = currentPhaseOf(nextAchvId)
   const phaseName = CADET_PHASES.get(phaseId)?.name ?? `Phase ${phaseId}`
   return phaseName.split('(')[0]?.trim() ?? phaseName
 }
@@ -1123,7 +1167,7 @@ export function generatePromotionRequirementsReport(data: ReportData): ReportRes
     col('rank', 'Grade'),
     col('currentAchievement', 'Current Achievement'),
     col('nextAchievement', 'Next Achievement'),
-    col('nextPhase', 'Next Phase'),
+    col('nextPhase', 'Phase of Next Step'),
     col('leadership', 'Leadership'),
     col('aerospace', 'Aerospace'),
     col('fitness', 'Fitness'),
@@ -1151,7 +1195,6 @@ export function generatePromotionRequirementsReport(data: ReportData): ReportRes
       progress = `${completedCount}/${requirements.length}`
       percentComplete = Math.round((completedCount / requirements.length) * 100)
     }
-    const currentAchvId = nextAchvId !== null ? nextAchvId - 1 : 21
     const detailLines = requirements.map(r =>
       r.value !== null && r.value !== ''
         ? `${r.label}: ${r.value}`
@@ -1163,10 +1206,16 @@ export function generatePromotionRequirementsReport(data: ReportData): ReportRes
       unit: unitDisplayName(data.orgs, m.orgid),
       rank: m.rank !== '' ? m.rank : 'N/A',
       currentAchievement: m.currentAchievementName ?? 'Not Started',
-      currentPhase: currentAchvId > 0 ? cadetPhaseLabel(currentAchvId) : 'Phase I',
+      currentPhase: cadetPhaseLabel(nextAchvId),
       nextAchievement:
         nextAchvId !== null ? (m.nextAchievementName ?? `Achievement ${nextAchvId}`) : 'Completed All',
-      nextPhase: nextAchvId !== null ? cadetPhaseLabel(nextAchvId) : 'Complete',
+      // Spaatz is an award after Phase IV, not a phase (CAPR 60-1 5.1).
+      nextPhase:
+        nextAchvId === null
+          ? 'Complete'
+          : phaseFromAchievement(nextAchvId) > 4
+            ? 'Spaatz Award'
+            : cadetPhaseLabel(nextAchvId),
       leadership: summarize(REQUIREMENT_GROUPS['leadership'] ?? []),
       aerospace: summarize(REQUIREMENT_GROUPS['aerospace'] ?? []),
       fitness: summarize(REQUIREMENT_GROUPS['fitness'] ?? []),
@@ -1207,38 +1256,37 @@ export function generateApproachingAgeMilestoneReport(data: ReportData): ReportR
   const pool = cadetsOf(data)
   const rows: Row[] = []
   for (const m of pool) {
-    for (const milestone of [18, 21] as const) {
-      // Viewer selection is age-based: turns 18/21 during this calendar year
-      // (timeSensitive.approachingAge over dob_year; v1 used a 180-day exact
-      // DOB window, Index.html:2736).
-      if (!approachingAge(m.dobYear, milestone, data.asOf)) continue
-      const row: Row = {
-        capid: m.capid,
-        memberName: memberName(m),
-        unit: unitDisplayName(data.orgs, m.orgid),
-        rank: m.rank !== '' ? m.rank : 'N/A',
-        milestone,
-        milestoneLabel: `Age ${milestone}`,
-        currentAge: ageAsOf(m.dobYear, data.asOf),
-        significance:
-          milestone === 18 ? 'Transition to Senior Member eligibility' : 'Maximum cadet program age',
-      }
-      if (isAdmin && m.dob !== null && m.dob !== undefined) {
-        const milestoneDate = new Date(m.dob)
-        milestoneDate.setFullYear(milestoneDate.getFullYear() + milestone)
-        row['dob'] = isoDate(m.dob)
-        row['milestoneDate'] = isoDate(milestoneDate)
-        row['daysUntil'] = daysUntilCeil(milestoneDate, data.asOf)
-      }
-      rows.push(row)
+    // Set by the loader from the real birthday (timeSensitive.ageMilestoneWithin).
+    const milestone = m.ageMilestone ?? null
+    if (milestone === null) continue
+    const row: Row = {
+      capid: m.capid,
+      memberName: memberName(m),
+      unit: unitDisplayName(data.orgs, m.orgid),
+      rank: m.rank !== '' ? m.rank : 'N/A',
+      milestone,
+      milestoneLabel: `Age ${milestone}`,
+      currentAge: m.ageAsofCompute,
+      // CAPR 39-2 2.1, 3.2.4.4; CAPR 60-2 3.2.3.
+      significance:
+        milestone === 18
+          ? 'May become a senior member. Cadet Protection training is due before the birthday.'
+          : 'Cadet membership ends. Transfer to senior membership before the birthday.',
     }
+    if (isAdmin && m.dob !== null && m.dob !== undefined) {
+      const milestoneDate = birthdayAt(m.dob, milestone)
+      row['dob'] = isoDate(m.dob)
+      row['milestoneDate'] = isoDate(milestoneDate)
+      row['daysUntil'] = daysUntilCeil(milestoneDate, data.asOf)
+    }
+    rows.push(row)
   }
   rows.sort((a, b) => {
     if ((a['milestone'] as number) !== (b['milestone'] as number))
       return (a['milestone'] as number) - (b['milestone'] as number)
     return (a['memberName'] as string).localeCompare(b['memberName'] as string)
   })
-  return finish(data, columns, rows, pool.length)
+  return finish(data, columns, rows, pool.length, { windowDays: AGE_MILESTONE_WINDOW_DAYS })
 }
 
 // --- 16. QCUA (v1 Index.html:2808-3158; thresholds also AppReports.html:1715-1721) ---
@@ -1250,19 +1298,31 @@ interface UnitCriterion {
   total: number | null
   percent: number | null
   threshold: number | null
+  /** Null when CAPWATCH cannot settle it: no data, or part of it to confirm by hand. */
   met: boolean | null
   trackable: boolean
+  /** What a commander has to confirm by hand. */
+  confirm?: string
 }
 
 function pctCell(c: UnitCriterion): string {
   if (!c.trackable) return 'Manual'
-  if (c.met === null) return 'No data'
   const detail =
     c.percent !== null && c.total !== null
       ? `${c.percent}% (${c.count}/${c.total})`
       : `${c.count ?? 0}`
+  if (c.met === null) return c.confirm !== undefined ? `Confirm: ${detail} on record` : 'No data'
   return `${c.met ? 'Met' : 'Not met'}: ${detail}`
 }
+
+/** QCUA 2027 criteria (31 Aug 2026 to 31 Aug 2027). */
+const QCUA = {
+  needed: 6,
+  minCadets: 10,
+  minCurrentTlc: 2,
+  /** Achievement 1 within 8 weeks of joining. */
+  onboardingDays: 56,
+} as const
 
 export function generateQCUAReport(data: ReportData): ReportResult {
   const columns = [
@@ -1277,6 +1337,7 @@ export function generateQCUAReport(data: ReportData): ReportResult {
     col('onboarding', 'Onboard 70%'),
     col('orientationFlights', 'O-Flight 70%'),
     col('tlcGraduates', 'TLC 3+'),
+    col('qprTraining', 'QPR 10%'),
   ]
   const pool = bothOf(data)
 
@@ -1291,6 +1352,13 @@ export function generateQCUAReport(data: ReportData): ReportResult {
   const flightsByCapid = groupByCapid(data.oflights)
   const achv1ByCapid = groupByCapid(data.achv1Approvals)
   const training = buildTrainingIndex(data.training)
+  // QPR suicide prevention training in the past 12 months.
+  const qprSince = addCalendarMonths(data.asOf, -12)
+  const qprCapids = new Set(
+    data.training
+      .filter(t => /^qpr\b/i.test(t.typeCrs.trim()) && t.completed !== null && t.completed >= qprSince)
+      .map(t => t.capid),
+  )
 
   const byOrg = new Map<number, { cadets: ReportMember[]; seniors: ReportMember[] }>()
   for (const m of pool) {
@@ -1317,45 +1385,55 @@ export function generateQCUAReport(data: ReportData): ReportResult {
 
     const cadets = unitData.cadets
     const totalCadets = cadets.length
-    const isEligible = totalCadets >= 10
+    const totalSeniors = unitData.seniors.length
 
     const currentAchvOf = (c: ReportMember): number => (c.nextAchvId !== null ? c.nextAchvId - 1 : 21)
     const wbCount = cadets.filter(c => currentAchvOf(c) >= 4).length
-    const wbPercent = totalCadets > 0 ? Math.round((wbCount / totalCadets) * 100) : 0
 
-    const encampCount = cadets.filter(c =>
-      (activitiesByCapid.get(c.capid) ?? []).some(
-        a => a.type.toUpperCase().includes('ENCAMP') && a.completed !== null,
-      ),
+    // Equivalent programs count as encampment (CAPR 60-1 9.6).
+    const encampCount = cadets.filter(
+      c =>
+        data.encampmentCredits.has(c.capid) ||
+        completedEncampments(activitiesByCapid.get(c.capid)).length > 0,
     ).length
-    const encampPercent = totalCadets > 0 ? Math.round((encampCount / totalCadets) * 100) : 0
 
     const gesCount = cadets.filter(c =>
       (c.esAll ?? []).some(q => q.achvId === ES_ACHIEVEMENT_IDS.GES && q.status === 'Active'),
     ).length
-    const gesPercent = totalCadets > 0 ? Math.round((gesCount / totalCadets) * 100) : 0
 
+    const daysToAchv1 = (c: ReportMember): number | null => {
+      const approvedOn = (achv1ByCapid.get(c.capid) ?? [])[0]?.approvedOn ?? null
+      return approvedOn === null ? null : daysSince(c.joined, approvedOn)
+    }
+    // New this cycle, leaving out cadets still inside their first 8 weeks who
+    // have time left: they have neither met it nor missed it yet.
     const newCadets = cadets.filter(
-      c => c.joined !== null && c.joined >= cycleStart && c.joined <= cycleEnd,
+      c =>
+        c.joined !== null &&
+        c.joined >= cycleStart &&
+        c.joined <= cycleEnd &&
+        (daysToAchv1(c) !== null || (daysSince(c.joined, data.asOf) ?? 0) > QCUA.onboardingDays),
     )
-    // Achievement 1 within 8 weeks (56 days) of joining (v1 :2933-2958).
     const onboardCount = newCadets.filter(c => {
-      const approval = (achv1ByCapid.get(c.capid) ?? [])[0]
-      if (approval === undefined || approval.approvedOn === null || c.joined === null) return false
-      const diff = Math.floor((approval.approvedOn.getTime() - c.joined.getTime()) / (24 * 60 * 60 * 1000))
-      return diff <= 56
+      const days = daysToAchv1(c)
+      return days !== null && days <= QCUA.onboardingDays
     }).length
-    const onboardPercent =
-      newCadets.length > 0 ? Math.round((onboardCount / newCadets.length) * 100) : null
-    const onboardMet = newCadets.length === 0 ? null : (onboardPercent ?? 0) >= 70
 
+    // "First flight credit" is not defined further: any flight on record counts.
     const firstFlightCount = cadets.filter(c => (flightsByCapid.get(c.capid) ?? []).length > 0).length
-    const firstFlightPercent = totalCadets > 0 ? Math.round((firstFlightCount / totalCadets) * 100) : 0
 
     const tlcCount = unitData.seniors.filter(s => {
       const tlc = getTlcStatus(s.capid, training, data.asOf)
       return tlc !== null && (tlc.status === 'current' || tlc.status === 'due-soon')
     }).length
+
+    const qprCount = unitData.seniors.filter(s => qprCapids.has(s.capid)).length
+
+    const ineligibleReasons = [
+      ...(totalCadets < QCUA.minCadets ? [`< ${QCUA.minCadets} cadets`] : []),
+      ...(tlcCount < QCUA.minCurrentTlc ? [`< ${QCUA.minCurrentTlc} current TLC`] : []),
+    ]
+    const isEligible = ineligibleReasons.length === 0
 
     const criteria: Record<string, UnitCriterion> = {
       cadetAchievement: {
@@ -1363,9 +1441,9 @@ export function generateQCUAReport(data: ReportData): ReportResult {
         description: '45% Wright Brothers Award',
         count: wbCount,
         total: totalCadets,
-        percent: wbPercent,
+        percent: shareOf(wbCount, totalCadets),
         threshold: 45,
-        met: wbPercent >= 45,
+        met: reaches(wbCount, totalCadets, 45),
         trackable: true,
       },
       encampment: {
@@ -1373,9 +1451,9 @@ export function generateQCUAReport(data: ReportData): ReportResult {
         description: '50% encampment graduates',
         count: encampCount,
         total: totalCadets,
-        percent: encampPercent,
+        percent: shareOf(encampCount, totalCadets),
         threshold: 50,
-        met: encampPercent >= 50,
+        met: reaches(encampCount, totalCadets, 50),
         trackable: true,
       },
       enrollment: {
@@ -1393,9 +1471,9 @@ export function generateQCUAReport(data: ReportData): ReportResult {
         description: '60% GES certified',
         count: gesCount,
         total: totalCadets,
-        percent: gesPercent,
+        percent: shareOf(gesCount, totalCadets),
         threshold: 60,
-        met: gesPercent >= 60,
+        met: reaches(gesCount, totalCadets, 60),
         trackable: true,
       },
       onboarding: {
@@ -1403,9 +1481,9 @@ export function generateQCUAReport(data: ReportData): ReportResult {
         description: '70% new cadets earn Achv 1 in 8 weeks',
         count: onboardCount,
         total: newCadets.length,
-        percent: onboardPercent,
+        percent: newCadets.length > 0 ? shareOf(onboardCount, newCadets.length) : null,
         threshold: 70,
-        met: onboardMet,
+        met: newCadets.length > 0 ? reaches(onboardCount, newCadets.length, 70) : null,
         trackable: true,
       },
       orientationFlights: {
@@ -1413,20 +1491,33 @@ export function generateQCUAReport(data: ReportData): ReportResult {
         description: '70% first flight credit',
         count: firstFlightCount,
         total: totalCadets,
-        percent: firstFlightPercent,
+        percent: shareOf(firstFlightCount, totalCadets),
         threshold: 70,
-        met: firstFlightPercent >= 70,
+        met: reaches(firstFlightCount, totalCadets, 70),
         trackable: true,
       },
       tlcGraduates: {
         name: 'TLC Graduates',
         description: '3+ TLC-qualified seniors',
         count: tlcCount,
-        total: unitData.seniors.length,
+        total: totalSeniors,
         percent: null,
         threshold: 3,
         met: tlcCount >= 3,
         trackable: true,
+      },
+      // New for 2027. Training.txt shows QPR credit, but nothing says it always
+      // lands there, so a shortfall is a question for the unit and not a miss.
+      qprTraining: {
+        name: 'QPR Training',
+        description: '10% of seniors completed QPR training in the past 12 months',
+        count: qprCount,
+        total: totalSeniors,
+        percent: shareOf(qprCount, totalSeniors),
+        threshold: 10,
+        met: reaches(qprCount, totalSeniors, 10) ? true : null,
+        trackable: true,
+        confirm: 'Count any QPR training not yet in eServices',
       },
       // Not trackable from CAPWATCH downloads (v1 :2980-2983).
       aerospace: {
@@ -1465,11 +1556,11 @@ export function generateQCUAReport(data: ReportData): ReportResult {
     const trackableNotMet = Object.values(criteria).filter(c => c.trackable && c.met === false).length
     const unknown = Object.values(criteria).filter(c => c.met === null).length
 
-    // QCUA needs 6 of 10 criteria; 3 are manual-verification only (v1 :2999-3013).
+    // 6 of the 11 criteria (QCUA 2027); 3 can only be verified by hand.
     let awardStatus: string
-    if (!isEligible) awardStatus = 'Ineligible (< 10 cadets)'
-    else if (trackableMet >= 6) awardStatus = 'On Track'
-    else if (trackableMet + unknown >= 6) awardStatus = 'Potentially Eligible'
+    if (!isEligible) awardStatus = `Ineligible (${ineligibleReasons.join(', ')})`
+    else if (trackableMet >= QCUA.needed) awardStatus = 'On Track'
+    else if (trackableMet + unknown >= QCUA.needed) awardStatus = 'Potentially Eligible'
     else awardStatus = 'Not On Track'
 
     rows.push({
@@ -1477,8 +1568,9 @@ export function generateQCUAReport(data: ReportData): ReportResult {
       unit: unitDisplayName(data.orgs, orgid),
       unitName: data.orgs.get(orgid)?.name ?? '',
       totalCadets,
-      totalSeniors: unitData.seniors.length,
+      totalSeniors,
       isEligible,
+      ineligibleReasons,
       awardStatus,
       criteriaMet: trackableMet,
       criteriaNotMet: trackableNotMet,
@@ -1490,6 +1582,7 @@ export function generateQCUAReport(data: ReportData): ReportResult {
       onboarding: pctCell(criteria['onboarding'] as UnitCriterion),
       orientationFlights: pctCell(criteria['orientationFlights'] as UnitCriterion),
       tlcGraduates: pctCell(criteria['tlcGraduates'] as UnitCriterion),
+      qprTraining: pctCell(criteria['qprTraining'] as UnitCriterion),
       criteria,
     })
   }
@@ -1498,7 +1591,6 @@ export function generateQCUAReport(data: ReportData): ReportResult {
     'On Track': 0,
     'Potentially Eligible': 1,
     'Not On Track': 2,
-    'Ineligible (< 10 cadets)': 3,
   }
   rows.sort((a, b) => {
     const diff =
@@ -1512,6 +1604,8 @@ export function generateQCUAReport(data: ReportData): ReportResult {
   return finish(data, columns, rows, pool.length, {
     cycleStart: isoDate(cycleStart),
     cycleEnd: isoDate(cycleEnd),
+    criteriaNeeded: QCUA.needed,
+    criteriaTotal: 11,
     totalUnits: rows.length,
     eligibleUnits: rows.filter(r => r['isEligible'] === true).length,
     onTrackUnits: rows.filter(r => r['awardStatus'] === 'On Track').length,
@@ -1521,17 +1615,23 @@ export function generateQCUAReport(data: ReportData): ReportResult {
 
 // --- 17. QUA (v1 Index.html:3165-3768; FY window :3169-3177) ---
 
-/** Unit category rules verbatim from v1 Index.html:3192-3207. */
-function quaUnitCategory(unitType: string): string | null {
+/**
+ * Groups and senior, composite and cadet squadrons (GLR Supplement 2 to CAPR
+ * 39-3, 23.1). The supplement does not name flights; they are listed anyway.
+ */
+function quaUnitCategory(unitType: string): keyof typeof QUA_UNIT_CATEGORIES | null {
   const type = unitType.toUpperCase()
   if (type.includes('GROUP')) return 'GROUP'
   if (type.includes('WING') || type.includes('REGION') || type.includes('NATIONAL')) return null
-  if (type.includes('CADET') && !type.includes('COMPOSITE')) return null
   if (type.includes('COMPOSITE')) return 'COMPOSITE_SQUADRON'
+  if (type.includes('CADET')) return 'CADET_SQUADRON'
   if (type.includes('SENIOR')) return 'SENIOR_SQUADRON'
-  if (type.includes('SQUADRON') || type.includes('FLIGHT')) return 'SENIOR_SQUADRON'
-  return null
+  if (type.includes('FLIGHT')) return 'FLIGHT'
+  return type.includes('SQUADRON') ? 'SENIOR_SQUADRON' : null
 }
+
+/** New members have 30 days before Cadet Protection counts against the award (23.1a). */
+const QUA_NEW_MEMBER_DAYS = 30
 
 export function generateQUAReport(data: ReportData): ReportResult {
   const columns = [
@@ -1570,6 +1670,13 @@ export function generateQUAReport(data: ReportData): ReportResult {
     else byOrg.set(s.orgid, [s])
   }
 
+  const membersByOrg = new Map<number, ReportMember[]>()
+  for (const m of bothOf(data)) {
+    const arr = membersByOrg.get(m.orgid)
+    if (arr) arr.push(m)
+    else membersByOrg.set(m.orgid, [m])
+  }
+
   const inFy = (d: Date | null): boolean => d !== null && d >= fyStart && d <= fyEnd
   const LEVEL_2_TO_5 = ['LV2', 'LV3', 'LV4', 'LV5', 'LEVEL II', 'LEVEL III', 'LEVEL IV', 'LEVEL V']
 
@@ -1580,21 +1687,30 @@ export function generateQUAReport(data: ReportData): ReportResult {
     if (unitCategory === null || unitNum === '000' || unitNum === '999' || orgid === -1) continue
 
     const totalSeniors = unitSeniors.length
-    // PD threshold: 15% for groups, 10% for squadrons (v1 :3246).
-    const pdThreshold = unitCategory === 'GROUP' ? 15 : 10
+    const pdThreshold = QUA_UNIT_CATEGORIES[unitCategory].newLevelPercent
 
-    // Required 1: Cadet Protection 100% current (v1 :3250-3291).
-    const cpCurrentCount = unitSeniors.filter(s => {
-      const cp = getCadetProtectionStatus(
-        s,
-        training,
-        advancedDutyRequired(s, dutiesByCapid, data.orgs),
-        data.asOf,
+    // Required 1, two halves. "All members cadet protection current" is counted
+    // here: every senior, and cadets from 18, except members in their first 30
+    // days. "All required inspections, financial submission and reports
+    // completed on time" is not in CAPWATCH, so a pass still needs confirming.
+    const cpStatuses = (membersByOrg.get(orgid) ?? [])
+      .filter(m => (daysSince(m.joined, data.asOf) ?? Number.POSITIVE_INFINITY) > QUA_NEW_MEMBER_DAYS)
+      .map(m =>
+        getCadetProtectionStatus(
+          m,
+          training,
+          advancedDutyRequired(m, dutiesByCapid, data.orgs),
+          data.asOf,
+        ),
       )
-      return cp.requiredCourses.length === 0 || cp.isCompliant
-    }).length
-    const cpPercent = totalSeniors > 0 ? Math.round((cpCurrentCount / totalSeniors) * 100) : 0
-    const cpMet = cpPercent === 100
+      .filter(cp => cp.requiredCourses.length > 0)
+    const cpTotal = cpStatuses.length
+    const cpCurrentCount = cpStatuses.filter(cp =>
+      cp.requiredCourses.every(c => c.status === 'current' || c.status === 'due-soon'),
+    ).length
+    const cpPercent = cpTotal > 0 ? shareOf(cpCurrentCount, cpTotal) : 100
+    const cpTrainingMet = cpCurrentCount === cpTotal
+    const cpMet: boolean | null = cpTrainingMet ? null : false
 
     // Required 2: new Level II-V completions in the FY (v1 :3293-3337).
     const pdNewLevelCount = unitSeniors.filter(s => {
@@ -1608,8 +1724,8 @@ export function generateQUAReport(data: ReportData): ReportResult {
         a => LEVEL_2_TO_5.some(l => a.award.toUpperCase().includes(l)) && inFy(a.completed),
       )
     }).length
-    const pdPercent = totalSeniors > 0 ? Math.round((pdNewLevelCount / totalSeniors) * 100) : 0
-    const pdLevelsMet = pdPercent >= pdThreshold
+    const pdPercent = shareOf(pdNewLevelCount, totalSeniors)
+    const pdLevelsMet = reaches(pdNewLevelCount, totalSeniors, pdThreshold)
 
     // Required 2b: no SM stuck beyond 1 year without promoting (v1 :3339-3364).
     const smViolations = unitSeniors.filter(s => {
@@ -1620,37 +1736,52 @@ export function generateQUAReport(data: ReportData): ReportResult {
     const smPromotionMet = smViolations === 0
     const pdMet = pdLevelsMet && smPromotionMet
 
-    // Required 3: 5% growth OR 75% retention from org statistics (v1 :3366-3399).
+    // Required 3: "A net growth of 5% in membership or a minimum of 75% retention
+    // rate of senior members". Growth is the whole unit, retention seniors only.
     const metrics = data.orgStats.perUnit.get(orgid) ?? null
-    let retentionMet: boolean | null = null
-    let growthRate: number | null = null
-    let retentionRate: number | null = null
-    if (metrics !== null) {
-      const startTotal = metrics.summary.yearAgoTotal
-      const netChange = metrics.metrics.growth?.netChangeInPeriod ?? null
-      if (startTotal !== null && startTotal > 0 && netChange !== null) {
-        growthRate = Math.round((netChange / startTotal) * 100 * 10) / 10
-      }
-      retentionRate = metrics.metrics.retention?.retentionRate ?? null
-      retentionMet =
-        (growthRate !== null && growthRate >= 5) || (retentionRate !== null && retentionRate >= 75)
-    }
+    const startTotal = metrics?.summary.yearAgoTotal ?? null
+    const netChange =
+      metrics !== null && startTotal !== null ? metrics.summary.currentTotal - startTotal : null
+    const growthRate =
+      netChange !== null && startTotal !== null && startTotal > 0
+        ? Math.floor((netChange * 1000) / startTotal) / 10
+        : null
+    // Estimated: CAPWATCH does not say which members left (orgStats.ts).
+    const seniorRetention =
+      metrics !== null
+        ? calculateRetentionLoad(
+            metrics.monthlyData.map(
+              (m): MonthlyEntry => ({ ...m, date: reviveDate(m.date) ?? new Date(0) }),
+            ),
+            'senior',
+            12,
+          )
+        : null
+    const retentionRate = seniorRetention?.retentionRate ?? null
+    const renewed = seniorRetention?.renewalsInPeriod ?? 0
+    const retentionMet: boolean | null =
+      growthRate === null && retentionRate === null
+        ? null
+        : (growthRate ?? 0) >= 5 ||
+          reaches(renewed, renewed + (seniorRetention?.estimatedAttrition ?? 0), 75)
 
     // Mission 4: ES readiness, 50% GES + 25% ICUT + 15% operational (v1 :3403-3460).
     const activeQual = (s: ReportMember, achvId: number): boolean =>
       (s.esAll ?? []).some(q => q.achvId === achvId && q.status === 'Active')
     const gesCount = unitSeniors.filter(s => activeQual(s, ES_ACHIEVEMENT_IDS.GES)).length
-    const gesPercent = totalSeniors > 0 ? Math.round((gesCount / totalSeniors) * 100) : 0
+    const gesPercent = shareOf(gesCount, totalSeniors)
     const icutCount = unitSeniors.filter(s => activeQual(s, ES_ACHIEVEMENT_IDS.ICUT)).length
-    const icutPercent = totalSeniors > 0 ? Math.round((icutCount / totalSeniors) * 100) : 0
+    const icutPercent = shareOf(icutCount, totalSeniors)
     const operationalCount = unitSeniors.filter(s =>
       (s.esAll ?? []).some(
         q => QUA_OPERATIONAL_ES_ACHIEVEMENT_IDS.has(q.achvId) && q.status === 'Active',
       ),
     ).length
-    const operationalPercent =
-      totalSeniors > 0 ? Math.round((operationalCount / totalSeniors) * 100) : 0
-    const esReadinessMet = gesPercent >= 50 && icutPercent >= 25 && operationalPercent >= 15
+    const operationalPercent = shareOf(operationalCount, totalSeniors)
+    const esReadinessMet =
+      reaches(gesCount, totalSeniors, 50) &&
+      reaches(icutCount, totalSeniors, 25) &&
+      reaches(operationalCount, totalSeniors, 15)
 
     // Mission 5: 1+ VolU instructor, 25% Yeager, 25% Captain+ (v1 :3462-3524).
     const voluCount = unitSeniors.filter(s => voluCapids.has(s.capid)).length
@@ -1659,7 +1790,7 @@ export function generateQUAReport(data: ReportData): ReportResult {
         a.award.toUpperCase().includes(QUA_YEAGER_AWARD_NAME),
       ),
     ).length
-    const yeagerPercent = totalSeniors > 0 ? Math.round((yeagerCount / totalSeniors) * 100) : 0
+    const yeagerPercent = shareOf(yeagerCount, totalSeniors)
     const captainPlusCount = unitSeniors.filter(s => {
       const rank = s.rank.toUpperCase().replace(/[^A-Z ]/g, '').trim()
       return (
@@ -1667,10 +1798,11 @@ export function generateQUAReport(data: ReportData): ReportResult {
         [...QUA_CAPTAIN_OR_HIGHER_RANKS].some(r => rank.includes(r))
       )
     }).length
-    const captainPlusPercent =
-      totalSeniors > 0 ? Math.round((captainPlusCount / totalSeniors) * 100) : 0
+    const captainPlusPercent = shareOf(captainPlusCount, totalSeniors)
     const commandLeadershipMet =
-      voluCount >= 1 && yeagerPercent >= 25 && captainPlusPercent >= 25
+      voluCount >= 1 &&
+      reaches(yeagerCount, totalSeniors, 25) &&
+      reaches(captainPlusCount, totalSeniors, 25)
 
     // Mission 6: 15% of seniors at encampment during the FY (v1 :3526-3554).
     const encampmentStaffCount = unitSeniors.filter(s =>
@@ -1678,9 +1810,11 @@ export function generateQUAReport(data: ReportData): ReportResult {
         a => a.type.toUpperCase().includes('ENCAMP') && inFy(a.completed),
       ),
     ).length
-    const encampmentPercent =
-      totalSeniors > 0 ? Math.round((encampmentStaffCount / totalSeniors) * 100) : 0
-    const encampmentMet = encampmentPercent >= 15
+    const encampmentPercent = shareOf(encampmentStaffCount, totalSeniors)
+    const encampmentStaffMet = reaches(encampmentStaffCount, totalSeniors, 15)
+    // Groups must also support two cadet activities, which CAPWATCH does not show.
+    const encampmentMet: boolean | null =
+      encampmentStaffMet && unitCategory === 'GROUP' ? null : encampmentStaffMet
 
     // 7 of 10 criteria; 4 mission criteria are manual-only (v1 :3556-3600).
     const allCriteriaMet = [
@@ -1697,9 +1831,8 @@ export function generateQUAReport(data: ReportData): ReportResult {
     ]
     const criteriaMet = allCriteriaMet.filter(c => c === true).length
     const criteriaUnknown = allCriteriaMet.filter(c => c === null).length
-    const requiredFailed = [cpMet, pdMet, retentionMet].filter(c => c === false).length
-    const requiredMet = [cpMet, pdMet, retentionMet].filter(c => c === true).length
-    const allRequiredMet = requiredFailed === 0 && requiredMet >= 2
+    // Nothing required has failed; what is null still needs confirming.
+    const allRequiredMet = [cpMet, pdMet, retentionMet].every(c => c !== false)
 
     let awardStatus: string
     if (!allRequiredMet) awardStatus = 'Required Criteria Not Met'
@@ -1712,24 +1845,33 @@ export function generateQUAReport(data: ReportData): ReportResult {
       unit: unitDisplayName(data.orgs, orgid),
       unitName: data.orgs.get(orgid)?.name ?? '',
       unitCategory,
-      unitCategoryLabel: QUA_ELIGIBLE_UNIT_TYPES[unitCategory]?.label ?? unitCategory,
+      unitCategoryLabel: QUA_UNIT_CATEGORIES[unitCategory].label,
       totalSeniors,
       pdThreshold,
       awardStatus,
       criteriaMet,
       criteriaUnknown,
       allRequiredMet,
-      cadetProtection: `${cpMet ? 'Met' : 'Not met'}: ${cpPercent}% (${cpCurrentCount}/${totalSeniors})`,
+      cadetProtection: cpTrainingMet
+        ? `Training met (${cpCurrentCount}/${cpTotal}); confirm inspections and reports`
+        : `Not met: ${cpPercent}% (${cpCurrentCount}/${cpTotal})`,
       professionalDevelopment: `${pdMet ? 'Met' : 'Not met'}: ${pdPercent}% new II-V${smViolations > 0 ? `, ${smViolations} SM > 1yr` : ''}`,
       retention:
         retentionMet === null
           ? 'No data'
-          : `${retentionMet ? 'Met' : 'Not met'}: growth ${growthRate ?? 'N/A'}%, retention ${retentionRate ?? 'N/A'}%`,
+          : `${retentionMet ? 'Met' : 'Not met'}: growth ${growthRate !== null ? `${growthRate}%` : 'no data'}, senior retention ${retentionRate !== null ? `about ${retentionRate}%` : 'no data'}`,
       esReadiness: `${esReadinessMet ? 'Met' : 'Not met'}: GES ${gesPercent}%, ICUT ${icutPercent}%, Ops ${operationalPercent}%`,
       commandLeadership: `${commandLeadershipMet ? 'Met' : 'Not met'}: VolU ${voluCount}, Yeager ${yeagerPercent}%, Capt+ ${captainPlusPercent}%`,
-      encampmentSupport: `${encampmentMet ? 'Met' : 'Not met'}: ${encampmentPercent}% (${encampmentStaffCount}/${totalSeniors})`,
+      encampmentSupport: `${encampmentStaffMet ? (encampmentMet === null ? 'Staff met; confirm two cadet activities' : 'Met') : 'Not met'}: ${encampmentPercent}% (${encampmentStaffCount}/${totalSeniors})`,
       criteria: {
-        cadetProtection: { met: cpMet, percent: cpPercent, count: cpCurrentCount, total: totalSeniors, threshold: 100 },
+        cadetProtection: {
+          met: cpMet,
+          trainingMet: cpTrainingMet,
+          percent: cpPercent,
+          count: cpCurrentCount,
+          total: cpTotal,
+          threshold: 100,
+        },
         professionalDevelopment: {
           met: pdMet,
           percent: pdPercent,
@@ -1784,6 +1926,108 @@ export function generateQUAReport(data: ReportData): ReportResult {
     onTrackUnits: rows.filter(r => r['awardStatus'] === 'On Track').length,
     potentialUnits: rows.filter(r => r['awardStatus'] === 'Potentially Eligible').length,
     view: data.descendants ? 'multi-unit' : 'single-unit',
+  })
+}
+
+// --- Commander terms (CAPR 30-1 Table 1, para 6.2, with ICL 26-12) ---
+
+/** Years in one term. A further term is possible everywhere but region. */
+const COMMAND_TERMS = [
+  { match: /REGION/, years: 3, label: 'Region', more: 'Up to 90 days of extension' },
+  { match: /WING/, years: 3, label: 'Wing', more: 'The region commander may grant one more year' },
+  { match: /GROUP/, years: 4, label: 'Group', more: 'Further terms with wing and region approval' },
+] as const
+const SQUADRON_TERM = {
+  years: 4,
+  label: 'Squadron or flight',
+  more: 'Further terms with wing and region approval',
+} as const
+/** How far ahead to start planning a change of command. This app's own window. */
+const TERM_PLANNING_DAYS = 180
+
+/**
+ * When each commander's term ends. Never worded as over a limit: approved
+ * further terms are common and CAPWATCH does not show them, and the assignment
+ * date it holds may not be when the term began.
+ */
+export function generateCommanderTermsReport(data: ReportData): ReportResult {
+  const columns = [
+    col('unit', 'Unit'),
+    col('unitName', 'Name'),
+    col('commander', 'Commander'),
+    col('assigned', 'Assigned (CAPWATCH)'),
+    col('timeInCommand', 'Time in Command'),
+    col('termYears', 'Term'),
+    col('termEnds', 'Term Ends'),
+    col('status', 'Status'),
+  ]
+  const byOrg = new Map<number, CommanderSlice[]>()
+  for (const c of data.commanders) {
+    const list = byOrg.get(c.orgid)
+    if (list) list.push(c)
+    else byOrg.set(c.orgid, [c])
+  }
+
+  const rows: Row[] = []
+  for (const [orgid, commanders] of byOrg) {
+    const { unitNum, unitType } = unitInfoOf(data.orgs, orgid)
+    if (unitNum === '999') continue
+    const term = COMMAND_TERMS.find(t => t.match.test(unitType)) ?? SQUADRON_TERM
+    for (const c of commanders) {
+      const months = c.dateAssigned !== null ? wholeMonthsBetween(c.dateAssigned, data.asOf) : null
+      const termEnds =
+        c.dateAssigned !== null ? addCalendarMonths(c.dateAssigned, term.years * 12) : null
+      const days = daysUntilCeil(termEnds, data.asOf)
+      const statusKey =
+        days === null
+          ? 'no-date'
+          : days < 0
+            ? 'date-passed'
+            : days <= TERM_PLANNING_DAYS
+              ? 'ends-soon'
+              : 'in-term'
+      rows.push({
+        orgid,
+        capid: c.capid,
+        unit: unitDisplayName(data.orgs, orgid),
+        unitName: data.orgs.get(orgid)?.name ?? '',
+        echelon: term.label,
+        commander: `${c.rank} ${c.nameLast}, ${c.nameFirst}`.trim(),
+        assigned: isoDate(c.dateAssigned) ?? 'Not recorded',
+        monthsInCommand: months,
+        timeInCommand:
+          months === null ? 'Not known' : `${Math.floor(months / 12)} yr ${months % 12} mo`,
+        termYears: `${term.years} years`,
+        termEnds: isoDate(termEnds) ?? 'Not known',
+        daysUntilTermEnds: days,
+        furtherTerm: term.more,
+        statusKey,
+        status:
+          statusKey === 'no-date'
+            ? 'No assignment date on record'
+            : statusKey === 'date-passed'
+              ? 'Term date has passed: confirm the start date or an approved further term'
+              : statusKey === 'ends-soon'
+                ? `Term ends in ${days} days`
+                : 'In term',
+      })
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      ((a['daysUntilTermEnds'] as number | null) ?? Number.POSITIVE_INFINITY) -
+        ((b['daysUntilTermEnds'] as number | null) ?? Number.POSITIVE_INFINITY) ||
+      (a['unit'] as string).localeCompare(b['unit'] as string),
+  )
+  return finish(data, columns, rows, rows.length, {
+    notes: [
+      'Terms: squadron, flight and group 4 years; wing and region 3 years (CAPR 30-1 Table 1).',
+      'The assignment date comes from CAPWATCH and may not be the day the term began.',
+      'Approved further terms and extensions are not in CAPWATCH.',
+    ],
+    planningDays: TERM_PLANNING_DAYS,
+    endingSoon: rows.filter(r => r['statusKey'] === 'ends-soon').length,
+    datePassed: rows.filter(r => r['statusKey'] === 'date-passed').length,
   })
 }
 

@@ -710,13 +710,18 @@ export async function loadMemberEsDataset(
  *
  * The achievement dictionaries (names, requirement maps, task ids) are compiled
  * constants (cadetConstants.ts), not database tables, so nothing else is read.
- * No members table is loaded (no date of birth is read).
+ * The member's own row is read for the join date and, on the server only, the
+ * date of birth: cadets 18 and over need current Cadet Protection training to
+ * promote (CAPR 60-2 3.2.3), so their training rows come too. Endpoints must
+ * release the resulting requirement, never the date.
  */
 export async function loadMemberCadetDataset(
   client: pg.PoolClient,
   capid: number,
 ): Promise<DatasetInput> {
   const input = emptyDatasetInput()
+  input.members = mapRows(await readCapidRows(client, 'members', capid), mapMember)
+  input.training = mapRows(await readCapidRows(client, 'training', capid), mapTraining)
   input.cadetAchv = mapRows(await readCapidRows(client, 'cadet_achv', capid), mapCadetAchv)
   input.cadetAchvAprs = mapRows(
     await readCapidRows(client, 'cadet_achv_aprs', capid),

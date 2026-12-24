@@ -4,6 +4,7 @@ import {
   ES_ACHIEVEMENT_IDS,
   ES_ACHV_TO_POSITION,
   ES_AGE_REQUIREMENTS,
+  ES_ANY_OF_PREREQUISITES,
   ES_DASHBOARD_SPECIAL,
   ES_EXCLUDED_ACHIEVEMENT_IDS,
   ES_NO_SKILLS_EVALUATOR_IDS,
@@ -71,38 +72,38 @@ describe('ES constant integrity', () => {
     expect([...ES_EXCLUDED_ACHIEVEMENT_IDS].sort((a, b) => a - b)).toEqual(
       v1.ES_EXCLUDED_ACHIEVEMENT_IDS.map(Number).sort((a, b) => a - b),
     )
+    // UASMP can have evaluators: Ops Quals has the task (ruleOverrides.ts).
     expect([...ES_NO_SKILLS_EVALUATOR_IDS].sort((a, b) => a - b)).toEqual(
-      v1.ES_NO_SKILLS_EVALUATOR_IDS.map(Number).sort((a, b) => a - b),
+      v1.ES_NO_SKILLS_EVALUATOR_IDS.map(Number)
+        .filter(id => id !== 257)
+        .sort((a, b) => a - b),
     )
     expect(ES_AGE_REQUIREMENTS.get(69)).toBe(18)
     expect(ES_AGE_REQUIREMENTS.get(61)).toBe(21)
-    expect(ES_AGE_REQUIREMENTS.size).toBe(Object.keys(v1.ES_AGE_REQUIREMENTS).length)
+    // No published age for Planning Section Chief (ruleOverrides.ts).
+    expect(ES_AGE_REQUIREMENTS.has(64)).toBe(false)
+    expect(ES_AGE_REQUIREMENTS.size).toBe(Object.keys(v1.ES_AGE_REQUIREMENTS).length - 1)
   })
 
   it('special prerequisite cases converted with integer ids', () => {
-    expect([...ES_PREREQUISITE_SPECIAL_CASES.keys()].sort((a, b) => a - b)).toEqual([44, 53, 64, 257])
+    // VFR Pilot (44) and PSC (64) moved to the override tables.
+    expect([...ES_PREREQUISITE_SPECIAL_CASES.keys()].sort((a, b) => a - b)).toEqual([53, 257])
     const ges = ES_PREREQUISITE_SPECIAL_CASES.get(53)
     expect(ges?.specialPrereqs).toEqual([
       { type: 'CONDITIONAL_MEMBER_TYPE', seniorAchvId: 96, cadetAchvId: 95 },
-      { type: 'TASK', taskId: 131 },
+      { type: 'TASK', taskId: 130 },
+      { type: 'OR', options: [169] },
     ])
-    const psc = ES_PREREQUISITE_SPECIAL_CASES.get(64)
-    expect(psc?.specialPrereqs).toEqual([
-      {
-        type: 'OR_WITH_CROSS_TRAINING',
-        options: [
-          { achvId: 67, crossTraining: [70, 71] },
-          { achvId: 68, crossTraining: [55] },
-        ],
-      },
-    ])
+    expect(ES_ANY_OF_PREREQUISITES.get(64)?.[0]).toMatchObject({
+      anyOf: [67, 68],
+      mustBeCurrent: true,
+      alsoOnceHeld: { 68: [55] },
+    })
     const uasmp = ES_PREREQUISITE_SPECIAL_CASES.get(257)
     expect(uasmp?.specialPrereqs).toEqual([
       { type: 'TASK', taskId: 1502 },
       { type: 'TASK', taskId: 1544 },
     ])
-    const vfr = ES_PREREQUISITE_SPECIAL_CASES.get(44)
-    expect(vfr?.specialPrereqs).toEqual([{ type: 'OR', options: [246, 247] }])
   })
 
   it('readiness weights sum to 1 and thresholds band 80/65/50', () => {
@@ -152,11 +153,13 @@ describe('senior level constants', () => {
     expect(LEVEL2_TRACK_CHOICES.get(269)).toBe('NEW')
     expect(LEVEL2_TASK_TRACKS.get(19)).toEqual(['MILITARY'])
     expect(LEVEL2_TASK_TRACKS.get(26)).toEqual(['NEW', 'MILITARY', 'PROFESSIONAL'])
-    expect(LEVEL2_TASK_TRACKS.size).toBe(Object.keys(v1.LEVEL2_TASK_TRACKS).length)
+    // Task 37 left the program (CAPR 40-1 ICL 26-07).
+    expect(LEVEL2_TASK_TRACKS.has(37)).toBe(false)
+    expect(LEVEL2_TASK_TRACKS.size).toBe(Object.keys(v1.LEVEL2_TASK_TRACKS).length - 1)
   })
 })
 
-describe('promotion rules: corrected vs v1 (CAPR 35-5, MIGRATION-V1.md)', () => {
+describe('promotion rules: corrected vs v1 (CAPR 35-5)', () => {
   it('diffs are exactly the documented rows', () => {
     // Removed: Lt Col -> Col (special appointment, CAPR 35-5 section 3.2).
     expect(Object.keys(v1PromotionRules).filter(k => !(k in PROMOTION_RULES))).toEqual(['LT COL'])

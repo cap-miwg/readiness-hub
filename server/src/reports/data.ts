@@ -14,7 +14,13 @@ import {
   loadQuietMembers,
 } from '../api/participation.js'
 import type { Role } from '../shared/contracts.js'
-import { AEROSPACE_DIMENSIONS_MODULES, LEVELS, type LevelId } from '../domain/constants/index.js'
+import {
+  AEROSPACE_DIMENSIONS_MODULES,
+  LEVELS,
+  MILESTONE_EXAM_TASKS,
+  type LevelId,
+} from '../domain/constants/index.js'
+import { ageMilestoneWithin } from '../domain/timeSensitive.js'
 import { deriveLevelPathMap } from '../domain/senior.js'
 import type { PlGroupRow, PlPathRow, PlTaskRow } from '../domain/dataset.js'
 import { isModeratedTaskForLevel } from './helpers.js'
@@ -107,6 +113,7 @@ interface DbMemberRow {
   cadet_requirements?: unknown
   current_achievement_name?: unknown
   next_achievement_name?: unknown
+  honor_credits?: unknown
   es_all?: unknown
 }
 
@@ -131,7 +138,8 @@ function memberSelect(flags: MemberSelectFlags): string {
     select +=
       ", detail->'cadet'->'nextRequirements'->'requirements' AS cadet_requirements" +
       ", detail->'cadet'->'currentAchievementName' AS current_achievement_name" +
-      ", detail->'cadet'->'nextAchievementName' AS next_achievement_name"
+      ", detail->'cadet'->'nextAchievementName' AS next_achievement_name" +
+      ", detail->'cadet'->'honorCreditAchievements' AS honor_credits"
   }
   if (flags.esAll) select += ", detail->'esAll' AS es_all"
   return select
@@ -181,6 +189,9 @@ function mapMember(r: DbMemberRow, flags: MemberSelectFlags): ReportMember {
       typeof r.current_achievement_name === 'string' ? r.current_achievement_name : null
     m.nextAchievementName =
       typeof r.next_achievement_name === 'string' ? r.next_achievement_name : null
+    m.honorCreditAchievementIds = Array.isArray(r.honor_credits)
+      ? (r.honor_credits as { achievementId: number }[]).map(h => h.achievementId)
+      : []
   }
   if (flags.esAll) {
     m.esAll = (r.es_all as JsonEsQualification[] | null) ?? null
@@ -351,15 +362,20 @@ export async function loadReportData(
 
   const scopeParam = [scope.scopeOrgids]
 
-  if (need.has('memberDob') && scope.role === 'admin') {
-    // DOB is admin-only in v2.0 (docs/ARCHITECTURE.md, PII posture); the
-    // column is never selected for viewer sessions.
+  if (need.has('ageMilestones')) {
+    // The flag needs the real birthday, so it is worked out here and only the
+    // flag travels on. The date itself is kept for admins alone
+    // (docs/ARCHITECTURE.md, PII posture).
     const res = await pool.query<{ capid: number; dob: Date | null }>(
       `SELECT m.capid, m.dob FROM members m WHERE m.capid IN ${SCOPE_CAPIDS}`,
       scopeParam,
     )
     const dobByCapid = new Map(res.rows.map(r => [r.capid, r.dob]))
-    for (const m of data.members) m.dob = dobByCapid.get(m.capid) ?? null
+    for (const m of data.members) {
+      const dob = dobByCapid.get(m.capid) ?? null
+      m.ageMilestone = ageMilestoneWithin(dob, scope.asOf)
+      if (scope.role === 'admin') m.dob = dob
+    }
   }
 
   if (need.has('training')) {
@@ -422,6 +438,38 @@ export async function loadReportData(
       type: r.type ?? '',
       location: r.location,
       completed: r.completed,
+    }))
+  }
+
+  if (need.has('encampmentCredits')) {
+    const res = await pool.query<{ capid: number }>(
+      `SELECT DISTINCT capid FROM pl_member_task_credit
+       WHERE status_id = 8 AND task_id = $2 AND capid IN ${SCOPE_CAPIDS}`,
+      [scope.scopeOrgids, MILESTONE_EXAM_TASKS.encampment],
+    )
+    data.encampmentCredits = new Set(res.rows.map(r => r.capid))
+  }
+
+  if (need.has('commanders')) {
+    const res = await pool.query<{
+      orgid: number
+      capid: number
+      rank: string | null
+      name_last: string | null
+      name_first: string | null
+      date_asg: Date | null
+    }>(
+      `SELECT orgid, capid, rank, name_last, name_first, date_asg
+       FROM commanders WHERE orgid = ANY($1::int[])`,
+      scopeParam,
+    )
+    data.commanders = res.rows.map(r => ({
+      orgid: r.orgid,
+      capid: r.capid,
+      rank: r.rank ?? '',
+      nameLast: r.name_last ?? '',
+      nameFirst: r.name_first ?? '',
+      dateAssigned: r.date_asg,
     }))
   }
 

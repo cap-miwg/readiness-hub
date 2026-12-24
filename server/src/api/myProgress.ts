@@ -120,7 +120,7 @@ const LEVEL_LABELS: Readonly<Record<SeniorLevelId, string>> = {
 /** First level in path order that is not complete: the one being worked. */
 function workingLevelOf(
   progress: Jsonified<LevelsProgress> | null,
-): { id: SeniorLevelId; label: string; tasksLeft: number; pendingApproval: boolean } | null {
+): { id: SeniorLevelId; label: string; tasksLeft: number | null; pendingApproval: boolean } | null {
   if (progress === null) return null
   for (const id of SENIOR_LEVEL_IDS) {
     const level = progress[id]
@@ -128,7 +128,8 @@ function workingLevelOf(
     return {
       id,
       label: LEVEL_LABELS[id],
-      tasksLeft: Math.max(0, level.totalReq - level.totalComp),
+      // Not countable for a Level II part whose path is not on record (senior.ts).
+      tasksLeft: level.percent === null ? null : Math.max(0, level.totalReq - level.totalComp),
       pendingApproval: level.approvalStatus === 'pending',
     }
   }
@@ -242,7 +243,7 @@ function seniorShape(
     }
   }
 
-  if (working !== null) {
+  if (working !== null && working.tasksLeft !== null) {
     figures.push({
       label: `Tasks left in ${working.label}`,
       value: String(working.tasksLeft),

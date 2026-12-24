@@ -67,6 +67,7 @@ function emptyInput(): DatasetInput {
       { achvId: 201, achv: 'Cycle Y', functionalArea: 'OPS-Emergency_Services' },
     ],
     tasks: [
+      { taskId: 130, taskName: 'CAP Test 116 GES Questionnaire', functionalArea: 'OPS-Emergency_Services' },
       { taskId: 131, taskName: 'CAPT 116 ICS 100', functionalArea: 'OPS-Emergency_Services' },
       { taskId: 1502, taskName: 'FAA Part 107 Remote Pilot Certification', functionalArea: 'OPS-Emergency_Services' },
       { taskId: 1544, taskName: 'Current and valid Form 5U', functionalArea: 'OPS-Emergency_Services' },
@@ -285,14 +286,15 @@ describe('prerequisite tree', () => {
 })
 
 describe('eligibility special cases', () => {
-  it('GES: a senior with Level 1 (legacy LV1) and ICS 100 task credit is eligible', () => {
+  it('GES: a senior with Level 1 (legacy LV1), the CAPT 116 exam and OPSEC is eligible', () => {
     const input = emptyInput()
     input.members = [makeMember({ capid: 210 })]
+    input.mbrAchievements = [makeAchv({ capid: 210, achvId: 169 })]
     input.seniorLevel = [{ capid: 210, lvl: 'LV1', completed: new Date(2020, 0, 1) }]
     input.plMemberTaskCredit = [
       {
         memberTaskCreditId: 1,
-        taskId: 131,
+        taskId: 130,
         capid: 210,
         statusId: 8,
         completed: new Date(2020, 0, 1),
@@ -307,6 +309,7 @@ describe('eligibility special cases', () => {
   it('GES: a senior with a PL "Level 1" path credit also satisfies Level 1', () => {
     const input = emptyInput()
     input.members = [makeMember({ capid: 211 })]
+    input.mbrAchievements = [makeAchv({ capid: 211, achvId: 169 })]
     input.plMemberPathCredit = [
       {
         memberPathCreditId: 1,
@@ -321,7 +324,7 @@ describe('eligibility special cases', () => {
     input.plMemberTaskCredit = [
       {
         memberTaskCreditId: 1,
-        taskId: 131,
+        taskId: 130,
         capid: 211,
         statusId: 8,
         completed: new Date(2024, 0, 1),
@@ -348,7 +351,7 @@ describe('eligibility special cases', () => {
     input.plMemberTaskCredit = [
       {
         memberTaskCreditId: 1,
-        taskId: 131,
+        taskId: 130,
         capid: 213,
         statusId: 8,
         completed: new Date(2025, 0, 1),
@@ -388,7 +391,7 @@ describe('eligibility special cases', () => {
     expect(both.eligible).toBe(true)
   })
 
-  it('PSC (64): AOBD plus GTM3 cross-training satisfies the OR; AOBD alone does not', () => {
+  it('PSC (64): AOBD plus past ground experience satisfies the OR; AOBD alone does not', () => {
     const input = emptyInput()
     input.members = [makeMember({ capid: 217 }), makeMember({ capid: 218 })]
     input.mbrAchievements = [
@@ -403,7 +406,7 @@ describe('eligibility special cases', () => {
 
     const aobdOnly = checkEsQualificationEligibility(ds, 64, ds.memberByCapid.get(218) as MemberRow, ASOF)
     expect(aobdOnly.eligible).toBe(false)
-    expect(aobdOnly.reasons).toContain('Cross-training requirement')
+    expect(aobdOnly.reasons[0]).toMatch(/^Once qualified as GTM3 .*need not be current/)
   })
 
   it('tree eligibility: missing an active prerequisite reports its name', () => {

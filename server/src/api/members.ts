@@ -731,14 +731,6 @@ async function handleMemberAchievementDetail(
 }
 
 export function registerMemberRoutes(app: FastifyInstance): void {
-  app.get('/api/orgs/:orgid/seniors', { preHandler: requireAuth }, handleSeniors)
-  app.get('/api/orgs/:orgid/cadets', { preHandler: requireAuth }, handleCadets)
-  app.get('/api/members/:capid', { preHandler: requireAuth }, handleMemberProfile)
   app.get('/api/members/:capid/level/:levelId', { preHandler: requireAuth }, handleMemberLevelDetail)
   app.get('/api/members/:capid/es/:achvId/tree', { preHandler: requireAuth }, handleMemberEsTree)
-  app.get(
-    '/api/members/:capid/achievement/:achievementId',
-    { preHandler: requireAuth },
-    handleMemberAchievementDetail,
-  )
 }

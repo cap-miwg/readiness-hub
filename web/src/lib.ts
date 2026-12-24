@@ -43,3 +43,6 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] 
   }, [])
   return [ref, w]
 }
+
+/** Today where the reader is, never UTC. */
+export const today = (d = new Date()): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

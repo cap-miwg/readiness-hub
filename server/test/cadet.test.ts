@@ -383,13 +383,15 @@ describe('cadet constants', () => {
     expect(CADET_SDA_WRITING_TASKS).toHaveLength(8)
     expect(CADET_PHASE_LEADERSHIP_FEEDBACK_TASKS.size).toBe(4)
     expect(ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.size).toBe(16)
-    expect(ACHIEVEMENT_AEROSPACE_MODULE_TASKS.size).toBe(11)
+    // Achievements 10 and 11 included (ruleOverrides.ts).
+    expect(ACHIEVEMENT_AEROSPACE_MODULE_TASKS.size).toBe(13)
     expect(CADET_ACHIEVEMENT_PATH_IDS.size).toBe(16)
     expect(CADET_ACHIEVEMENT_TO_RANK.size).toBe(21)
     expect(CADET_PHASES.size).toBe(5)
     expect(CADET_OATH_TASKS.get(21)).toBe(513)
     expect(CADET_ACHIEVEMENT_PATH_IDS.get(19)).toBe(49)
-    expect(ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(1)).toEqual([325, 326])
+    // 325 is the Cadet Welcome Course, its own requirement (CAPR 60-1 5.5.1).
+    expect(ACHIEVEMENT_LEADERSHIP_MODULE_TASKS.get(1)).toEqual([326])
     expect(ACHIEVEMENT_AEROSPACE_MODULE_TASKS.get(11)).toEqual([394]) // JOF override
     expect(CADET_ACHIEVEMENT_TO_RANK.get(8)).toBe('C/CMSgt')
     expect(CADET_ACHIEVEMENT_TO_RANK.get(9)).toBe('C/CMSgt')
@@ -414,6 +416,8 @@ describe('time in grade and the six-state machine', () => {
       weeks: 0,
       isEligible: false,
       eligibleOn: null,
+      since: null,
+      requiredDays: 56,
     })
   })
 

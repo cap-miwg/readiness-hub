@@ -255,24 +255,29 @@ describe('duty/track discrepancy warnings', () => {
     const { dutiesWithStatus } = applyDutyTrackWarnings(
       [{ name: 'Safety Officer', isAsst: false, date: null, orgString: 'GLR-MI-090', displayName: 'Safety Officer' }],
       [],
+      0,
     )
     expect(dutiesWithStatus[0]?.hasTrack).toBe(false)
-    expect(dutiesWithStatus[0]?.warningMsg).toBe('Missing Track: SAFETY')
+    expect(dutiesWithStatus[0]?.warningMsg).toBe('Suggested track: SAFETY')
   })
 
   it('flags a NONE-level track with no mapped duty held', () => {
     const { tracksWithStatus } = applyDutyTrackWarnings(
       [],
       [{ name: 'SAFETY', level: 'NONE', date: null }],
+      0,
     )
     expect(tracksWithStatus[0]?.hasDuty).toBe(false)
-    expect(tracksWithStatus[0]?.warningMsg).toBe('Enrolled (NONE) but no Duty Position assigned.')
+    expect(tracksWithStatus[0]?.warningMsg).toBe(
+      'Enrolled, no rating yet, and no duty that uses this track.',
+    )
   })
 
   it('does not warn when the duty has a matching enrolled track', () => {
     const { dutiesWithStatus, tracksWithStatus } = applyDutyTrackWarnings(
       [{ name: 'SAFETY OFFICER', isAsst: false, date: null, orgString: 'X', displayName: 'SAFETY OFFICER' }],
       [{ name: 'SAFETY', level: 'NONE', date: null }],
+      0,
     )
     expect(dutiesWithStatus[0]?.hasTrack).toBe(true)
     expect(tracksWithStatus[0]?.hasDuty).toBe(true)
@@ -288,7 +293,7 @@ describe('promotion eligibility (corrected CAPR 35-5 rules)', () => {
   }
 
   it('a Capt with 47 months TIG and Level 4 is NOT promotable', () => {
-    // 1431 days / 30.44 days-per-month = 47 months (v1 month arithmetic).
+    // 1431 days before the reference date is one month short of 48.
     const input = captWithLevel4(102, daysBefore(1431))
     const ds = buildDataset(input)
     const member = ds.memberByCapid.get(102) as MemberRow
@@ -371,7 +376,7 @@ describe('promotion eligibility (corrected CAPR 35-5 rules)', () => {
 })
 
 describe('processSeniors', () => {
-  it('includes ACTIVE SENIOR and LIFE members in scope, excludes cadets and other orgs', () => {
+  it('includes ACTIVE SENIOR, LIFE and FIFTY YEAR members in scope (CAPR 39-2 3.1, 3.3), excludes cadets and other orgs', () => {
     const input = emptyInput()
     input.organizations = [
       {
@@ -393,10 +398,11 @@ describe('processSeniors', () => {
       makeMember({ capid: 3, type: 'CADET' }),
       makeMember({ capid: 4, type: 'SENIOR', mbrStatus: 'EXPIRED' }),
       makeMember({ capid: 5, type: 'SENIOR', orgid: 2000 }),
+      makeMember({ capid: 6, type: 'FIFTY YEAR' }),
     ]
     const ds = buildDataset(input)
     const results = processSeniors(ds, new Set([1000]), ASOF)
-    expect(results.map(r => r.capid).sort()).toEqual([1, 2])
+    expect(results.map(r => r.capid).sort()).toEqual([1, 2, 6])
     expect(results[0]?.memberUnitName).toBe('GLR-MI-090')
   })
 })

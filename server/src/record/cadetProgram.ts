@@ -54,6 +54,7 @@ export const ELEMENT_OF: Record<RequirementKey, ElementKey | 'time'> = {
   physicalFitness: 'fitness', spaatzCFA: 'fitness',
   aerospaceTest: 'aerospace', mitchellAerospaceExam: 'aerospace', spaatzJOFExam: 'aerospace',
   characterDevelopment: 'character', cadetWingmanCourse: 'character',
+  cadetWelcomeCourse: 'leadership', cadetProtection: 'participation',
   activeParticipation: 'participation', cadetOath: 'participation', encampment: 'participation', cls: 'participation',
   leadershipTest: 'leadership', drillTest: 'leadership', sdaService: 'leadership',
   sdaPresentation: 'leadership', sdaWriting: 'leadership', leadershipExpectations: 'leadership',
@@ -82,6 +83,8 @@ export function plainRequirement(key: RequirementKey, achv: number): string {
     case 'physicalFitness': return achv <= 3 ? 'Fitness test attempted in the last 180 days' : 'Healthy Fitness Zone in the last 180 days'
     case 'characterDevelopment': return 'Character forum'
     case 'cadetWingmanCourse': return 'Cadet Wingman Course'
+    case 'cadetWelcomeCourse': return 'Cadet Welcome Course'
+    case 'cadetProtection': return 'Cadet Protection training, current'
     case 'activeParticipation': return 'Active participation'
     case 'cadetOath': return 'Cadet Oath, from memory'
     case 'encampment': return 'Encampment'
@@ -117,3 +120,6 @@ export const ACTIVITY_NAMES: Record<string, string> = {
   NBB: 'National Blue Beret', IACE: 'International Air Cadet Exchange', NCC: 'National Cadet Competition', RSTInPer: 'Required Staff Training',
   HGA: 'Honor Guard Academy', PJOC: 'Pararescue Orientation Course', Hawk: 'Hawk Mountain Ranger School',
 }
+
+/** What leaders confirm at the promotion review, as opposed to what the cadet goes and does (CAPR 60-1 5.2.3, 5.7). */
+export const LEADER_CONFIRMS: ReadonlySet<string> = new Set(['leadershipExpectations', 'uniformWear', 'activeParticipation', 'cadetOath', 'leadershipFeedback'])

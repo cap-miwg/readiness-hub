@@ -1,18 +1,28 @@
 /**
  * Pure helpers shared by the report generators: date shaping, unit naming,
- * the v1 training index (Cadet Protection / TLC status from Training.txt),
- * and request-time senior promotion recomputation through the domain layer.
+ * Cadet Protection and TLC status from Training.txt, and request-time senior
+ * promotion recomputation through the domain layer.
  */
 
 import { getPromotionDetails, type LevelProgress, type LevelsProgress, type PromotionDetails, type SeniorDutyBase } from '../domain/senior.js'
 import type { MemberRow } from '../domain/dataset.js'
+import {
+  CADET_PROTECTION_CONFIG,
+  basicCreditOf,
+  newAdultDueBy,
+  trainingValidUntil,
+  type TrainingEntry,
+} from '../domain/cadetProtection.js'
+import { addCalendarMonths } from '../domain/dates.js'
 import { LEVELS, MODERATED_LOOKUP, normalizeTaskName, type LevelId } from '../domain/constants/index.js'
-import type {
-  JsonLevelsProgress,
-  OrgInfo,
-  ReportMember,
-  TrainingSlice,
-} from './types.js'
+import type { JsonLevelsProgress, OrgInfo, ReportMember } from './types.js'
+
+export {
+  CADET_PROTECTION_CONFIG,
+  buildTrainingIndex,
+  type TlcRecord,
+  type TrainingEntry,
+} from '../domain/cadetProtection.js'
 
 export const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -71,71 +81,35 @@ export function unitInfoOf(orgs: ReadonlyMap<number, OrgInfo>, orgid: number): U
   }
 }
 
-// --- Training.txt index: Cadet Protection and TLC (v1 Index.html:832-882) ---
-
-export interface TlcRecord {
-  date: Date
-  label: string
-}
-
-export interface TrainingEntry {
-  basic: Date | null
-  advanced: Date | null
-  tlc: TlcRecord | null
-}
+// --- Cadet Protection and TLC ---
 
 /**
- * Course-name classification verbatim from v1 Index.html:840-856. The mirror
- * stores Completed only (no DateMod fallback; Training.txt DateMod is not an
- * allowlisted column in ingest/tables.ts), so undated rows do not count.
+ * TLC lasts 36 months from 1 Jan 2026 (CAPR 60-1 2.3.2.5.1). The year of warning
+ * and the year of grace are this app's own.
  */
-export function buildTrainingIndex(rows: readonly TrainingSlice[]): Map<number, TrainingEntry> {
-  const raw = new Map<number, { basic: Date[]; advanced: Date[]; tlc: TlcRecord[] }>()
-  for (const record of rows) {
-    const courseKey = record.typeCrs.replace(/\s+/g, ' ').trim().toLowerCase()
-    let courseType: 'basic' | 'advanced' | null = null
-    if (courseKey === 'cadet protection - basic course') courseType = 'basic'
-    if (courseKey === 'cadet protection - cadet course') courseType = 'basic'
-    if (courseKey === 'cadet protection - advanced course') courseType = 'advanced'
-    if (courseKey === 'cppt') courseType = 'basic'
-    const isTlc = /\btlc\b/.test(courseKey) || courseKey.includes('training leaders of cadets')
-    let tlcLabel: string | null = null
-    if (isTlc) {
-      if (courseKey.includes('on-demand') || courseKey.includes('on demand')) tlcLabel = 'TLC On-Demand'
-      else if (courseKey.includes('basic')) tlcLabel = 'TLC Basic'
-      else if (courseKey.includes('intermediate')) tlcLabel = 'TLC Intermediate'
-      else if (courseKey.includes('advanced')) tlcLabel = 'TLC Advanced'
-      else tlcLabel = 'TLC'
-    }
-    if (courseType === null && tlcLabel === null) continue
-    if (record.completed === null) continue
-    let entry = raw.get(record.capid)
-    if (entry === undefined) {
-      entry = { basic: [], advanced: [], tlc: [] }
-      raw.set(record.capid, entry)
-    }
-    if (courseType !== null) entry[courseType].push(record.completed)
-    if (tlcLabel !== null) entry.tlc.push({ date: record.completed, label: tlcLabel })
-  }
-
-  const out = new Map<number, TrainingEntry>()
-  for (const [capid, entry] of raw) {
-    const latest = (dates: Date[]): Date | null =>
-      dates.length === 0 ? null : dates.reduce((a, b) => (b > a ? b : a))
-    const latestTlc =
-      entry.tlc.length === 0 ? null : entry.tlc.reduce((a, b) => (b.date > a.date ? b : a))
-    out.set(capid, { basic: latest(entry.basic), advanced: latest(entry.advanced), tlc: latestTlc })
-  }
-  return out
-}
-
-/** CP renewal 365 days, due-soon 60 days (v1 Index.html:759-762 CADET_PROTECTION_CONFIG). */
-export const CADET_PROTECTION_CONFIG = { renewalDays: 365, dueSoonDays: 60 } as const
-
-/** TLC renewal 36 months, warning and grace 365 days (v1 Index.html:764-768 TLC_CONFIG). */
 export const TLC_CONFIG = { renewalMonths: 36, warningDays: 365, graceDays: 365 } as const
 
-export type CpCourseStatus = 'current' | 'due-soon' | 'overdue' | 'missing' | 'eligible' | 'not-required'
+/**
+ * Units that need two members with a current TLC: "every cadet and composite
+ * squadron or flight" (CAPR 60-1 2.3.2.5). A flight has no cadet or senior type
+ * in CAPWATCH, so cadets on its roster decide.
+ */
+export function requiresTlc(unit: UnitInfo, hasCadets: boolean): boolean {
+  if (unit.unitNum === '000' || unit.unitNum === '999') return false
+  if (/COMPOSITE|CADET/.test(unit.unitType)) return true
+  if (/SENIOR|GROUP|WING|REGION|NATIONAL/.test(unit.unitType)) return false
+  return hasCadets
+}
+
+export type CpCourseStatus =
+  | 'current'
+  | 'due-soon'
+  /** A new adult inside the first 60 days: see expirationDate for the day it is due. */
+  | 'due-by'
+  | 'overdue'
+  | 'missing'
+  | 'eligible'
+  | 'not-required'
 
 export interface CpCourse {
   id: 'basic' | 'advanced'
@@ -143,11 +117,14 @@ export interface CpCourse {
   required: boolean
   eligible: boolean
   lastCompleted: Date | null
+  /** When the course runs out, or for 'due-by' the last day to complete it. */
   expirationDate: Date | null
   daysRemaining: number | null
   daysText: string
   status: CpCourseStatus
   statusLabel: string
+  /** 'advanced' when a later Advanced course keeps Basic current (CAPR 60-2 3.2.4). */
+  renewedBy: 'basic' | 'advanced' | null
 }
 
 export interface CpStatus {
@@ -162,6 +139,7 @@ export interface CpStatus {
 const CP_STATUS_LABELS: Record<CpCourseStatus, string> = {
   current: 'Current',
   'due-soon': 'Due soon',
+  'due-by': 'Due by',
   overdue: 'Overdue',
   missing: 'Missing',
   eligible: 'Eligible',
@@ -175,17 +153,14 @@ function buildCpCourse(
   required: boolean,
   eligible: boolean,
   asOf: Date,
+  extra: { renewedBy?: 'basic' | 'advanced'; dueBy?: Date | null } = {},
 ): CpCourse {
   let status: CpCourseStatus = 'not-required'
-  let expirationDate: Date | null = null
-  let daysRemaining: number | null = null
-  if (lastCompleted !== null) {
-    expirationDate = new Date(lastCompleted)
-    expirationDate.setDate(expirationDate.getDate() + CADET_PROTECTION_CONFIG.renewalDays)
-    daysRemaining = daysUntilCeil(expirationDate, asOf)
-  }
+  const dueBy = lastCompleted === null && required ? (extra.dueBy ?? null) : null
+  const expirationDate = lastCompleted !== null ? trainingValidUntil(lastCompleted) : dueBy
+  const daysRemaining = daysUntilCeil(expirationDate, asOf)
   if (required) {
-    if (lastCompleted === null) status = 'missing'
+    if (lastCompleted === null) status = dueBy !== null ? 'due-by' : 'missing'
     else if (daysRemaining !== null && daysRemaining < 0) status = 'overdue'
     else if (daysRemaining !== null && daysRemaining <= CADET_PROTECTION_CONFIG.dueSoonDays)
       status = 'due-soon'
@@ -197,7 +172,7 @@ function buildCpCourse(
     daysRemaining === null
       ? 'N/A'
       : daysRemaining >= 0
-        ? `${daysRemaining} days remaining`
+        ? `${daysRemaining} days ${dueBy !== null ? 'to complete it' : 'remaining'}`
         : `${Math.abs(daysRemaining)} days overdue`
   return {
     id,
@@ -210,10 +185,15 @@ function buildCpCourse(
     daysText,
     status,
     statusLabel: CP_STATUS_LABELS[status],
+    renewedBy: lastCompleted === null ? null : (extra.renewedBy ?? id),
   }
 }
 
-/** Commander-tier duties that shift the CP requirement to the Advanced course (v1 Index.html:899-927). */
+/**
+ * Duties that need the Advanced course (CAPR 60-2 3.3.1; v1 Index.html:899-927).
+ * Encampment commanders, commandants of cadets and NCSA directors and deputies
+ * need it too, but activity roles are not in the duty file.
+ */
 export function isAdvancedCpDuty(
   dutyName: string,
   heldAtOrgid: number,
@@ -247,9 +227,9 @@ export function isAdvancedCpDuty(
 }
 
 /**
- * Cadet Protection compliance, port of v1 Index.html:884-1082. Age is the
- * compute-time 365.25-day age (age gates need only age; exact DOB stays
- * admin-gated per docs/ARCHITECTURE.md, PII posture).
+ * Cadet Protection compliance (CAPR 60-2 3.2, 3.3; v1 Index.html:884-1082). Age
+ * is the compute-time age (age gates need only age; exact DOB stays admin-gated
+ * per docs/ARCHITECTURE.md, PII posture).
  */
 export function getCadetProtectionStatus(
   member: ReportMember,
@@ -260,20 +240,27 @@ export function getCadetProtectionStatus(
   const age = member.ageAsofCompute
   const isCadet = member.isCadetScope
   const isSenior = member.isSeniorScope
-  const basicRequired = isSenior || (isCadet && age !== null && age >= 18)
-  const basicEligible = isCadet && age !== null && age >= 17
+  const { cadetRequiredAge, cadetEligibleAge } = CADET_PROTECTION_CONFIG
+  const basicRequired = isSenior || (isCadet && age !== null && age >= cadetRequiredAge)
+  const basicEligible = isCadet && age !== null && age >= cadetEligibleAge
   const completion = training.get(member.capid)
   const effectiveBasicRequired = basicRequired && !advancedRequired
   const effectiveBasicEligible = basicEligible && !advancedRequired
 
   const basicLabel = isCadet ? 'Cadet Protection - Cadet Course' : 'Cadet Protection - Basic Course'
+  const credit = basicCreditOf(completion)
   const basic = buildCpCourse(
     'basic',
     basicLabel,
-    completion?.basic ?? null,
+    credit?.date ?? null,
     effectiveBasicRequired,
     effectiveBasicEligible,
     asOf,
+    {
+      ...(credit !== null ? { renewedBy: credit.renewedBy } : {}),
+      // Adults have 60 days from joining (CAPR 60-2 3.2.3). Cadets finish before they turn 18.
+      dueBy: isSenior ? newAdultDueBy(member.joined, asOf) : null,
+    },
   )
   const advanced = buildCpCourse(
     'advanced',
@@ -287,7 +274,7 @@ export function getCadetProtectionStatus(
   const isCompliant =
     requiredCourses.length === 0
       ? true
-      : requiredCourses.every(c => c.status === 'current' || c.status === 'due-soon')
+      : requiredCourses.every(c => ['current', 'due-soon', 'due-by'].includes(c.status))
   return {
     age,
     basic,
@@ -319,8 +306,7 @@ export function getTlcStatus(
 ): TlcStatus | null {
   const tlcRecord = training.get(capid)?.tlc ?? null
   if (tlcRecord === null) return null
-  const expirationDate = new Date(tlcRecord.date)
-  expirationDate.setMonth(expirationDate.getMonth() + TLC_CONFIG.renewalMonths)
+  const expirationDate = addCalendarMonths(tlcRecord.date, TLC_CONFIG.renewalMonths)
   const daysRemaining = daysUntilCeil(expirationDate, asOf)
   if (daysRemaining === null || daysRemaining < -TLC_CONFIG.graceDays) return null
   let status: TlcStatusKey = 'current'
@@ -381,9 +367,9 @@ export function reviveLevelsProgress(lp: JsonLevelsProgress | null | undefined):
 
 /**
  * Re-run getPromotionDetails against the corrected PROMOTION_RULES with
- * request-time now, from the stored detail->senior payload. Time gates (TIG,
- * duty months, membership months) move with asOf; level status only changes
- * at ingest.
+ * request-time now, from the stored detail->senior payload. Time gates (time in
+ * grade, membership months) move with asOf; level status only changes at
+ * ingest.
  */
 export function promotionDetailsNow(m: ReportMember, asOf: Date): PromotionDetails | null {
   if (!m.isSeniorScope) return null
@@ -418,5 +404,5 @@ export function promotionDetailsNow(m: ReportMember, asOf: Date): PromotionDetai
   const currentLevel =
     m.seniorCurrentLevelNum ??
     (m.currentLevel !== null ? Number.parseInt(m.currentLevel.replace('Level ', ''), 10) || 0 : 0)
-  return getPromotionDetails(memberRow, duties, progress, currentLevel, asOf)
+  return getPromotionDetails(memberRow, duties, progress, currentLevel, asOf, m.ageAsofCompute)
 }

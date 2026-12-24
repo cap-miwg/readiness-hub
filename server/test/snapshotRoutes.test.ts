@@ -12,10 +12,11 @@ vi.mock('../src/db/pool.js', () => ({ pool: {
   query: outsideQuery,
   connect: async () => ({ query: snapshotQuery, release }),
 } }))
-vi.mock('../src/auth/guard.js', () => ({ requireAuth: async () => {} }))
+vi.mock('../src/auth/guard.js', () => ({ requireAuth: async () => {}, requireAdmin: async () => {} }))
 const { registerMetaRoutes } = await import('../src/api/meta.js')
 const { registerFindingsRoutes } = await import('../src/api/findings.js')
 const { registerOrgRoutes } = await import('../src/api/orgs.js')
+const { registerBoardRoutes } = await import('../src/api/board.js')
 
 function resultsFor(sql: string) {
   if (sql.includes('FROM org_closure')) return [{ ancestor_orgid: 100, descendant_orgid: 100, depth: 0 }, { ancestor_orgid: 100, descendant_orgid: -1, depth: 1 }]
@@ -35,7 +36,7 @@ afterEach(async () => {
 })
 
 describe('core dataset routes', () => {
-  it.each(['/api/meta', '/api/orgs', '/api/orgs/100/findings', '/api/orgs/100/overview', '/api/orgs/100/es', '/api/orgs/100/orgchart', '/api/orgs/100/adoption'])(
+  it.each(['/api/meta', '/api/orgs', '/api/orgs/100/findings', '/api/board/100', '/api/orgs/100/es', '/api/orgs/100/orgchart', '/api/orgs/100/adoption'])(
     '%s keeps every scope and payload read on the same snapshot connection', async url => {
       snapshotQuery.mockImplementation(async (sql: string) => ({ rows: resultsFor(sql) }))
       const app = Fastify()
@@ -43,6 +44,7 @@ describe('core dataset routes', () => {
       registerMetaRoutes(app)
       registerFindingsRoutes(app)
       registerOrgRoutes(app)
+      registerBoardRoutes(app)
       const res = await app.inject(url)
       expect(res.statusCode).toBe(200)
       expect(outsideQuery).not.toHaveBeenCalled()

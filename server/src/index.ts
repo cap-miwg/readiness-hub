@@ -3,6 +3,8 @@ import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import fastifyMultipart from '@fastify/multipart'
 import path from 'node:path'
+import { createGzip, gzipSync } from 'node:zlib'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { config } from './config.js'
@@ -49,6 +51,30 @@ async function main() {
   await app.register(fastifyCookie, { secret: config.SESSION_SECRET })
   await app.register(fastifyMultipart, {
     limits: { fileSize: 250 * 1024 * 1024, files: 1 },
+  })
+
+  // The pages load nothing from anywhere else, so the browser can hold them to it.
+  const policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com"
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('content-security-policy', policy).header('x-content-type-options', 'nosniff').header('referrer-policy', 'same-origin').header('permissions-policy', 'camera=(), microphone=(), geolocation=()')
+    if (config.BASE_URL.startsWith('https')) reply.header('strict-transport-security', 'max-age=31536000')
+    // Member records never sit in a shared or disk cache.
+    if (req.url.startsWith('/api')) reply.header('cache-control', 'no-store')
+  })
+  // Half the visits are phones at a meeting: send text compressed.
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) || reply.hasHeader('content-encoding') || reply.statusCode !== 200) return payload
+    if (!/json|javascript|css|html|svg/.test(String(reply.getHeader('content-type') ?? ''))) return payload
+    if (typeof payload === 'string' && payload.length > 1400) {
+      const body = gzipSync(payload)
+      reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').header('content-length', body.length)
+      return body
+    }
+    if (payload instanceof Readable && req.method === 'GET') {
+      reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').removeHeader('content-length')
+      return payload.pipe(createGzip())
+    }
+    return payload
   })
 
   app.get('/healthz', async () => {

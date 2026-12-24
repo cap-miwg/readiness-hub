@@ -9,10 +9,18 @@
  */
 
 import v1 from './v1-constants.json' with { type: 'json' }
+import {
+  ADDED_REQUIREMENT_KEYS,
+  AEROSPACE_MODULE_TASK_CHANGES,
+  CADET_LABEL_CHANGES,
+  CADET_REQUIREMENT_CHANGES,
+  LEADERSHIP_MODULE_TASK_CHANGES,
+} from './ruleOverrides.js'
 
 /**
- * Every requirement key the cadet promotion model uses, in the order of
- * CADET_REQUIREMENT_LABELS (ConfigConstants.html:539-572).
+ * Every requirement key the cadet promotion model uses: the extracted keys in
+ * the order of CADET_REQUIREMENT_LABELS (ConfigConstants.html:539-572), then
+ * the keys the override layer adds (ruleOverrides.ts).
  */
 export const REQUIREMENT_KEYS = [
   'timeInGrade',
@@ -44,6 +52,7 @@ export const REQUIREMENT_KEYS = [
   'spaatzJOFExam',
   'spaatzEssay',
   'spaatzCFA',
+  ...ADDED_REQUIREMENT_KEYS,
 ] as const
 
 export type RequirementKey = (typeof REQUIREMENT_KEYS)[number]
@@ -78,7 +87,7 @@ function intKeyMap<V, R>(
 /** Consistency guard: the typed key union must match the extracted labels. */
 {
   const labelKeys = Object.keys(v1.CADET_REQUIREMENT_LABELS)
-  if (labelKeys.length !== REQUIREMENT_KEYS.length) {
+  if (labelKeys.length + ADDED_REQUIREMENT_KEYS.length !== REQUIREMENT_KEYS.length) {
     throw new Error('CADET_REQUIREMENT_LABELS key count drifted from REQUIREMENT_KEYS')
   }
   for (const k of labelKeys) asRequirementKey(k, 'CADET_REQUIREMENT_LABELS')
@@ -99,18 +108,28 @@ export const CADET_TIME_IN_GRADE_DAYS: number = v1.CADET_TIME_IN_GRADE_DAYS
 /** 80 percent minimum passing score, ConfigConstants.html:536. */
 export const CADET_MIN_TEST_SCORE: number = v1.CADET_MIN_TEST_SCORE
 
-/** Requirement keys checked per CadetAchvID (ConfigConstants.html:580-675). */
-export const CADET_ACHIEVEMENT_REQUIREMENTS: ReadonlyMap<number, readonly RequirementKey[]> =
-  intKeyMap(v1.CADET_ACHIEVEMENT_REQUIREMENTS, 'CADET_ACHIEVEMENT_REQUIREMENTS', keys =>
-    keys.map(k => asRequirementKey(k, 'CADET_ACHIEVEMENT_REQUIREMENTS')),
-  )
+/**
+ * Requirement keys checked per CadetAchvID (ConfigConstants.html:580-675), with
+ * the corrections in ruleOverrides.ts CADET_REQUIREMENT_CHANGES. Added keys
+ * lead the list, next to the other academic work.
+ */
+export const CADET_ACHIEVEMENT_REQUIREMENTS: ReadonlyMap<number, readonly RequirementKey[]> = new Map(
+  [
+    ...intKeyMap(v1.CADET_ACHIEVEMENT_REQUIREMENTS, 'CADET_ACHIEVEMENT_REQUIREMENTS', keys => keys),
+  ].map(([id, extracted]) => {
+    const change = CADET_REQUIREMENT_CHANGES[id]
+    const [first, ...rest] = extracted.filter(k => change?.remove?.includes(k) !== true)
+    const keys = [...(first !== undefined ? [first] : []), ...(change?.add ?? []), ...rest]
+    return [id, keys.map(k => asRequirementKey(k, 'CADET_ACHIEVEMENT_REQUIREMENTS'))] as const
+  }),
+)
 
 /** Fallback requirement set for unmapped ids (ConfigConstants.html:575-577). */
 export const CADET_DEFAULT_REQUIREMENTS: readonly RequirementKey[] =
   v1.CADET_DEFAULT_REQUIREMENTS.map(k => asRequirementKey(k, 'CADET_DEFAULT_REQUIREMENTS'))
 
 /** UI label per requirement key; physicalFitness splits early (achv 1-3) vs standard. */
-export const CADET_REQUIREMENT_LABELS = v1.CADET_REQUIREMENT_LABELS
+export const CADET_REQUIREMENT_LABELS = { ...v1.CADET_REQUIREMENT_LABELS, ...CADET_LABEL_CHANGES }
 
 // --- Per-achievement PL_MemberTaskCredit task maps (CadetAchvID -> TaskID) ---
 
@@ -156,7 +175,7 @@ export const CADET_SDA_PRESENTATION_TASKS: ReadonlyMap<number, number> =
     toInt(v, 'CADET_SDA_PRESENTATION_TASKS'),
   )
 
-/** ConfigConstants.html:835. Any one writing assignment satisfies the requirement. */
+/** ConfigConstants.html:835. One per achievement, no type repeated: see SDA_WRITING_ORDER. */
 export const CADET_SDA_WRITING_TASKS: readonly number[] =
   v1.CADET_SDA_WRITING_TASKS.map(v => toInt(v, 'CADET_SDA_WRITING_TASKS'))
 
@@ -172,13 +191,26 @@ export const CADET_ACHIEVEMENT_PATH_IDS: ReadonlyMap<number, number> =
     toInt(v, 'CADET_ACHIEVEMENT_PATH_IDS'),
   )
 
+function withTaskChanges(
+  extracted: ReadonlyMap<number, readonly number[]>,
+  changes: Readonly<Record<number, readonly number[]>>,
+): ReadonlyMap<number, readonly number[]> {
+  const out = new Map(extracted)
+  for (const [id, tasks] of Object.entries(changes)) out.set(Number(id), tasks)
+  return out
+}
+
 /**
  * CadetAchvID -> Cadet Interactive leadership module TaskIDs; CadetAchvID 15+
  * lists Learn to Lead chapter tasks instead (ConfigConstants.html:867-886).
+ * The chapter test alternatives are LEADERSHIP_CHAPTER_TEST_TASKS.
  */
 export const ACHIEVEMENT_LEADERSHIP_MODULE_TASKS: ReadonlyMap<number, readonly number[]> =
-  intKeyMap(v1.ACHIEVEMENT_LEADERSHIP_MODULE_TASKS, 'ACHIEVEMENT_LEADERSHIP_MODULE_TASKS', arr =>
-    arr.map(v => toInt(v, 'ACHIEVEMENT_LEADERSHIP_MODULE_TASKS')),
+  withTaskChanges(
+    intKeyMap(v1.ACHIEVEMENT_LEADERSHIP_MODULE_TASKS, 'ACHIEVEMENT_LEADERSHIP_MODULE_TASKS', arr =>
+      arr.map(v => toInt(v, 'ACHIEVEMENT_LEADERSHIP_MODULE_TASKS')),
+    ),
+    LEADERSHIP_MODULE_TASK_CHANGES,
   )
 
 export interface AerospaceDimensionsModule {
@@ -200,12 +232,15 @@ export const AEROSPACE_DIMENSIONS_MODULES: readonly AerospaceDimensionsModule[] 
 /**
  * CadetAchvID -> aerospace module TaskIDs, derived from the modules list plus
  * the Journey of Flight overrides for CadetAchvIDs 11, 17, 18, 19
- * (ConfigConstants.html:900-911). The extraction evaluated the overrides, so
- * the JSON already contains all 11 entries.
+ * (ConfigConstants.html:900-911), plus CadetAchvIDs 12 and 13 from
+ * ruleOverrides.ts.
  */
 export const ACHIEVEMENT_AEROSPACE_MODULE_TASKS: ReadonlyMap<number, readonly number[]> =
-  intKeyMap(v1.ACHIEVEMENT_AEROSPACE_MODULE_TASKS, 'ACHIEVEMENT_AEROSPACE_MODULE_TASKS', arr =>
-    arr.map(v => toInt(v, 'ACHIEVEMENT_AEROSPACE_MODULE_TASKS')),
+  withTaskChanges(
+    intKeyMap(v1.ACHIEVEMENT_AEROSPACE_MODULE_TASKS, 'ACHIEVEMENT_AEROSPACE_MODULE_TASKS', arr =>
+      arr.map(v => toInt(v, 'ACHIEVEMENT_AEROSPACE_MODULE_TASKS')),
+    ),
+    AEROSPACE_MODULE_TASK_CHANGES,
   )
 
 // --- Achievement identity, naming, phases ---

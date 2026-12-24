@@ -21,8 +21,8 @@ services:
       context: .
       args:
         # Keeps the web bundle's baked-in version in step with the server.
-        APP_VERSION: ${APP_VERSION:-2.0.0-dev}
-    image: readiness-hub:v2
+        APP_VERSION: ${APP_VERSION:-3.0.0-dev}
+    image: ${HUB_IMAGE:-readiness-hub:v3}
     restart: unless-stopped
     depends_on:
       db:
@@ -43,10 +43,13 @@ services:
       ESERVICES_PASSWORD: ${ESERVICES_PASSWORD:-}
       CAPWATCH_FETCH_CRON: ${CAPWATCH_FETCH_CRON:-}
       DEV_ALLOW_REAL_INGEST: ${DEV_ALLOW_REAL_INGEST:-}
-      # Mount your official logo (Brand Portal asset) and point this at it,
-      # e.g. via a docker-compose.override.yml volume. Unset = placeholder.
-      BRAND_LOGO_FILE: ${BRAND_LOGO_FILE:-}
+      # Official CAP logo files from the Brand Portal, mounted from ./brand.
+      # The repo never ships them; without them the name appears as text.
+      BRAND_LOGO_FILE: /brand/logo.svg
+      BRAND_LOGO_WHITE_FILE: /brand/logo-white.png
       TZ: ${TZ:-America/New_York}
+    volumes:
+      - ./brand:/brand:ro
     ports:
       # Bound to localhost by default. To serve the network, change the bind
       # address AND switch to AUTH_MODE=google behind TLS (see DEPLOYMENT.md).

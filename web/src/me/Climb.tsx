@@ -9,8 +9,9 @@ const PHASES = [
   { n: 'III', name: 'Command', from: 10, to: 14 }, { n: 'IV', name: 'Executive', from: 14, to: 20 },
 ]
 
-/** The whole cadet program as one climb. The aircraft is where you are today. */
-export function Climb({ path, width: W, height: H }: { path: CadetPath; width: number; height: number }) {
+/** Where each of the 21 steps sits in the sky, shared by one cadet's climb and a whole unit's. */
+export function course(width: number, H: number) {
+  const W = Math.max(320, width)
   const small = W < 760
   const left = small ? 18 : Math.max(48, (W - 1240) / 2 + 30), right = small ? 26 : Math.max(70, (W - 1240) / 2 + 50)
   const ground = H - (small ? 46 : 64)
@@ -19,8 +20,14 @@ export function Climb({ path, width: W, height: H }: { path: CadetPath; width: n
     const t = i / 21
     return { x: left + t * (W - left - right), y: ground - 26 - (ground - 26 - top) * Math.pow(t, small ? 1.4 : 2) }
   }
-  const here = path.steps.filter(s => s.state === 'done').length
   const line = (a: number, b: number) => Array.from({ length: (b - a) * 6 + 1 }, (_, k) => { const p = at(a + k / 6); return `${k ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}` }).join('')
+  return { small, ground, at, line }
+}
+
+/** The whole cadet program as one climb. The aircraft is where you are today. */
+export function Climb({ path, width: W, height: H }: { path: CadetPath; width: number; height: number }) {
+  const { small, ground, at, line } = course(W, H)
+  const here = path.steps.filter(s => s.state === 'done').length
   const p = at(here), q = at(Math.min(21, here + 1)), o = at(Math.max(0, here - 1))
   const angle = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI
   const plane = small ? 78 : 164
@@ -36,39 +43,50 @@ export function Climb({ path, width: W, height: H }: { path: CadetPath; width: n
         const r = s.milestone ? (small ? 6 : 9) : small ? 3.4 : 5
         return <g key={s.id}><title>{`${s.name}, ${s.grade}${s.approved ? `, ${day(s.approved)}` : ''}`}</title><circle cx={c.x} cy={c.y} r={r} fill={done ? '#fff' : '#1c4fae'} stroke={done ? '#001871' : '#fff'} strokeWidth={s.milestone ? 3 : 2} /></g>
       })}
-      {path.steps.filter(s => s.milestone).map(s => {
-        const c = at(s.id)
-        const w = small ? 34 : 66, h = w * 0.273
-        const flip = s.id === 21
-        const eaker = s.id === 20
-        const x = eaker ? c.x - w - (small ? 10 : 20) : small && flip ? Math.min(c.x - w / 2, W - w - 6) : c.x - w / 2
-        const y = eaker ? c.y - h / 2 - (small ? 6 : 8) : c.y - (small ? 24 : 46)
-        const lit = s.state === 'done'
-        let sx = x
-        return (
-          <g key={s.id} opacity={lit ? 1 : 0.92}>
-            <rect x={x - 1.5} y={y - 1.5} width={w + 3} height={h + 3} fill="#fff" />
-            {RIBBON_ART[s.ribbon!]!.map(([color, sw], i) => { const r = <rect key={i} x={sx} y={y} width={(sw * w) / 100 + 0.2} height={h} fill={color} />; sx += (sw * w) / 100; return r })}
-            {!small && <text x={x + w / 2} y={y - 10} textAnchor="middle" className="c-label">{SHORT[s.id]}</text>}
-          </g>
-        )
-      })}
+      <Milestones W={W} H={H} earned={here} />
       <Aircraft x={Math.max(p.x, plane / 2 + 6)} y={p.y - (small ? 9 : 20)} width={plane} angle={Math.max(-26, angle * 0.75)} />
-      {PHASES.map(ph => {
-        const a = at(ph.from).x, b = at(ph.to).x
-        const on = path.phase !== null && PHASES[path.phase - 1] === ph
-        return (
-          <g key={ph.n} className={on ? 'phase on' : 'phase'}>
-            <rect x={a + 3} y={ground + (small ? 10 : 14)} width={b - a - 6} height={on ? 7 : 4} rx="2" />
-            <text x={a + 4} y={ground + (small ? 34 : 44)}>{small && !on ? ph.n : `Phase ${ph.n}`}{!small && <tspan dx="7">{ph.name}</tspan>}</text>
-          </g>
-        )
-      })}
+      <PhaseBar W={W} H={H} now={path.phase} />
     </svg>
   )
 }
 
-function Clouds({ W, H }: { W: number; H: number }) {
+const MARKS = [{ id: 4, ribbon: 'wright' }, { id: 10, ribbon: 'mitchell' }, { id: 14, ribbon: 'earhart' }, { id: 20, ribbon: 'eaker' }, { id: 21, ribbon: 'spaatz' }]
+/** The five milestone ribbons along the climb. */
+export function Milestones({ W, H, earned, below }: { W: number; H: number; earned: number; below?: boolean }) {
+  const { small, at } = course(W, H)
+  return <>{MARKS.map(s => {
+        const c = at(s.id)
+        const w = small ? 34 : 66, h = w * 0.273
+        const flip = s.id === 21
+        const eaker = s.id === 20
+        const x = below ? c.x - w / 2 : eaker ? c.x - w - (small ? 10 : 20) : small && flip ? Math.min(c.x - w / 2, W - w - 6) : c.x - w / 2
+        const y = below ? c.y + (small ? 11 : 15) : eaker ? c.y - h / 2 - (small ? 6 : 8) : c.y - (small ? 24 : 46)
+        const lit = s.id <= earned
+        let sx = x
+        return (
+          <g key={s.id} opacity={lit ? 1 : 0.92}><title>{SHORT[s.id]}</title>
+            <rect x={x - 1.5} y={y - 1.5} width={w + 3} height={h + 3} fill="#fff" />
+            {RIBBON_ART[s.ribbon]!.map(([color, sw], i) => { const r = <rect key={i} x={sx} y={y} width={(sw * w) / 100 + 0.2} height={h} fill={color} />; sx += (sw * w) / 100; return r })}
+            {!small && !below && <text x={x + w / 2} y={y - 10} textAnchor="middle" className="c-label">{SHORT[s.id]}</text>}
+          </g>
+        )
+  })}</>
+}
+
+export function PhaseBar({ W, H, now }: { W: number; H: number; now: number | null }) {
+  const { small, ground, at } = course(W, H)
+  return <>{PHASES.map((ph, i) => {
+    const a = at(ph.from).x, b = at(ph.to).x, on = now === i + 1
+    return (
+      <g key={ph.n} className={on ? 'phase on' : 'phase'}>
+        <rect x={a + 3} y={ground + (small ? 10 : 14)} width={b - a - 6} height={on ? 7 : 4} rx="2" />
+        <text x={a + 4} y={ground + (small ? 34 : 44)}>{small && !on ? ph.n : `Phase ${ph.n}`}{!small && <tspan dx="7">{ph.name}</tspan>}</text>
+      </g>
+    )
+  })}</>
+}
+
+export function Clouds({ W, H }: { W: number; H: number }) {
   const puff = (x: number, y: number, s: number, o: number, k: number) => (
     <path key={k} transform={`translate(${x} ${y}) scale(${s})`} opacity={o} fill="#fff"
       d="M0 40C-14 40 -16 22 -2 20 -2 6 18 0 28 10 36 -6 64 -6 70 12 84 6 98 16 94 28 106 30 104 40 94 40Z" />

@@ -698,7 +698,8 @@ export interface MemberLevelDetailResponse {
   name: string
   status: LevelStatus
   approvalStatus: LevelApproval
-  percent: number
+  /** Null for an unfinished Level II part when the member's path is not on record. */
+  percent: number | null
   totalComp: number
   totalReq: number
   /** ISO yyyy-mm-dd completion date; null when not completed. */
@@ -791,7 +792,7 @@ export interface CadetRequirementItem {
 export interface MemberAchievementDetailResponse {
   capid: number
   achievementId: number
-  /** Public achievement number, or the raw id for a milestone; null for id 0. */
+  /** CAP's number for the achievement, 1 to 16; null for a milestone award, which has none. */
   publicNumber: number | null
   /** Display name, e.g. "Achievement 5 (Rickenbacker)" or "Billy Mitchell". */
   name: string

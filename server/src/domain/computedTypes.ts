@@ -63,9 +63,9 @@ export interface CadetStateFacts {
   /** Achievement 21 approved: state is SPAATZ_COMPLETE regardless of asOf. */
   spaatzComplete: boolean
   /**
-   * Every controllable requirement for the next achievement was complete at
-   * compute time (controllable = not activeParticipation / cadetOath /
-   * timeInGrade, v1 ServicesCadetDataService.html:777-783).
+   * Every requirement the cadet controls for the next achievement was complete
+   * at compute time (RequirementStatus.owner 'cadet'). What leaders confirm at
+   * the promotion review is not counted here.
    */
   reqsReady: boolean
   /**
@@ -75,8 +75,19 @@ export interface CadetStateFacts {
    */
   hfzCounted: boolean
   hfzValidUntil: string | null
-  /** Effective promotion date + 56 days; null when no effective date resolves. */
+  /** The day time in grade is met; null when no effective date resolves. */
   tigEligibleOn: string | null
+  /**
+   * No time in grade applies to this step: Achievement 1 and Spaatz (CAPR 60-1
+   * 5.6.2). Absent on rows computed before this fact existed.
+   */
+  noWait?: boolean
+  /**
+   * Set for a cadet 18 or over whose Cadet Protection training counted toward
+   * reqsReady: once the date passes, read-time derivation degrades reqsReady
+   * (CAPR 60-2 3.2.3). Null or absent when it did not count.
+   */
+  protectionValidUntil?: string | null
   /** Completed count of the 3 hard requirement groups (leadership / fitness / aerospace). */
   hardDone: number
   controllableDone: number
@@ -133,9 +144,9 @@ export interface ComputedMemberRow {
   expiration: Date | null
   rankDate: Date | null
   dobYear: number | null
-  /** Age at compute time, 365.25-day years (v1 parity); null without DOB. */
+  /** Age at compute time, from the birthday itself; null without DOB. */
   ageAsofCompute: number | null
-  /** Senior dashboard scope: type SENIOR or LIFE (v1 ServicesDataService.html:314-321). */
+  /** Senior dashboard scope: SENIOR, LIFE and FIFTY YEAR (CAPR 39-2 3.1, 3.3). */
   isSeniorScope: boolean
   /** Cadet dashboard scope: type CADET. */
   isCadetScope: boolean
@@ -148,22 +159,22 @@ export interface ComputedMemberRow {
    * time remains: null while a non-time requirement (level, duty assignment,
    * cadet controllable requirement) is outstanding. A past date means eligible
    * now: timeSensitive.isPromotableNow(promotableOn, asOf).
-   * Senior duty-months gaps are estimated with v1's 30.44-day month.
    */
   promotableOn: Date | null
   /** Senior TIG-met date: RankDate + required TIG months (PromotionDetails.eligibleDate). */
   tigEligibleOn: Date | null
   /** Cadet next CadetAchvID (currentAchievement + 1); null past Spaatz. */
   nextAchvId: number | null
+  /** CAP's own number for that step, 1 to 16; null for the five milestone awards. */
   nextAchvPublicNumber: number | null
   cadetStateFacts: CadetStateFacts | null
-  /** Cadet TIG-met date: effective promotion date + 56 days. */
+  /** The day a cadet's time in grade is met, with the wait that applies to the step. */
   tigCompleteOn: Date | null
-  /** HFZ credit window end (DateTaken + 180 days) when a window record exists. */
+  /** Fitness credit window end (DateTaken + 180 days); null when none counts or the next step is Spaatz. */
   hfzValidUntil: Date | null
   /** Cadet: effective date of the current achievement (approval date, rank-date fallback). Senior: RankDate. */
   lastPromotionOn: Date | null
-  /** Cadet phase number as text ('1'..'4'); null when phase 0 or senior. */
+  /** Phase the cadet is working in, as text ('1'..'4'); null for seniors. */
   phase: string | null
   /** Cadet: earned honor credit on at least one approved achievement. Null for seniors. */
   honorCredit: boolean | null
@@ -180,8 +191,8 @@ export interface ComputedMemberDutyRow {
   asst: boolean
   heldAtOrgid: number
   /**
-   * CAPWATCH FunctArea when present, else the DUTY_TO_TRACK_MAP derivation
-   * (docs/ARCHITECTURE.md, Compute: Functional Area materialized from the map).
+   * CAPWATCH FunctArea when present, else the duty's specialty track
+   * (domain/dutyTrack.ts).
    */
   functArea: string | null
   lvl: string | null

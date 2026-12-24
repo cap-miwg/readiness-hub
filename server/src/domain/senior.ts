@@ -13,21 +13,18 @@ import type {
   PlPathRow,
 } from './dataset.js'
 import {
-  DUTY_TO_TRACK_MAP,
   LEVELS,
+  LEVEL2_TASK_TRACKS,
   LEVEL2_TRACK_CHOICES,
   LEVEL_DISPLAY_MAP,
   PROMOTION_RULES,
   normalizeRank,
   type LevelId,
+  type PromotionRule,
 } from './constants/index.js'
-
-// v1 Index.html:672 approximates a month as 30.44 days for all TIG and duty-duration arithmetic.
-const MS_PER_MONTH = 1000 * 60 * 60 * 24 * 30.44
-
-function monthsBetween(from: Date, to: Date): number {
-  return Math.floor(Math.abs(to.getTime() - from.getTime()) / MS_PER_MONTH)
-}
+import { addCalendarMonths, ageOn, wholeMonthsBetween } from './dates.js'
+import { isSameTrack, missingTrackFor, trackHasDuties, tracksForDuty } from './dutyTrack.js'
+import { classifyMemberType } from './orgStats.js'
 
 /**
  * Level id -> PL_Paths PathID, by PathName substring match with fallback
@@ -79,7 +76,12 @@ export type LevelStatus = 'not-started' | 'in-progress' | 'ready' | 'pending' | 
 export type LevelApproval = 'approved' | 'pending' | 'disapproved' | 'ready' | null
 
 export interface LevelProgress {
-  percent: number
+  /**
+   * Null for an unfinished Level II part when the member's path is not on
+   * record: the four paths ask for different modules, so any figure would be a
+   * guess (CAPR 40-1 7.1). totalReq and totalComp are 0 in that case.
+   */
+  percent: number | null
   status: LevelStatus
   approvalStatus: LevelApproval
   date: Date | null
@@ -87,6 +89,8 @@ export interface LevelProgress {
   totalReq: number
   totalComp: number
   legacy: boolean
+  /** Level II only: CADET, MILITARY, NEW or PROFESSIONAL; null when not on record. */
+  path?: string | null
 }
 
 export type LevelsProgress = Record<LevelId, LevelProgress>
@@ -126,6 +130,11 @@ export type LevelsDetail = Record<LevelId, LevelGroupDetail[]>
  * 27 disapproved), and legacy SeniorLevel awards
  * (v1 ServicesDataService.html:35-122).
  *
+ * Level II has four alternative paths (CAPR 40-1 7.1, Attachment 4). Only the
+ * groups on the member's own path are counted. eServices credits the other
+ * groups by itself the day the member picks a path, so counting them would show
+ * progress nobody made.
+ *
  * With options.detail, also returns the per-group/per-task breakdown for every
  * level. The summary return shape is unchanged for existing callers; detail is
  * an additive optional field.
@@ -146,19 +155,30 @@ export function calculateLevelsProgress(
     ? new Set(taskCredits.filter(c => c.statusId === 8).map(c => c.taskId))
     : null
 
+  const level2Path = determineLevel2Track(taskCredits)
+  const onPath = (taskId: number): boolean => {
+    const paths = LEVEL2_TASK_TRACKS.get(taskId) ?? ['ALL']
+    return level2Path === null || paths.includes('ALL') || paths.includes(level2Path)
+  }
+
   const progress = {} as LevelsProgress
   for (const def of LEVELS) {
+    const isLevel2 = def.baseLevel === 2
     const pathId = levelPathMap.get(def.id) ?? null
     let totalReq = 0
     let totalComp = 0
     const groupDetails: LevelGroupDetail[] = []
     if (pathId !== null) {
       for (const group of dataset.plGroupsByPathId.get(pathId) ?? []) {
-        const req = group.numberOfRequiredTasks
-        // Zero-requirement groups are extra credit, not counted (v1 ServicesDataService.html:49).
+        const groupTaskIds = dataset.plTaskIdsByGroupId.get(group.groupId)
+        const onPathCount =
+          isLevel2 && groupTaskIds !== undefined
+            ? [...groupTaskIds].filter(onPath).length
+            : Number.POSITIVE_INFINITY
+        const req = Math.min(group.numberOfRequiredTasks, onPathCount)
+        // Zero-requirement groups are extra credit (v1 ServicesDataService.html:49) or another path's.
         if (req === 0) continue
         totalReq += req
-        const groupTaskIds = dataset.plTaskIdsByGroupId.get(group.groupId)
         const comp =
           groupTaskIds === undefined
             ? 0
@@ -168,6 +188,7 @@ export function calculateLevelsProgress(
           const tasks: LevelTaskDetail[] = []
           if (groupTaskIds !== undefined) {
             for (const taskId of groupTaskIds) {
+              if (isLevel2 && !onPath(taskId) && !completedTaskIds.has(taskId)) continue
               const t = dataset.plTasksById.get(taskId)
               tasks.push({
                 taskId,
@@ -189,7 +210,7 @@ export function calculateLevelsProgress(
     }
     if (detail !== undefined) detail[def.id] = groupDetails
 
-    let percent = totalReq > 0 ? Math.round((totalComp / totalReq) * 100) : 0
+    let percent: number | null = totalReq > 0 ? Math.round((totalComp / totalReq) * 100) : 0
     const legacyEntry =
       def.legacyKey !== undefined ? legacyLevels.find(sl => sl.lvl === def.legacyKey) : undefined
     const creditsForPath = pathId !== null ? pathCredits.filter(pc => pc.pathId === pathId) : []
@@ -206,6 +227,12 @@ export function calculateLevelsProgress(
       approvalStatus = 'approved'
       date = legacyEntry !== undefined ? legacyEntry.completed : (approvedCredit?.completed ?? null)
       percent = 100
+    } else if (isLevel2 && level2Path === null) {
+      status = pendingCredit !== undefined ? 'pending' : totalComp > 0 ? 'in-progress' : 'not-started'
+      approvalStatus = pendingCredit !== undefined ? 'pending' : null
+      percent = null
+      totalReq = 0
+      totalComp = 0
     } else if (percent >= 100) {
       if (pendingCredit !== undefined || disapprovedCredit !== undefined) {
         status = 'pending'
@@ -228,6 +255,7 @@ export function calculateLevelsProgress(
       totalReq,
       totalComp,
       legacy: legacyEntry !== undefined,
+      ...(isLevel2 ? { path: level2Path } : {}),
     }
   }
 
@@ -329,45 +357,34 @@ export function buildSeniorAwards(dataset: Dataset, capid: number): SeniorAwardI
 }
 
 /**
- * Duty/track discrepancy warnings via DUTY_TO_TRACK_MAP
- * (v1 ServicesDataService.html:276-308): a duty whose mapped track the member
- * is not enrolled in, and a NONE-level track with no mapped duty held.
+ * Duty and track suggestions (v1 ServicesDataService.html:276-308, matching now
+ * in domain/dutyTrack.ts): a duty whose track the member is not enrolled in,
+ * and an unrated track with no duty that uses it. Advice, not a requirement
+ * (CAPR 40-1 7.1.3). currentLevel keeps the Command track quiet below Level III.
  */
 export function applyDutyTrackWarnings(
   duties: readonly SeniorDutyBase[],
   tracks: readonly SeniorTrackBase[],
+  currentLevel: number,
 ): { dutiesWithStatus: SeniorDuty[]; tracksWithStatus: SeniorTrack[] } {
+  const enrolled = tracks.map(t => t.name)
   const dutiesWithStatus = duties.map(duty => {
-    const cleanDuty = duty.name.toUpperCase().trim()
-    const requiredTrack = DUTY_TO_TRACK_MAP[cleanDuty]
-    let hasTrack = true
-    let warningMsg = ''
-    if (requiredTrack !== undefined) {
-      const hasEnrolled = tracks.some(t => {
-        const trackName = t.name.toUpperCase().trim()
-        return trackName.includes(requiredTrack) || requiredTrack.includes(trackName)
-      })
-      if (!hasEnrolled) {
-        hasTrack = false
-        warningMsg = `Missing Track: ${requiredTrack}`
-      }
+    const suggested = missingTrackFor(duty.name, enrolled, currentLevel)
+    return {
+      ...duty,
+      hasTrack: suggested === null,
+      warningMsg: suggested === null ? '' : `Suggested track: ${suggested}`,
     }
-    return { ...duty, hasTrack, warningMsg }
   })
 
   const tracksWithStatus = tracks.map(track => {
     const isNone = track.level === 'NONE'
     let hasDuty = true
     let warningMsg = ''
-    if (isNone) {
-      const trackNameUpper = track.name.toUpperCase().trim()
-      const relevantDutyExists = duties.some(
-        d => DUTY_TO_TRACK_MAP[d.name.toUpperCase().trim()] === trackNameUpper,
-      )
-      if (!relevantDutyExists) {
-        hasDuty = false
-        warningMsg = 'Enrolled (NONE) but no Duty Position assigned.'
-      }
+    // A track no duty leads to, such as Organizational Excellence, is never flagged.
+    if (isNone && trackHasDuties(track.name)) {
+      hasDuty = duties.some(d => tracksForDuty(d.name).some(t => isSameTrack(t, track.name)))
+      if (!hasDuty) warningMsg = 'Enrolled, no rating yet, and no duty that uses this track.'
     }
     return { ...track, hasDuty, warningMsg }
   })
@@ -400,16 +417,51 @@ export interface PromotionDetails {
   membershipMonthsRequired: number | null
   membershipMonthsCurrent: number
   isMembershipMet: boolean
+  /** Everything on record is met. The notes say what the record cannot show. */
   isEligible: boolean
+  /** What CAPR 35-5 also asks, or allows, that CAPWATCH does not hold. */
+  notes: string[]
+}
+
+const OFFICER_GRADES: ReadonlySet<string> = new Set(['2d Lt', '1st Lt', 'Capt', 'Maj', 'Lt Col'])
+
+function promotionNotes(rank: string, next: string): string[] {
+  const notes: string[] = []
+  if (OFFICER_GRADES.has(next)) {
+    // CAPR 35-5 2.1.1.
+    notes.push('Also needs age 21, a high school diploma or equivalent, and the commander\'s recommendation.')
+  }
+  // Fig 2 counts both grades together; NHQ does not record flight officer grades (7.1).
+  if (rank === '2D LT') notes.push('Time as a technical flight officer counts toward time in grade.')
+  if (rank === '1ST LT') notes.push('Time as a senior flight officer counts toward time in grade.')
+  if (rank === 'SM' || rank === '2D LT' || rank === '1ST LT') {
+    // CAPR 35-5 sections 3 to 5.
+    notes.push('Some members qualify by another route: prior military grade, mission skills, or a professional appointment.')
+  }
+  // CAPR 35-5 6.3 and fig 9. MSgt and above are held while in the position.
+  if (rank === 'TSGT') notes.push('By selection: one Squadron or Flight NCO per squadron or flight.')
+  if (rank === 'MSGT') notes.push('By selection: one NCO Advisor per group, wing or region.')
+  if (rank === 'SMSGT') notes.push('By selection: one Senior Enlisted Leader per wing or region.')
+  return notes
+}
+
+/** Under 21 the first grade is Flight Officer, on the same terms as 2d Lt (CAPR 35-5 7.4.1.1, fig 10). */
+function rulesFor(normRank: string, age: number | null): PromotionRule | undefined {
+  const rules = PROMOTION_RULES[normRank]
+  return normRank === 'SM' && rules !== undefined && age !== null && age < 21
+    ? { ...rules, next: 'FO' }
+    : rules
 }
 
 /** NCO position gates (CAPR 35-5 fig 9), matched on CAPWATCH duty titles. */
 function dutyTitleMatches(dutyReq: string, duty: string): boolean {
   switch (dutyReq) {
+    // CAPP 30-1 (Oct 2026) also calls it "Squadron NCO Advisor"; one per squadron or flight.
     case 'Squadron/Flight NCO':
-      return duty.includes('NCO') && !duty.includes('CADET') && !duty.includes('ADVISOR')
+      return /\b(SQUADRON|FLIGHT|UNIT) NCO\b/.test(duty) && !duty.includes('CADET')
+    // One per group, wing or region.
     case 'NCO Advisor':
-      return duty.includes('NCO ADVISOR')
+      return /\bNCO ADVISOR\b|\bGROUP NCO\b/.test(duty) && !/\b(SQUADRON|FLIGHT|UNIT)\b/.test(duty)
     case 'Senior Enlisted Leader':
       return duty.includes('SENIOR ENLISTED LEADER') || duty.includes('COMMAND NCO')
     default:
@@ -423,19 +475,17 @@ export function getPromotionDetails(
   levelsProgress: LevelsProgress,
   currentLevel: number,
   asOf: Date,
+  /** For callers holding an age and no date of birth. */
+  knownAge: number | null = null,
 ): PromotionDetails | null {
   const normRank = normalizeRank(member.rank)
-  const rules = PROMOTION_RULES[normRank]
+  const rules = rulesFor(normRank, member.dob !== null ? ageOn(member.dob, asOf) : knownAge)
   if (rules === undefined) return null
 
   const rankDate = member.rankDate
   // Missing RankDate counts as zero TIG (v1 produced NaN and never showed TIG met).
-  const tigMonthsCurrent = rankDate !== null ? monthsBetween(rankDate, asOf) : 0
-  let eligibleDate: Date | null = null
-  if (rankDate !== null) {
-    eligibleDate = new Date(rankDate)
-    eligibleDate.setMonth(eligibleDate.getMonth() + rules.tigMonths)
-  }
+  const tigMonthsCurrent = rankDate !== null ? wholeMonthsBetween(rankDate, asOf) : 0
+  const eligibleDate = rankDate !== null ? addCalendarMonths(rankDate, rules.tigMonths) : null
 
   let isDutyMet = true
   let dutyStatusString = ''
@@ -448,15 +498,13 @@ export function getPromotionDetails(
       let maxMonths = 0
       for (const d of matching) {
         if (d.date === null) continue
-        const months = monthsBetween(d.date, asOf)
+        const months = wholeMonthsBetween(d.date, asOf)
         if (months > maxMonths) maxMonths = months
       }
       currentDutyMonths = maxMonths
-      const requiredDutyMonths = rules.dutyMonths ?? 0
-      isDutyMet = maxMonths >= requiredDutyMonths
-      dutyStatusString = isDutyMet
-        ? `Holds the position (${maxMonths} months)`
-        : `In Progress (${maxMonths} / ${requiredDutyMonths} months)`
+      // Holding the position is the gate; its tenure is served afterward (CAPR 35-5 6.3, fig 9).
+      isDutyMet = true
+      dutyStatusString = `Holds the position (${maxMonths} months)`
     } else {
       dutyStatusString = `Missing Assignment: ${dutyReq}`
     }
@@ -485,9 +533,9 @@ export function getPromotionDetails(
   }
 
   // CAPR 35-5 fig 2: SM -> 2d Lt additionally requires 6 months as a member,
-  // counted from Member.Joined (correction over v1; MIGRATION-V1.md).
+  // counted from Member.Joined (v1 had no membership minimum).
   const membershipMonthsRequired = rules.minMembershipMonths ?? null
-  const membershipMonthsCurrent = member.joined !== null ? monthsBetween(member.joined, asOf) : 0
+  const membershipMonthsCurrent = member.joined !== null ? wholeMonthsBetween(member.joined, asOf) : 0
   const isMembershipMet =
     membershipMonthsRequired === null || membershipMonthsCurrent >= membershipMonthsRequired
 
@@ -514,6 +562,7 @@ export function getPromotionDetails(
     membershipMonthsCurrent,
     isMembershipMet,
     isEligible,
+    notes: promotionNotes(normRank, rules.next),
   }
 }
 
@@ -543,8 +592,12 @@ export function processSenior(
   const pathMap = levelPathMap ?? deriveLevelPathMap(dataset.plPaths)
   const dutyBases = buildDuties(dataset, member.capid)
   const trackBases = buildTracks(dataset, member.capid)
-  const { dutiesWithStatus, tracksWithStatus } = applyDutyTrackWarnings(dutyBases, trackBases)
   const { progress, currentLevel } = calculateLevelsProgress(dataset, member.capid, pathMap)
+  const { dutiesWithStatus, tracksWithStatus } = applyDutyTrackWarnings(
+    dutyBases,
+    trackBases,
+    currentLevel,
+  )
   const level2Track = determineLevel2Track(dataset.taskCreditsByCapid.get(member.capid) ?? [])
   const seniorAwards = buildSeniorAwards(dataset, member.capid)
   const promotion = getPromotionDetails(member, dutiesWithStatus, progress, currentLevel, asOf)
@@ -567,19 +620,16 @@ export function processSenior(
 }
 
 /**
- * Senior surfaces show SENIOR and LIFE member types with ACTIVE status
- * (v1 ServicesDataService.html:314-321).
+ * Senior members with ACTIVE status. Fifty-year and life members are senior
+ * members with full rights (CAPR 39-2 3.1, 3.3), which v1 left out.
  */
+export function isSeniorMember(type: string): boolean {
+  return classifyMemberType(type) === 'senior'
+}
+
 export function processSeniors(dataset: Dataset, orgids: ReadonlySet<number>, asOf: Date): ProcessedSenior[] {
   const pathMap = deriveLevelPathMap(dataset.plPaths)
   return dataset.members
-    .filter(m => {
-      const type = m.type.toUpperCase()
-      return (
-        (type === 'SENIOR' || type === 'LIFE') &&
-        m.mbrStatus.toUpperCase() === 'ACTIVE' &&
-        orgids.has(m.orgid)
-      )
-    })
+    .filter(m => isSeniorMember(m.type) && m.mbrStatus.toUpperCase() === 'ACTIVE' && orgids.has(m.orgid))
     .map(m => processSenior(dataset, m, asOf, pathMap))
 }

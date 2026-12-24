@@ -2,22 +2,26 @@
  * Emergency Services qualification domain logic, ported from v1
  * ServicesESDataService.html: qualification building, Skills Evaluator
  * derivation, per-achievement task steps, the prerequisite tree, and
- * eligibility checks. Pure functions over the Dataset; time enters only
- * through asOf.
+ * eligibility checks, corrected against CAPR 60-3(I) and the published SQTRs.
+ * Pure functions over the Dataset; time enters only through asOf.
  */
 import type { Dataset, MbrAchievementRow, MemberRow } from './dataset.js'
 import {
   COMMUNICATIONS_DUTY_POSITIONS,
   ES_ACHIEVEMENT_IDS,
   ES_AGE_REQUIREMENTS,
+  ES_ANY_OF_PREREQUISITES,
   ES_DASHBOARD_SPECIAL,
   ES_EXCLUDED_ACHIEVEMENT_IDS,
   ES_EXCLUDED_FUNCTIONAL_AREAS,
+  ES_IGNORED_PREREQUISITES,
   ES_NON_EXPIRING_EXCLUSIONS,
   ES_NO_SKILLS_EVALUATOR_IDS,
   ES_PREREQUISITE_SPECIAL_CASES,
   ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS,
+  type EsAnyOfRule,
 } from './constants/index.js'
+import { addCalendarMonths, ageOn } from './dates.js'
 
 const MS_PER_DAY = 86_400_000
 
@@ -45,10 +49,23 @@ function hasActiveAchievement(dataset: Dataset, capid: number, achvId: number): 
 }
 
 /**
+ * How long a qualification has been held. Renewing one resets Completed, so the
+ * original date is the better answer, but for a first qualification that date
+ * can be when training began. Training is expected to finish within two years
+ * (CAPR 60-3(I) 2-2a), so a gap longer than that is a renewal.
+ */
+function heldSince(achv: MbrAchievementRow): Date | null {
+  const { originallyAccomplished: original, completed } = achv
+  if (completed === null) return null
+  return original !== null && addCalendarMonths(original, 24) < completed ? original : completed
+}
+
+/**
  * Skills Evaluator: an Active qualification held for 1+ year, plus an active
- * SET (124), in an allowed functional area, not on the no-evaluator list.
- * ICUT (217) additionally requires a communications duty title. Cadets are
- * never Skills Evaluators. (v1 ServicesESDataService.html:18-80.)
+ * SET (124), in an allowed functional area, not on the no-evaluator list
+ * (CAPR 60-3(I) 2-2a(1); v1 ServicesESDataService.html:18-80). ICUT (217) also
+ * needs a communications duty, and there cadets may evaluate too (CAPR 100-1
+ * 5.2.3); cadets evaluate nothing else here.
  */
 export function checkSkillsEvaluator(
   dataset: Dataset,
@@ -57,22 +74,22 @@ export function checkSkillsEvaluator(
   functionalArea: string | null,
   asOf: Date,
 ): boolean {
-  if (member.type.toUpperCase() === 'CADET') return false
+  if (member.type.toUpperCase() === 'CADET' && achv.achvId !== ES_ACHIEVEMENT_IDS.ICUT) return false
   if (functionalArea === null || !ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(functionalArea)) {
     return false
   }
   if (ES_NO_SKILLS_EVALUATOR_IDS.has(achv.achvId)) return false
   if (achv.status.toUpperCase() !== 'ACTIVE') return false
-  if (achv.completed === null) return false
-
-  const oneYearAgo = new Date(asOf)
-  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
-  if (achv.completed > oneYearAgo) return false
+  const since = heldSince(achv)
+  if (since === null || addCalendarMonths(since, 12) > asOf) return false
 
   if (!hasActiveAchievement(dataset, member.capid, ES_ACHIEVEMENT_IDS.SET)) return false
 
   if (achv.achvId === ES_ACHIEVEMENT_IDS.ICUT) {
-    const duties = dataset.dutiesByCapid.get(member.capid) ?? []
+    const duties = [
+      ...(dataset.dutiesByCapid.get(member.capid) ?? []),
+      ...(dataset.cadetDutiesByCapid.get(member.capid) ?? []),
+    ]
     const hasCommDuty = duties.some(d => COMMUNICATIONS_DUTY_POSITIONS.has(d.duty.toUpperCase().trim()))
     if (!hasCommDuty) return false
   }
@@ -160,9 +177,7 @@ export function buildEsQualifications(
       }
     }
 
-    const isSkillsEvaluator = forCadet
-      ? false
-      : checkSkillsEvaluator(dataset, member, achv, functionalArea, asOf)
+    const isSkillsEvaluator = checkSkillsEvaluator(dataset, member, achv, functionalArea, asOf)
 
     qualifications.push({
       achvId: achv.achvId,
@@ -255,6 +270,35 @@ export interface EsPrereqNode {
   prerequisites: EsPrereqNode[]
   /** Set when the node repeats an ancestor (cycle guard). */
   note?: string
+  /**
+   * Set when this is one of several alternatives: siblings with the same number
+   * are joined by "or", and any one of them is enough.
+   */
+  anyOf?: number
+}
+
+const PREREQUISITE_APPROVAL = 'commander approval for prerequisites'
+
+/** The step holding "Commander Approval for Prerequisites"; null when the SQTR has none. */
+function prerequisiteApprovalStep(dataset: Dataset, achvId: number): number | null {
+  const steps = (dataset.achvStepTasksByAchvId.get(achvId) ?? [])
+    .filter(l => dataset.esTaskById.get(l.taskId)?.taskName.toLowerCase().includes(PREREQUISITE_APPROVAL))
+    .map(l => l.stepId)
+  return steps.length > 0 ? Math.min(...steps) : null
+}
+
+/**
+ * The qualifications needed before training starts. AchvStepAchv also lists the
+ * courses that come later, such as IS-100 and ICUT: prerequisites are the rows
+ * up to the commander's approval of them (CAPR 60-3(I) 2-3a to c).
+ */
+function prerequisiteIds(dataset: Dataset, achvId: number): number[] {
+  const approval = prerequisiteApprovalStep(dataset, achvId)
+  const ignored = ES_IGNORED_PREREQUISITES.get(achvId) ?? []
+  const ids = (dataset.achvStepAchvByAchvId.get(achvId) ?? [])
+    .filter(l => (approval === null || l.stepId <= approval) && !ignored.includes(l.origAchvId))
+    .map(l => l.origAchvId)
+  return [...new Set(ids)]
 }
 
 function collectTransitivePrereqIds(node: EsPrereqNode): Set<number> {
@@ -269,7 +313,8 @@ function collectTransitivePrereqIds(node: EsPrereqNode): Set<number> {
 /**
  * Prerequisite tree from AchvStepAchv, recursive with cycle detection, and
  * with direct prerequisites pruned when they already appear transitively
- * through another prerequisite (v1 ServicesESDataService.html:311-387).
+ * through another prerequisite (v1 ServicesESDataService.html:311-387). Rows
+ * that are alternatives carry an anyOf number and are never pruned.
  */
 export function buildEsPrerequisiteTree(
   dataset: Dataset,
@@ -290,12 +335,17 @@ export function buildEsPrerequisiteTree(
   }
 
   const newAncestry = [...ancestry, achvId]
-  const links = dataset.achvStepAchvByAchvId.get(achvId) ?? []
-  const prereqs = links
-    .map(link => buildEsPrerequisiteTree(dataset, link.origAchvId, newAncestry))
+  const rules = ES_ANY_OF_PREREQUISITES.get(achvId) ?? []
+  const prereqs = prerequisiteIds(dataset, achvId)
+    .map(id => {
+      const node = buildEsPrerequisiteTree(dataset, id, newAncestry)
+      const group = rules.findIndex(r => r.anyOf.includes(id))
+      return node !== null && group >= 0 ? { ...node, anyOf: group } : node
+    })
     .filter((n): n is EsPrereqNode => n !== null)
 
   const filteredPrereqs = prereqs.filter(prereq => {
+    if (prereq.anyOf !== undefined) return true
     for (const other of prereqs) {
       if (other.achvId === prereq.achvId) continue
       if (collectTransitivePrereqIds(other).has(prereq.achvId)) return false
@@ -346,10 +396,9 @@ export interface EsSpecialPrereqCheck {
 }
 
 /**
- * Age gates plus the four special prerequisite cases
- * (v1 ServicesESDataService.html:500-672). Age values carry v1's table
- * (unverified against CAPR 60-3, see MIGRATION-V1.md); age is computed at asOf
- * from DOB using 365.25-day years, v1 parity.
+ * Age gates plus the GES and UASMP special cases (v1
+ * ServicesESDataService.html:500-672). No route calls this today: the member
+ * screens use assessEsPrerequisites, which reads no date of birth.
  */
 export function checkSpecialPrerequisites(
   dataset: Dataset,
@@ -364,10 +413,7 @@ export function checkSpecialPrerequisites(
 
   const requiredAge = ES_AGE_REQUIREMENTS.get(achvId)
   if (requiredAge !== undefined) {
-    const memberAge =
-      member.dob !== null
-        ? Math.floor((asOf.getTime() - member.dob.getTime()) / (MS_PER_DAY * 365.25))
-        : null
+    const memberAge = member.dob !== null ? ageOn(member.dob, asOf) : null
     if (memberAge === null) {
       missing.push('Date of birth required for age verification')
     } else if (memberAge < requiredAge) {
@@ -407,27 +453,10 @@ export function checkSpecialPrerequisites(
         break
       }
       case 'TASK': {
-        let hasTask = hasCompletedTask(dataset, capid, prereq.taskId)
-        // ICS 100 (TaskID 131, CAPT 116) is also satisfied by an active IS-100
-        // achievement (176) (v1 ServicesESDataService.html:618-626).
-        if (!hasTask && prereq.taskId === 131) {
-          hasTask = hasActiveAchievement(dataset, capid, 176)
-        }
+        const hasTask = hasCompletedTask(dataset, capid, prereq.taskId)
         const taskName = dataset.esTaskById.get(prereq.taskId)?.taskName ?? `Task ${prereq.taskId}`
         if (!hasTask) missing.push(taskName)
         else satisfiedPrereqs.push(taskName)
-        break
-      }
-      case 'OR_WITH_CROSS_TRAINING': {
-        // PSC (64): (AOBD 67 + one of its cross-training quals) OR (GBD 68 + MS 55),
-        // per the v1 special-case table.
-        const hasAny = prereq.options.some(
-          option =>
-            hasActiveAchievement(dataset, capid, option.achvId) &&
-            option.crossTraining.some(ct => hasActiveAchievement(dataset, capid, ct)),
-        )
-        if (!hasAny) missing.push('Cross-training requirement')
-        else satisfiedPrereqs.push('Cross-training')
         break
       }
     }
@@ -443,11 +472,8 @@ export interface EsEligibilityResult {
 }
 
 /**
- * Full eligibility: special prerequisites first, then the AchvStepAchv tree
- * walk. Achv 95 (cadet Achievement 1) and 96 (senior Level 1) are
- * member-type-conditional inside the tree, and ids owned by a
- * CONDITIONAL_MEMBER_TYPE special case are skipped there
- * (v1 ServicesESDataService.html:675-803).
+ * Full eligibility: special prerequisites first, then the same direct
+ * prerequisites assessEsPrerequisites checks.
  */
 export function checkEsQualificationEligibility(
   dataset: Dataset,
@@ -459,51 +485,9 @@ export function checkEsQualificationEligibility(
   if (!specialCheck.eligible) {
     return { eligible: false, reasons: specialCheck.missing, prereqTree: null }
   }
-
-  const prereqTree = buildEsPrerequisiteTree(dataset, achvId)
-
-  const specialCase = ES_PREREQUISITE_SPECIAL_CASES.get(achvId)
-  const specialCaseAchvIds = new Set<number>()
-  if (specialCase !== undefined) {
-    for (const prereq of specialCase.specialPrereqs) {
-      if (prereq.type === 'CONDITIONAL_MEMBER_TYPE') {
-        specialCaseAchvIds.add(prereq.seniorAchvId)
-        specialCaseAchvIds.add(prereq.cadetAchvId)
-      }
-    }
-  }
-
   const isCadet = member.type.toUpperCase() === 'CADET'
-
-  const checkPrereqs = (node: EsPrereqNode | null): { eligible: boolean; missing: string[] } => {
-    if (node === null) return { eligible: true, missing: [] }
-    if (node.note !== undefined) return { eligible: true, missing: [] }
-    if (specialCaseAchvIds.has(node.achvId)) return { eligible: true, missing: [] }
-
-    if (node.achvId === 95 || node.achvId === 96) {
-      if (!isCadet) {
-        if (!hasSeniorLevel1(dataset, member.capid) && node.achvId !== achvId) {
-          return { eligible: false, missing: ['Level 1'] }
-        }
-      } else {
-        if (!hasActiveAchievement(dataset, member.capid, 95) && node.achvId !== achvId) {
-          return { eligible: false, missing: ['Achievement 1 (Curry)'] }
-        }
-      }
-    } else if (!hasActiveAchievement(dataset, member.capid, node.achvId) && node.achvId !== achvId) {
-      return { eligible: false, missing: [node.name] }
-    }
-
-    const missing: string[] = []
-    for (const prereq of node.prerequisites) {
-      const result = checkPrereqs(prereq)
-      if (!result.eligible) missing.push(...result.missing)
-    }
-    return { eligible: missing.length === 0, missing }
-  }
-
-  const result = checkPrereqs(prereqTree)
-  return { eligible: result.eligible, reasons: result.missing, prereqTree }
+  const { eligible, reasons } = assessEsPrerequisites(dataset, achvId, member.capid, isCadet)
+  return { eligible, reasons, prereqTree: buildEsPrerequisiteTree(dataset, achvId) }
 }
 
 export interface EsAchievementStepTask {
@@ -536,8 +520,18 @@ const ES_STEP_NAMES: ReadonlyMap<number, string> = new Map([
   [10, 'Recertification'],
 ])
 
-function esStepName(stepId: number, tasks: readonly EsAchievementStepTask[]): string {
-  const standard = ES_STEP_NAMES.get(stepId)
+/**
+ * Some SQTRs spread their prerequisites over two steps, which moves every later
+ * step down by one. The approval step shows by how much.
+ */
+function esStepName(
+  stepId: number,
+  tasks: readonly EsAchievementStepTask[],
+  approvalStep: number | null,
+): string {
+  const standard = ES_STEP_NAMES.get(
+    approvalStep === null ? stepId : stepId < approvalStep ? 1 : stepId - (approvalStep - 2),
+  )
   if (standard !== undefined) return standard
   const firstTaskName = tasks[0]?.taskName ?? ''
   if (firstTaskName.includes('Commander Approval')) return 'Commander Approval'
@@ -584,7 +578,8 @@ export function getEsAchievementTasks(
   }
 
   const out = [...steps.values()]
-  for (const step of out) step.stepName = esStepName(step.stepId, step.tasks)
+  const approvalStep = prerequisiteApprovalStep(dataset, achvId)
+  for (const step of out) step.stepName = esStepName(step.stepId, step.tasks, approvalStep)
   return out.sort((a, b) => a.stepId - b.stepId)
 }
 
@@ -602,15 +597,29 @@ export interface EsPrereqNodeStatus {
   prerequisites: EsPrereqNodeStatus[]
   /** Set when the node repeats an ancestor (cycle guard). */
   note?: string
+  /** Index into EsPrereqAssessment.alternatives when any one of a set is enough. */
+  anyOf?: number
+}
+
+/** One "any of these" prerequisite and how the member stands on it. */
+export interface EsAlternativeStatus {
+  options: { achvId: number; name: string; held: boolean }[]
+  satisfied: boolean
+  /** False when having held it once is enough ("need not be current"). */
+  mustBeCurrent: boolean
+  /** 'inferred' means no publication states it outright: say so on screen. */
+  basis: EsAnyOfRule['basis']
+  source: string
 }
 
 export interface EsPrereqAssessment {
   /** The target achievement's prerequisites, held-annotated and recursive. */
   prerequisites: EsPrereqNodeStatus[]
-  /** True when every DIRECT prerequisite is held (achievement-based only). */
+  /** Every direct prerequisite is met (achievement-based only; no age check). */
   eligible: boolean
-  /** Names of the direct prerequisites the member does not yet hold. */
+  /** The direct prerequisites the member does not yet meet, alternatives as one line. */
   reasons: string[]
+  alternatives: EsAlternativeStatus[]
 }
 
 /**
@@ -618,14 +627,14 @@ export interface EsPrereqAssessment {
  * Annotates buildEsPrerequisiteTree with whether the member holds each node,
  * and derives a hedged eligibility from the DIRECT prerequisites only.
  *
- * It deliberately does NOT evaluate the age-based special-prerequisite table
- * (checkSpecialPrerequisites / ES_AGE_REQUIREMENTS), which carries v1's values
- * marked [unverified] against CAPR 60-3 (see MIGRATION-V1.md): no age pass or
+ * Alternatives count as one prerequisite (ES_ANY_OF_PREREQUISITES), and some
+ * are satisfied by a qualification that has since expired.
+ *
+ * It deliberately does NOT evaluate ages (ES_AGE_REQUIREMENTS): no age pass or
  * fail is asserted here and no date of birth is read. E&T Level 1 (96) and
  * cadet Achievement 1 / Curry (95) are honored through the E&T / Cadet
  * programs (SeniorLevel or an approved PL "Level 1" path credit, or an Active
- * Curry for cadets), matching how checkEsQualificationEligibility treats those
- * two ids, rather than being reported missing from ES records.
+ * Curry for cadets) rather than being reported missing from ES records.
  */
 export function assessEsPrerequisites(
   dataset: Dataset,
@@ -633,33 +642,75 @@ export function assessEsPrerequisites(
   capid: number,
   isCadet: boolean,
 ): EsPrereqAssessment {
+  const tree = buildEsPrerequisiteTree(dataset, achvId)
+  if (tree === null) return { prerequisites: [], eligible: true, reasons: [], alternatives: [] }
+
   const level1Held = isCadet
     ? hasActiveAchievement(dataset, capid, 95)
     : hasSeniorLevel1(dataset, capid)
-  const isHeld = (nodeAchvId: number): boolean => {
-    if (nodeAchvId === 95 || nodeAchvId === 96) return level1Held
-    return hasActiveAchievement(dataset, capid, nodeAchvId)
-  }
-  const annotate = (node: EsPrereqNode): EsPrereqNodeStatus => {
-    const status: EsPrereqNodeStatus = {
-      achvId: node.achvId,
-      name: node.name,
-      functionalArea: node.functionalArea,
-      held: isHeld(node.achvId),
-      prerequisites: node.prerequisites.map(annotate),
+  const isHeld = (id: number): boolean =>
+    id === 95 || id === 96 ? level1Held : hasActiveAchievement(dataset, capid, id)
+  /** Qualified now or once. A trainee's row carries dates too, so status decides. */
+  const onceHeld = (id: number): boolean =>
+    (dataset.esAchievementsByCapid.get(capid) ?? []).some(
+      a => a.achvId === id && ['ACTIVE', 'EXPIRED'].includes(a.status.toUpperCase()),
+    )
+  const nameOf = (id: number): string => dataset.esAchievementById.get(id)?.achv.trim() ?? `ES ${id}`
+
+  const annotate = (node: EsPrereqNode): EsPrereqNodeStatus => ({
+    achvId: node.achvId,
+    name: node.name,
+    functionalArea: node.functionalArea,
+    held: isHeld(node.achvId),
+    prerequisites: node.prerequisites.map(annotate),
+    ...(node.note !== undefined ? { note: node.note } : {}),
+    ...(node.anyOf !== undefined ? { anyOf: node.anyOf } : {}),
+  })
+
+  const rules = ES_ANY_OF_PREREQUISITES.get(achvId) ?? []
+  const missing = prerequisiteIds(dataset, achvId).filter(
+    id =>
+      id !== achvId &&
+      dataset.esAchievementById.has(id) &&
+      !rules.some(r => r.anyOf.includes(id)) &&
+      !isHeld(id),
+  )
+  // Name only the furthest ones: Mission Scanner missing already says GES is.
+  const reasons = missing
+    .filter(
+      id =>
+        !missing.some(other => {
+          const node = other === id ? null : buildEsPrerequisiteTree(dataset, other)
+          return node !== null && collectTransitivePrereqIds(node).has(id)
+        }),
+    )
+    .map(nameOf)
+
+  const alternatives = rules.map((rule): EsAlternativeStatus => {
+    const counts = (id: number): boolean => (rule.mustBeCurrent ? isHeld(id) : onceHeld(id))
+    const alsoHeld = (id: number): boolean => rule.alsoOnceHeld?.[id]?.some(onceHeld) ?? true
+    const held = rule.anyOf.filter(counts)
+    const satisfied = held.some(alsoHeld)
+    if (held.length === 0) {
+      const names = rule.anyOf.map(nameOf).join(' or ')
+      reasons.push(rule.mustBeCurrent ? names : `${names} (need not be current)`)
+    } else if (!satisfied) {
+      const also = [...new Set(held.flatMap(id => rule.alsoOnceHeld?.[id] ?? []))]
+      reasons.push(`Once qualified as ${also.map(nameOf).join(' or ')} (need not be current)`)
     }
-    if (node.note !== undefined) status.note = node.note
-    return status
-  }
+    return {
+      options: rule.anyOf.map(id => ({ achvId: id, name: nameOf(id), held: counts(id) })),
+      satisfied,
+      mustBeCurrent: rule.mustBeCurrent,
+      basis: rule.basis,
+      source: rule.source,
+    }
+  })
 
-  const tree = buildEsPrerequisiteTree(dataset, achvId)
-  if (tree === null) return { prerequisites: [], eligible: true, reasons: [] }
-
-  const prerequisites = tree.prerequisites.map(annotate)
-  const missing = prerequisites.filter(p => p.note === undefined && !p.held)
   return {
-    prerequisites,
-    eligible: missing.length === 0,
-    reasons: missing.map(p => p.name),
+    prerequisites: tree.prerequisites.map(annotate),
+    eligible: reasons.length === 0,
+    reasons,
+    alternatives,
   }
 }

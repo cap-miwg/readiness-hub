@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { AlertTriangle, Check, CircleDashed, Clock } from 'lucide-react'
 import type { CurrencyItem, MemberRecord } from '@shared/recordContracts'
-import { day, span } from '../lib'
+import { day, span, unitName } from '../lib'
+import { EsDetail } from './Details'
 
 export function Section({ title, lead, tone, children, id }: { title: string; lead?: ReactNode; tone?: 'tint'; children: ReactNode; id?: string }) {
   return (
@@ -51,8 +53,18 @@ export function Gauges({ items }: { items: readonly CurrencyItem[] }) {
   )
 }
 
-export function EmergencyServices({ es, cadet }: { es: MemberRecord['es']; cadet?: boolean }) {
-  if (es.held.length + es.training.length + es.expired.length === 0) {
+export function UnitLink({ r }: { r: MemberRecord }) {
+  return r.member.unit && <span><Link to={`/unit/${r.member.unit.orgid}`}>{unitName(r.member.unit.name)}</Link></span>
+}
+export function Who({ r }: { r: MemberRecord }) {
+  return <p className="who">{r.member.grade} {r.member.first} {r.member.last}{r.member.unit && <span><Link to={`/unit/${r.member.unit.orgid}`}>{unitName(r.member.unit.name)}</Link>{r.duties[0] && `, ${r.duties[0].title}`}</span>}</p>
+}
+
+export function EmergencyServices({ r }: { r: MemberRecord }) {
+  const { es } = r
+  const cadet = r.member.kind === 'cadet'
+  const [look, setLook] = useState<number | null>(null)
+  if (es.held.length + es.training.length + es.expired.length + es.open.length === 0) {
     return <p className="empty">No emergency services qualifications yet. General Emergency Services (GES) is where everyone starts{cadet ? ', and cadets can earn it' : ''}.</p>
   }
   return (
@@ -65,7 +77,7 @@ export function EmergencyServices({ es, cadet }: { es: MemberRecord['es']; cadet
               const full = t.total > 0 && t.done === t.total
               return (
                 <li key={t.achvId} className={full ? 'full' : undefined}>
-                  <div className="t-top"><strong>{t.name}</strong><span>{t.done} of {t.total}</span></div>
+                  <div className="t-top"><strong><button type="button" onClick={() => setLook(t.achvId)}>{t.name}</button></strong><span>{t.done} of {t.total}</span></div>
                   <div className="tasks" aria-hidden>{Array.from({ length: t.total }, (_, i) => <i key={i} className={i < t.done ? 'on' : undefined} />)}</div>
                   <p>{full ? 'Every task shows as signed. Check Ops Quals for what it’s waiting on.' : t.nextTask ? `Next: ${t.nextTask.trim().replace(/^Complete Task /, '')}` : null}</p>
                 </li>
@@ -81,6 +93,14 @@ export function EmergencyServices({ es, cadet }: { es: MemberRecord['es']; cadet
           {es.expired.map(q => <li key={q.achvId} className="out"><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{q.until ? `expired ${day(q.until)}` : 'expired'}</em></li>)}
         </ul>
       </div>
+      {es.open.length > 0 && (
+        <div className="es-open">
+          <h3>Could start next</h3>
+          <p>Prerequisites are on record for these. Tap one to see its tasks.</p>
+          <div className="names">{es.open.slice(0, 10).map(q => <button key={q.achvId} type="button" className="chip" onClick={() => setLook(q.achvId)}><b>{q.code}</b>{q.name}</button>)}</div>
+        </div>
+      )}
+      {look !== null && <EsDetail capid={r.member.capid} id={look} onClose={() => setLook(null)} />}
     </div>
   )
 }

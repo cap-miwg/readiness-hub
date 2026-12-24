@@ -3,7 +3,7 @@ import { config } from '../config.js'
 import { ingestAllowedFor } from './ingestCapability.js'
 import type { MeResponse } from '../shared/contracts.js'
 import { audit } from './audit.js'
-import { DEV_USERS, registerDevAuth } from './devAuth.js'
+import { registerDevAuth } from './devAuth.js'
 import { accessLog, csrfProtect, requireAdmin, requireAuth } from './guard.js'
 import { completeLogin, LoginRejectedError, startLogin } from './oidc.js'
 import {
@@ -71,38 +71,6 @@ a{color:#1d4ed8}</style></head>
 </html>`
 }
 
-function devPickerPage(): string {
-  const buttons = DEV_USERS.map(
-    u =>
-      `<button data-email="${escapeHtml(u.email)}">${escapeHtml(u.name)} (${escapeHtml(u.role)})</button>`,
-  ).join('\n')
-  return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Dev sign-in - Readiness Hub</title>
-<style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;color:#1f2937}
-button{display:block;margin:0.5rem 0;padding:0.5rem 1rem;cursor:pointer}
-.warn{background:#fef3c7;padding:0.5rem 1rem;border-radius:0.25rem}</style></head>
-<body>
-<h1>Dev sign-in</h1>
-<p class="warn">AUTH_MODE=dev: authentication is a picker, not a login. Never expose this deployment.</p>
-${buttons}
-<script>
-for (const b of document.querySelectorAll('button')) {
-  b.addEventListener('click', async () => {
-    const res = await fetch('/auth/dev/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: b.dataset.email }),
-    })
-    if (res.ok) location.href = '/'
-    else alert('login failed: ' + res.status)
-  })
-}
-</script>
-</body>
-</html>`
-}
-
 export async function registerAuth(app: FastifyInstance): Promise<void> {
   // Dev auth fail-closed lives in index.ts (mixed-config refusal) plus the
   // localhost-default compose bind and the DEV_ALLOW_REAL_INGEST gate: the
@@ -116,7 +84,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
 
   app.get('/auth/login', async (_req, reply) => {
     if (config.AUTH_MODE === 'dev') {
-      reply.type('text/html').send(devPickerPage())
+      reply.redirect('/login')
       return
     }
     const { redirectUrl, state, codeVerifier } = await startLogin()

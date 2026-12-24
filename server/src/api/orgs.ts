@@ -7,7 +7,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { pool } from '../db/pool.js'
 import { snapshotRoute, type DatabaseReader } from '../db/snapshot.js'
-import { requireAuth } from '../auth/guard.js'
+import { requireAdmin, requireAuth } from '../auth/guard.js'
 import type {
   AdoptionResponse,
   AdoptionUnitRow,
@@ -441,8 +441,8 @@ async function handleAdoption(req: FastifyRequest, reply: FastifyReply, db: Data
 
 export function registerOrgRoutes(app: FastifyInstance): void {
   app.get('/api/orgs', { preHandler: requireAuth }, snapshotRoute(handleOrgs))
-  app.get('/api/orgs/:orgid/overview', { preHandler: requireAuth }, snapshotRoute(handleOverview))
   app.get('/api/orgs/:orgid/es', { preHandler: requireAuth }, snapshotRoute(handleEs))
   app.get('/api/orgs/:orgid/orgchart', { preHandler: requireAuth }, snapshotRoute(handleOrgChart))
-  app.get('/api/orgs/:orgid/adoption', { preHandler: requireAuth }, snapshotRoute(handleAdoption))
+  // Lists account addresses, so admins only.
+  app.get('/api/orgs/:orgid/adoption', { preHandler: [requireAuth, requireAdmin] }, snapshotRoute(handleAdoption))
 }

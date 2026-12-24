@@ -1,8 +1,8 @@
 /**
  * The report catalog: the 20 v1 reports (Index.html:4274-4455 reportCatalog),
- * same ids, titles, icons, accents, and tags, plus the v2 participation
- * reports (attendance module, D7), each bound to its server-side generator
- * and to the data slices its loader must fetch.
+ * same ids and icons, plus the v2 participation reports (attendance module, D7)
+ * and commander terms, each bound to its server-side generator and to the data
+ * slices its loader must fetch.
  */
 
 import type { ReportMeta, ReportResult } from '../shared/reportContracts.js'
@@ -14,6 +14,7 @@ import {
   generateCACRepresentativesReport,
   generateCadetNoPromotionReport,
   generateCadetProtectionReport,
+  generateCommanderTermsReport,
   generateDiscrepanciesReport,
   generateFindingAcksReport,
   generateLogisticsReport,
@@ -57,7 +58,8 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     meta: {
       id: 'discrepancies',
       title: 'Track/Duty Discrepancies',
-      description: 'Find members with duty assignments but missing required specialty tracks',
+      description:
+        'Duties whose matching specialty track the member has not joined. Advice under CAPR 40-1, not a requirement',
       icon: 'AlertTriangle',
       accent: 'amber',
       tags: ['senior', 'duty assignment', 'specialty track', 'compliance'],
@@ -96,7 +98,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'near-promotion',
       title: 'Near Promotion',
       description:
-        'Members close to promotion eligibility - within 6 months of TIG, 5 or fewer tasks remaining, or approaching duty requirements',
+        'Members close to promotion eligibility: within 6 months of time in grade, 5 or fewer tasks remaining, or needing only the duty position',
       icon: 'Target',
       accent: 'amber',
       tags: ['senior', 'readiness', 'education & training'],
@@ -146,7 +148,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'tlc-compliance',
       title: 'TLC Compliance',
       description:
-        'Training Leaders of Cadets status for senior members (unit summary when sub-units are included)',
+        'Training Leaders of Cadets status for senior members, and whether each cadet and composite unit has the two current members it needs (unit summary when sub-units are included)',
       icon: 'ShieldCheck',
       accent: 'blue',
       tags: ['senior', 'education & training', 'compliance'],
@@ -164,19 +166,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       accent: 'blue',
       tags: ['cadet', 'achievements', 'education & training'],
     },
-    needs: ['aerospace'],
+    needs: ['aerospace', 'memberCadetDetail'],
     generate: generateAerospaceEducationReport,
   },
   {
     meta: {
       id: 'encampment-status',
       title: 'Encampment Completion Status',
-      description: 'All cadets in unit showing whether they have completed an encampment',
+      description: 'All cadets in unit showing whether they have encampment credit, equivalent programs included',
       icon: 'Tent',
       accent: 'blue',
       tags: ['cadet', 'activities', 'readiness'],
     },
-    needs: ['cadetActivities'],
+    needs: ['cadetActivities', 'encampmentCredits'],
     generate: generateEncampmentReport,
   },
   {
@@ -184,7 +186,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'oflight-status',
       title: 'Orientation Flights Status',
       description:
-        'Powered O-Flight syllabus completion for all cadets - highlights cadets who have not had any O-Flights',
+        'Powered, glider and balloon orientation flights for all cadets. Cadets who can still fly and never have come first; flights close at 18',
       icon: 'Plane',
       accent: 'blue',
       tags: ['cadet', 'activities', 'readiness'],
@@ -222,12 +224,12 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'approaching-age-milestone',
       title: 'Cadets - Approaching Age 18 or 21',
       description:
-        'Cadets who will turn 18 or 21 this year - plan for transitions and age-outs',
+        'Cadets who turn 18 or 21 within the next 180 days: plan for transitions and age-outs',
       icon: 'Calendar',
       accent: 'amber',
       tags: ['cadet', 'membership', 'readiness'],
     },
-    needs: ['memberDob'],
+    needs: ['ageMilestones'],
     generate: generateApproachingAgeMilestoneReport,
   },
   {
@@ -235,12 +237,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'qcua',
       title: 'Quality Cadet Unit Award (QCUA)',
       description:
-        'Track unit progress toward the 10 QCUA criteria - 7 trackable, 3 require manual verification',
+        'Track unit progress toward the 2027 award: 6 of 11 criteria, plus 10 cadets and two current TLC graduates. Eight are tracked here, three need checking by hand',
       icon: 'Award',
       accent: 'blue',
       tags: ['cadet', 'senior', 'readiness', 'compliance'],
     },
-    needs: ['cadetActivities', 'oflights', 'achv1Approvals', 'training', 'memberEsAll'],
+    needs: [
+      'cadetActivities',
+      'encampmentCredits',
+      'oflights',
+      'achv1Approvals',
+      'training',
+      'memberEsAll',
+    ],
     generate: generateQCUAReport,
   },
   {
@@ -248,7 +257,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       id: 'qua',
       title: 'Quality Unit Award (QUA)',
       description:
-        'Great Lakes Region award for Groups and Senior/Composite Squadrons - 7 of 10 criteria required (FY Oct-Sep)',
+        'Great Lakes Region award for groups and senior, composite and cadet squadrons: 7 of 10 criteria required (fiscal year, October to September)',
       icon: 'Award',
       accent: 'emerald',
       tags: ['senior', 'readiness', 'compliance', 'leadership'],
@@ -264,6 +273,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       'orgStats',
     ],
     generate: generateQUAReport,
+  },
+  {
+    meta: {
+      id: 'commander-terms',
+      title: 'Commander Terms',
+      description:
+        'When each commander\'s term ends: squadron, flight and group 4 years, wing 3. Uses the CAPWATCH assignment date, which may not be the day the term began',
+      icon: 'CalendarClock',
+      accent: 'purple',
+      tags: ['leadership', 'readiness'],
+    },
+    needs: ['commanders'],
+    generate: generateCommanderTermsReport,
   },
   {
     meta: {

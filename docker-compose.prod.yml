@@ -1,0 +1,26 @@
+# Adds what a public server needs: HTTPS and a rolling week of backups.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${HUB_HOST:?set HUB_HOST in .env}", "--to", "app:8080"]
+    ports: ["80:80", "443:443"]
+    environment: { XDG_DATA_HOME: /data, XDG_CONFIG_HOME: /config }
+    volumes: ["caddy_data:/data", "caddy_config:/config"]
+    depends_on: [app]
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { PGPASSWORD: "${DB_PASSWORD}" }
+    volumes: ["./backups:/backups"]
+    depends_on: { db: { condition: service_healthy } }
+    # One file per weekday, each replacing last week's. They hold member data:
+    # keep the disk encrypted and the folder private.
+    entrypoint:
+      - sh
+      - -c
+      - "umask 077; while true; do pg_dump -h db -U readiness -Fc -f /backups/hub-$$(date +%u).dump readiness; sleep 86400; done"
+
+volumes: { caddy_data: {}, caddy_config: {} }

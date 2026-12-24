@@ -9,6 +9,7 @@
 
 import type { PromotionState } from './cadet.js'
 import type { CadetStateFacts } from './computedTypes.js'
+import { birthdayAt, calendarDaysBetween } from './dates.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -23,26 +24,36 @@ function toTime(value: Date | string | null): number | null {
  * Re-derive the six-state cadet promotion machine (port of
  * ServicesCadetDataService.html:770-810 via domain/cadet.ts
  * calculatePromotionReadiness) from stored facts at any asOf. Only the time
- * gates move: TIG eligibility (tigEligibleOn) and HFZ currency
- * (hfzValidUntil, when the fitness requirement was satisfied through the
- * 180-day window). Everything else is frozen at compute, matching what the
- * stored columns can support.
+ * gates move: time in grade (tigEligibleOn, unless the step has no wait),
+ * fitness currency (hfzValidUntil, when the fitness requirement was satisfied
+ * through the 180-day window) and, from age 18, Cadet Protection currency
+ * (protectionValidUntil). Everything else is frozen at compute, matching what
+ * the stored columns can support.
  */
 export function deriveCadetState(facts: CadetStateFacts, asOf: Date): PromotionState {
   if (facts.spaatzComplete) return 'SPAATZ_COMPLETE'
 
   const tigEligibleAt = toTime(facts.tigEligibleOn)
-  const tigReady = tigEligibleAt !== null && asOf.getTime() >= tigEligibleAt
+  const tigReady =
+    facts.noWait === true || (tigEligibleAt !== null && asOf.getTime() >= tigEligibleAt)
 
   const hfzValidAt = toTime(facts.hfzValidUntil)
   const hfzExpired =
-    facts.hfzCounted && (hfzValidAt === null || asOf.getTime() > hfzValidAt)
+    facts.hfzCounted && (hfzValidAt === null || asOf.getTime() >= hfzValidAt + DAY_MS)
 
-  const reqsReady = facts.reqsReady && !hfzExpired
+  const protectionValidAt = toTime(facts.protectionValidUntil ?? null)
+  // Good through the last day.
+  const protectionExpired =
+    protectionValidAt !== null && asOf.getTime() >= protectionValidAt + DAY_MS
+
+  const reqsReady = facts.reqsReady && !hfzExpired && !protectionExpired
   // An expired HFZ window removes the fitness hard-requirement group and one
   // controllable completion; the other stored counts cannot move with time.
   const hardDone = Math.max(0, facts.hardDone - (hfzExpired ? 1 : 0))
-  const controllableDone = Math.max(0, facts.controllableDone - (hfzExpired ? 1 : 0))
+  const controllableDone = Math.max(
+    0,
+    facts.controllableDone - (hfzExpired ? 1 : 0) - (protectionExpired ? 1 : 0),
+  )
 
   if (tigReady && reqsReady) return 'READY'
   if (reqsReady && !tigReady) return 'TIME_PENDING'
@@ -102,17 +113,34 @@ export function ageAsOf(dobYear: number | null, asOf: Date): number | null {
   return asOf.getFullYear() - dobYear
 }
 
+/** Birthdays that change a cadet's membership (CAPR 39-2 2.1, 3.2.4.4). */
+export const AGE_MILESTONES = [18, 21] as const
+export type AgeMilestone = (typeof AGE_MILESTONES)[number]
+/** How far ahead to flag one. This app's own planning window, not CAP's. */
+export const AGE_MILESTONE_WINDOW_DAYS = 180
+
 /**
- * Turns targetAge (18, 21) during asOf's calendar year, from dob_year alone.
+ * The milestone birthday inside the next `windowDays`, from the real date of
+ * birth. Runs on the server: only the 18 or 21 leaves it, never the date. A
+ * birth year alone cannot answer this: in December it misses January birthdays
+ * and in January it calls 17-year-olds 18.
  */
-export function approachingAge(dobYear: number | null, targetAge: number, asOf: Date): boolean {
-  const age = ageAsOf(dobYear, asOf)
-  return age !== null && age === targetAge
+export function ageMilestoneWithin(
+  dob: Date | null,
+  asOf: Date,
+  windowDays: number = AGE_MILESTONE_WINDOW_DAYS,
+): AgeMilestone | null {
+  if (dob === null) return null
+  for (const age of AGE_MILESTONES) {
+    const days = (birthdayAt(dob, age).getTime() - asOf.getTime()) / DAY_MS
+    if (days > -1 && days <= windowDays) return age
+  }
+  return null
 }
 
 /** Days between asOf and a stored date; negative when the date has passed. */
 export function daysUntil(date: Date | string | null, asOf: Date): number | null {
   const t = toTime(date)
   if (t === null) return null
-  return Math.floor((t - asOf.getTime()) / DAY_MS)
+  return calendarDaysBetween(asOf, new Date(t))
 }

@@ -3,7 +3,7 @@
  * - v1PromotionRules: verbatim what v1 shipped (ConfigPromotionRules.html),
  *   kept so tests can assert exactly which rows v2 corrected.
  * - PROMOTION_RULES: the corrected table per CAPR 35-5 (22 Nov 2016)
- *   Figures 2, 8, 9, 10. The exact diffs are documented in MIGRATION-V1.md.
+ *   Figures 2, 8, 9, 10. The plain-English version is docs/rules/RULES.md.
  */
 import v1 from './v1-constants.json' with { type: 'json' }
 
@@ -17,6 +17,7 @@ export interface PromotionRule {
   /** Specific level parts that must be complete (overrides the level check). */
   requiredParts?: string[]
   dutyReq?: string
+  /** Only in v1PromotionRules: v1 read figure 9's tenure as a wait before promotion. */
   dutyMonths?: number
 }
 

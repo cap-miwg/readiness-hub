@@ -552,7 +552,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
       const flights = int(1, 3)
       for (let f = 1; f <= flights; f++) {
         oFlightRows.push([
-          m.capid, WING, m.unit, '0', String(f), 'P', rel(-int(30, 400)), rel(-int(1, 29)),
+          // Powered syllabi are 6 to 10 (CAPP 60-40).
+          m.capid, WING, m.unit, '0', String(5 + f), 'P', rel(-int(30, 400)), rel(-int(1, 29)),
           '', 'N900DM', '0.8', 'demo', MOD, '',
         ])
       }
@@ -661,7 +662,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
   function commanderRow(m: DemoMember, orgid: number): void {
     const o = orgOf.get(orgid)
     commanderRows.push([
-      orgid, o?.region ?? '', o?.wing ?? '', o?.unit ?? '', m.capid, rel(-int(100, 900)),
+      // Long enough that some terms are close to ending or past their date.
+      orgid, o?.region ?? '', o?.wing ?? '', o?.unit ?? '', m.capid, rel(-int(100, 1600)),
       'demo', MOD, m.last, m.first, '', '', m.rank,
     ])
   }

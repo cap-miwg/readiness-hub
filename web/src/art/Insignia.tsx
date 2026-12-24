@@ -25,14 +25,16 @@ const WORDS: Record<string, string> = {
   SMSGT: 'Senior Master Sergeant', CMSGT: 'Chief Master Sergeant', '2D LT': 'Second Lieutenant', '1ST LT': 'First Lieutenant', CAPT: 'Captain',
   MAJ: 'Major', 'LT COL': 'Lieutenant Colonel', COL: 'Colonel', FO: 'Flight Officer', TFO: 'Technical Flight Officer', SFO: 'Senior Flight Officer', SM: 'Senior Member',
 }
+/** CAPWATCH writes cadet officer grades without the space: C/2dLt. */
+const norm = (grade: string) => grade.trim().toUpperCase().replace(/^(C\/)(2D|1ST)LT$/, '$1$2 LT').replace(/^C\/LTCOL$/, 'C/LT COL')
 export function gradeWords(grade: string): string {
-  const g = grade.trim().toUpperCase()
+  const g = norm(grade)
   if (g === 'CADET' || g === 'C/AB') return 'Cadet Airman Basic'
   return g.startsWith('C/') ? `Cadet ${WORDS[g.slice(2)] ?? grade.slice(2)}` : (WORDS[g] ?? grade)
 }
 
 export function Insignia({ grade }: { grade: string }) {
-  const g = grade.trim().toUpperCase()
+  const g = norm(grade)
   const label = gradeWords(grade)
   const wrap = (box: string, kids: ReactNode) => <svg className="insignia" viewBox={box} role="img" aria-label={label}><title>{label}</title>{kids}</svg>
 

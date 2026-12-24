@@ -32,6 +32,7 @@ const EXPECTED_IDS = [
   'approaching-age-milestone',
   'qcua',
   'qua',
+  'commander-terms',
   'recruiting-trends',
   'retention-analysis',
   'participation-summary',
@@ -42,11 +43,11 @@ const EXPECTED_IDS = [
 ]
 
 describe('report catalog', () => {
-  it('carries all 20 v1 reports plus the v2 participation, cleared-findings, and logistics reports with unique ids', () => {
+  it('carries all 20 v1 reports plus the ones added since, with unique ids', () => {
     const metas = listReportMeta()
-    expect(metas).toHaveLength(24)
+    expect(metas).toHaveLength(25)
     const ids = metas.map(m => m.id)
-    expect(new Set(ids).size).toBe(24)
+    expect(new Set(ids).size).toBe(25)
     expect(ids.slice().sort()).toEqual(EXPECTED_IDS.slice().sort())
     for (const id of EXPECTED_IDS) expect(REPORTS_BY_ID.has(id)).toBe(true)
   })
@@ -289,6 +290,7 @@ describe('approaching age 18/21 DOB gating', () => {
     isCadetScope: true,
     dobYear: 2008,
     ageAsofCompute: 17,
+    ageMilestone: 18,
     dob: new Date(2008, 10, 15),
   })
 
@@ -300,7 +302,8 @@ describe('approaching age 18/21 DOB gating', () => {
     expect(result.columns.map(c => c.key)).not.toContain('milestoneDate')
     const row = result.rows[0] as Record<string, unknown>
     expect(row['milestone']).toBe(18)
-    expect(row['currentAge']).toBe(18)
+    // The age today, not the age reached some time this year.
+    expect(row['currentAge']).toBe(17)
     expect(row).not.toHaveProperty('dob')
     expect(row).not.toHaveProperty('milestoneDate')
     expect(row).not.toHaveProperty('daysUntil')

@@ -3,6 +3,7 @@
  * extraction (v1-constants.json, from v1 ConfigConstants.html).
  */
 import v1 from './v1-constants.json' with { type: 'json' }
+import { LEVEL2_TASKS_REMOVED } from './ruleOverrides.js'
 
 export type LevelId = 'L1' | 'L2P1' | 'L2P2' | 'L3' | 'L4' | 'L5'
 
@@ -89,10 +90,15 @@ export const LEVEL2_TRACK_CHOICES: ReadonlyMap<number, string> = new Map(
   Object.entries(v1.LEVEL2_TRACK_CHOICES).map(([id, track]) => [toInt(id), track]),
 )
 
-/** Level 2 TaskID -> tracks the task applies to ("ALL" or a subset). */
+/** Level 2 TaskID -> paths the task applies to ("ALL" or a subset). */
 export const LEVEL2_TASK_TRACKS: ReadonlyMap<number, readonly string[]> = new Map(
-  Object.entries(v1.LEVEL2_TASK_TRACKS).map(([id, tracks]) => [toInt(id), tracks]),
+  Object.entries(v1.LEVEL2_TASK_TRACKS)
+    .map(([id, tracks]) => [toInt(id), tracks] as const)
+    .filter(([id]) => !LEVEL2_TASKS_REMOVED.includes(id)),
 )
 
-/** Duty title (uppercase) -> specialty track expected for that duty. */
+/**
+ * Duty title (uppercase) -> specialty track, as v1 shipped it. Match duties and
+ * tracks through domain/dutyTrack.ts, never through this map directly.
+ */
 export const DUTY_TO_TRACK_MAP: Readonly<Record<string, string>> = v1.DUTY_TO_TRACK_MAP
