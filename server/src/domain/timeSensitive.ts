@@ -11,7 +11,8 @@ import type { PromotionState } from './cadet.js'
 import type { CadetStateFacts } from './computedTypes.js'
 import { birthdayAt, calendarDaysBetween, quarterOf } from './dates.js'
 
-const DAY_MS = 24 * 60 * 60 * 1000
+/** Calendar days from a stored date to asOf: 0 on the day itself, negative before it. */
+const daysFrom = (stored: number, asOf: Date): number => calendarDaysBetween(new Date(stored), asOf)
 
 /** Accepts pg Dates and the ISO strings stored inside JSONB payloads. */
 function toTime(value: Date | string | null): number | null {
@@ -35,16 +36,16 @@ export function deriveCadetState(facts: CadetStateFacts, asOf: Date): PromotionS
 
   const tigEligibleAt = toTime(facts.tigEligibleOn)
   const tigReady =
-    facts.noWait === true || (tigEligibleAt !== null && asOf.getTime() >= tigEligibleAt)
+    facts.noWait === true || (tigEligibleAt !== null && daysFrom(tigEligibleAt, asOf) >= 0)
 
   const hfzValidAt = toTime(facts.hfzValidUntil)
   const hfzExpired =
-    facts.hfzCounted && (hfzValidAt === null || asOf.getTime() >= hfzValidAt + DAY_MS)
+    facts.hfzCounted && (hfzValidAt === null || daysFrom(hfzValidAt, asOf) > 0)
 
   const protectionValidAt = toTime(facts.protectionValidUntil ?? null)
   // Good through the last day.
   const protectionExpired =
-    protectionValidAt !== null && asOf.getTime() >= protectionValidAt + DAY_MS
+    protectionValidAt !== null && daysFrom(protectionValidAt, asOf) > 0
 
   const reqsReady = facts.reqsReady && !hfzExpired && !protectionExpired
   // An expired HFZ window removes the fitness hard-requirement group and one
@@ -69,7 +70,7 @@ export function deriveCadetState(facts: CadetStateFacts, asOf: Date): PromotionS
  */
 export function isPromotableNow(promotableOn: Date | string | null, asOf: Date): boolean {
   const t = toTime(promotableOn)
-  return t !== null && asOf.getTime() >= t
+  return t !== null && daysFrom(t, asOf) >= 0
 }
 
 /**
@@ -85,8 +86,8 @@ export function isExpiringSoon(
 ): boolean {
   const t = toTime(expiration)
   if (t === null) return false
-  const now = asOf.getTime()
-  return t >= now && t <= now + windowDays * DAY_MS
+  const left = -daysFrom(t, asOf)
+  return left >= 0 && left <= windowDays
 }
 
 /** Membership expiration against computed_member.expiration; same window rule. */
@@ -132,8 +133,8 @@ export function ageMilestoneWithin(
 ): AgeMilestone | null {
   if (dob === null) return null
   for (const age of AGE_MILESTONES) {
-    const days = (birthdayAt(dob, age).getTime() - asOf.getTime()) / DAY_MS
-    if (days > -1 && days <= windowDays) return age
+    const days = calendarDaysBetween(asOf, birthdayAt(dob, age))
+    if (days >= 0 && days <= windowDays) return age
   }
   return null
 }

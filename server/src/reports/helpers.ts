@@ -13,7 +13,8 @@ import {
   trainingValidUntil,
   type TrainingEntry,
 } from '../domain/cadetProtection.js'
-import { addCalendarMonths } from '../domain/dates.js'
+import { addCalendarMonths, calendarDaysBetween } from '../domain/dates.js'
+import { daysUntil } from '../domain/timeSensitive.js'
 import { LEVELS, MODERATED_LOOKUP, normalizeTaskName, type LevelId } from '../domain/constants/index.js'
 import type { JsonLevelsProgress, OrgInfo, ReportMember } from './types.js'
 
@@ -24,7 +25,6 @@ export {
   type TrainingEntry,
 } from '../domain/cadetProtection.js'
 
-export const DAY_MS = 24 * 60 * 60 * 1000
 
 export function reviveDate(value: string | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') return null
@@ -43,12 +43,7 @@ export function isoDate(d: Date | null | undefined): string | null {
 
 export function daysSince(date: Date | null, asOf: Date): number | null {
   if (date === null) return null
-  return Math.floor((asOf.getTime() - date.getTime()) / DAY_MS)
-}
-
-export function daysUntilCeil(date: Date | null, asOf: Date): number | null {
-  if (date === null) return null
-  return Math.ceil((date.getTime() - asOf.getTime()) / DAY_MS)
+  return calendarDaysBetween(date, asOf)
 }
 
 export function memberName(m: ReportMember): string {
@@ -158,7 +153,7 @@ function buildCpCourse(
   let status: CpCourseStatus = 'not-required'
   const dueBy = lastCompleted === null && required ? (extra.dueBy ?? null) : null
   const expirationDate = lastCompleted !== null ? trainingValidUntil(lastCompleted) : dueBy
-  const daysRemaining = daysUntilCeil(expirationDate, asOf)
+  const daysRemaining = daysUntil(expirationDate, asOf)
   if (required) {
     if (lastCompleted === null) status = dueBy !== null ? 'due-by' : 'missing'
     else if (daysRemaining !== null && daysRemaining < 0) status = 'overdue'
@@ -307,7 +302,7 @@ export function getTlcStatus(
   const tlcRecord = training.get(capid)?.tlc ?? null
   if (tlcRecord === null) return null
   const expirationDate = addCalendarMonths(tlcRecord.date, TLC_CONFIG.renewalMonths)
-  const daysRemaining = daysUntilCeil(expirationDate, asOf)
+  const daysRemaining = daysUntil(expirationDate, asOf)
   if (daysRemaining === null || daysRemaining < -TLC_CONFIG.graceDays) return null
   let status: TlcStatusKey = 'current'
   if (daysRemaining < 0) status = 'expired'

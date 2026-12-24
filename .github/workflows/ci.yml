@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The app runs on wing time, where clock changes can shift a day count.
+      - run: TZ=America/New_York npm test
 
   web:
     runs-on: ubuntu-latest

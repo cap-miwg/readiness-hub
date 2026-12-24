@@ -34,7 +34,6 @@ import type { ReportColumn, ReportResult } from '../shared/reportContracts.js'
 import {
   buildTrainingIndex,
   daysSince,
-  daysUntilCeil,
   getCadetProtectionStatus,
   getTlcStatus,
   isAdvancedCpDuty,
@@ -1295,7 +1294,7 @@ export function generateApproachingAgeMilestoneReport(data: ReportData): ReportR
       const milestoneDate = birthdayAt(m.dob, milestone)
       row['dob'] = isoDate(m.dob)
       row['milestoneDate'] = isoDate(milestoneDate)
-      row['daysUntil'] = daysUntilCeil(milestoneDate, data.asOf)
+      row['daysUntil'] = daysUntil(milestoneDate, data.asOf)
     }
     rows.push(row)
   }
@@ -1995,7 +1994,7 @@ export function generateCommanderTermsReport(data: ReportData): ReportResult {
       const months = c.dateAssigned !== null ? wholeMonthsBetween(c.dateAssigned, data.asOf) : null
       const termEnds =
         c.dateAssigned !== null ? addCalendarMonths(c.dateAssigned, term.years * 12) : null
-      const days = daysUntilCeil(termEnds, data.asOf)
+      const days = daysUntil(termEnds, data.asOf)
       const statusKey =
         days === null
           ? 'no-date'

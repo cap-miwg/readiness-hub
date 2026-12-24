@@ -351,8 +351,8 @@ describe('approaching age 18/21 DOB gating', () => {
     const row = result.rows[0] as Record<string, unknown>
     expect(row['dob']).toBe('2008-11-15')
     expect(row['milestoneDate']).toBe('2026-11-15')
-    // 78 calendar days away; the DST fall-back hour rounds the ceil up to 79.
-    expect(row['daysUntil']).toBe(79)
+    // 29 August to 15 November, across the clock change.
+    expect(row['daysUntil']).toBe(78)
   })
 })
 

@@ -23,10 +23,10 @@ import type {
 import type { ComputedEsSummary, Jsonified } from '../domain/computedTypes.js'
 import type { UnitEsAnalysis } from '../domain/esUnit.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
+import { calendarDaysBetween } from '../domain/dates.js'
 
 export { UNASSIGNED_ORGID }
 
-const DAY_MS = 24 * 60 * 60 * 1000
 
 // --- Value formatting ---
 
@@ -62,7 +62,7 @@ export function daysSince(date: Date | string | null, asOf: Date): number | null
   if (date === null) return null
   const t = date instanceof Date ? date.getTime() : new Date(date).getTime()
   if (Number.isNaN(t)) return null
-  return Math.floor((asOf.getTime() - t) / DAY_MS)
+  return calendarDaysBetween(new Date(t), asOf)
 }
 
 // --- Query param parsing ---

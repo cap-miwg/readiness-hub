@@ -21,9 +21,8 @@ import {
   ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS,
   type EsAnyOfRule,
 } from './constants/index.js'
-import { addCalendarMonths, ageOn } from './dates.js'
+import { addCalendarMonths, ageOn, calendarDaysBetween } from './dates.js'
 
-const MS_PER_DAY = 86_400_000
 
 export type EsQualStatus = 'Active' | 'Training' | 'Expired' | 'Not Approved' | 'Missing'
 
@@ -148,7 +147,7 @@ export function buildEsQualifications(
     // full profiles, not the cadet dashboard (v1 ServicesESDataService.html:135).
     if (!forCadet || !forDashboard) {
       if (achv.expiration !== null) {
-        daysTilExpiration = Math.floor((achv.expiration.getTime() - asOf.getTime()) / MS_PER_DAY)
+        daysTilExpiration = calendarDaysBetween(asOf, achv.expiration)
         if (status === 'Active' && daysTilExpiration <= 90 && daysTilExpiration >= 0) {
           isExpiringSoon = true
         }

@@ -63,11 +63,9 @@ import {
 } from './cadetProtection.js'
 import { addCalendarDays as addDays, ageOn, calendarDaysBetween } from './dates.js'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/** UtilsDateHelpers.html:3-9: ceil of the absolute day difference. */
+/** Calendar days since a date; never negative. */
 function daysSince(date: Date, asOf: Date): number {
-  return Math.ceil(Math.abs(asOf.getTime() - date.getTime()) / DAY_MS)
+  return Math.max(0, calendarDaysBetween(date, asOf))
 }
 
 function fmtDate(date: Date): string {
@@ -303,7 +301,7 @@ export function checkHfzStatus(
   if (!last) {
     return { status: 'NOT_ATTEMPTED', message: 'No fitness test on record', date: null, validUntil: null }
   }
-  const ago = Math.floor((asOf.getTime() - last.dateTaken.getTime()) / DAY_MS)
+  const ago = calendarDaysBetween(last.dateTaken, asOf)
   return {
     status: 'EXPIRED',
     message: `${lastPassing ? 'HFZ last attained' : 'CPFT last attempted'} ${fmtDate(last.dateTaken)}, ${ago} days ago, ${HFZ_EXCEPTION_NOTE}`,
@@ -339,7 +337,7 @@ const CLS_ACTIVITY_TYPES: ReadonlySet<string> = new Set(['RCLS', 'COS', 'COS STA
 function daysLeft(tig: TimeInGrade, asOf: Date): number {
   if (tig.isEligible) return 0
   if (tig.eligibleOn === null) return tig.requiredDays
-  return Math.ceil((tig.eligibleOn.getTime() - asOf.getTime()) / DAY_MS)
+  return calendarDaysBetween(asOf, tig.eligibleOn)
 }
 
 /** ServicesCadetDataService.html:207-218: RCLS / COS / COS* activity credit. */

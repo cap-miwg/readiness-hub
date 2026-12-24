@@ -10,6 +10,7 @@
  * same people can appear in the ground, UDF and aircrew figures.
  */
 import type { Dataset, MbrAchievementRow, MemberRow } from './dataset.js'
+import { calendarDaysBetween } from './dates.js'
 import { checkSkillsEvaluator } from './es.js'
 import {
   ES_ACHV_TO_POSITION,
@@ -23,7 +24,6 @@ import {
   ES_TEAM_REQUIREMENTS,
 } from './constants/index.js'
 
-const MS_PER_DAY = 86_400_000
 
 // Patrons and Cadet Sponsors cannot participate in ES (v1 ServicesESUnitAnalysisService.html:29).
 const EXCLUDED_MEMBER_TYPES: ReadonlySet<string> = new Set(['PATRON', 'CADET SPONSOR'])
@@ -580,9 +580,6 @@ export function calculateQualificationSummary(
   members: readonly MemberRow[],
   asOf: Date,
 ): QualificationSummary {
-  const in90Days = new Date(asOf)
-  in90Days.setDate(in90Days.getDate() + 90)
-
   const displayedAchvIds = getDisplayedAchievementIds()
 
   let activeCount = 0
@@ -611,8 +608,8 @@ export function calculateQualificationSummary(
       if (status === 'ACTIVE') {
         activeCount++
         bucket.active++
-        if (q.expiration !== null && q.expiration >= asOf && q.expiration <= in90Days) {
-          const daysUntil = Math.floor((q.expiration.getTime() - asOf.getTime()) / MS_PER_DAY)
+        const daysUntil = q.expiration === null ? null : calendarDaysBetween(asOf, q.expiration)
+        if (q.expiration !== null && daysUntil !== null && daysUntil >= 0 && daysUntil <= 90) {
           expiringWithin90Days.push({
             capid: m.capid,
             name: `${m.nameFirst} ${m.nameLast}`,

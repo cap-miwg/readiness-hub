@@ -3,7 +3,7 @@
  * incorporated). One implementation: the cadet promotion engine, the training
  * reports and the Quality Unit Award all read it, so they cannot disagree.
  */
-import { addCalendarDays, addCalendarMonths } from './dates.js'
+import { addCalendarDays, addCalendarMonths, calendarDaysBetween } from './dates.js'
 
 /** The three Training.txt columns the index needs. */
 export interface TrainingRecord {
@@ -33,8 +33,6 @@ export const CADET_PROTECTION_CONFIG = {
   cadetEligibleAge: 17,
   cadetRequiredAge: 18,
 } as const
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * Course names as CAPWATCH Training.txt writes them. Undated rows do not count.
@@ -116,7 +114,6 @@ export function trainingValidUntil(completed: Date): Date {
 /** The last day a new adult may go without the Basic Course; null once past it. */
 export function newAdultDueBy(joined: Date | null, asOf: Date): Date | null {
   if (joined === null) return null
-  const due = new Date(joined)
-  due.setDate(due.getDate() + CADET_PROTECTION_CONFIG.newAdultGraceDays)
-  return asOf.getTime() < due.getTime() + DAY_MS ? due : null
+  const due = addCalendarDays(joined, CADET_PROTECTION_CONFIG.newAdultGraceDays)
+  return calendarDaysBetween(asOf, due) >= 0 ? due : null
 }
