@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -95,6 +95,19 @@ describe('when something goes wrong', () => {
     expect([reloadForUpdate(), reloadForUpdate()]).toEqual([true, false])
     expect(reload).toHaveBeenCalledTimes(1)
     vi.stubGlobal('location', real)
+  })
+})
+
+describe('specialty tracks', () => {
+  it('opens to what is on record, and never calls mentor work missing', () => {
+    show(<SeniorPage r={seniorRecord(true)} />)
+    const row = screen.getByRole('button', { name: /^Logistics/ })
+    expect(row).toHaveTextContent('1 of 2 toward Senior')
+    fireEvent.click(row)
+    const sheet = screen.getByRole('dialog', { name: /Logistics: Senior rating/ })
+    expect(within(sheet).getByText(/^7 months on record/)).toBeInTheDocument()
+    expect(within(sheet).getByText('eServices doesn’t keep these, so some may already be done.')).toBeInTheDocument()
+    expect(within(sheet).getByRole('link', { name: 'Open the guide' })).toHaveAttribute('href', expect.stringContaining('gocivilairpatrol.com'))
   })
 })
 

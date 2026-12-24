@@ -1,6 +1,7 @@
 /** One response behind the Squadron, Cadets and Seniors pages, at any level. Types only. */
 
 import type { CurrencyState } from './recordContracts.js'
+import type { TrackRating } from './trackContracts.js'
 
 export interface BoardCurrency {
   key: 'membership' | 'cadet-protection' | 'es'
@@ -22,6 +23,8 @@ export interface BoardMember {
   /** Everything that needs renewing; empty when current. */
   due: BoardCurrency[]
   es: { held: string[]; training: string[] }
+  /** This month's safety education; absent when the file isn't loaded. */
+  safety?: 'done' | 'due' | 'lapsed' | 'never'
   cadet?: {
     /** Steps earned, 0..21. */
     step: number
@@ -51,7 +54,8 @@ export interface BoardMember {
     earliest: string | null
     /** Levels (or parts) still to finish for the next grade. */
     missing: string[]
-    tracks: { name: string; rating: 'NONE' | 'TECHNICIAN' | 'SENIOR' | 'MASTER' }[]
+    /** `ready` names the rating when everything eServices keeps for it is done. */
+    tracks: { name: string; rating: TrackRating; ready: 'Technician' | 'Senior' | 'Master' | null }[]
   }
 }
 
@@ -67,6 +71,7 @@ export interface BoardUnit {
   change12: number | null
   commander: string | null
   meets: string | null
+  city: string | null
   ground: number
   aircrew: number
   suas: number
@@ -81,6 +86,7 @@ export interface Board {
     command: boolean
     parent: { orgid: number; name: string } | null
     meets: string | null
+    city: string | null
     website: string | null
     commander: { capid: number; name: string; grade: string; since: string | null } | null
   }
@@ -93,6 +99,19 @@ export interface Board {
   teams: { ground: number; udf: number; aircrew: number; suas: number }
   /** Oldest first. */
   strength: { month: string; senior: number; cadet: number }[]
+  /** Share of today's members with safety education in each month, oldest first; null when the file isn't loaded. */
+  safety: { month: string; done: number; of: number }[] | null
+  /** Who could help: the closest units first. Only for a single unit that has a meeting place on record. */
+  nearby: NearbyUnit[]
+  /** The emergency services officers one step up. */
+  esUpline: { capid: number; name: string; grade: string; title: string; unit: string }[]
+}
+
+export interface NearbyUnit {
+  orgid: number; name: string; label: string; city: string | null
+  /** Straight line. */
+  miles: number
+  ground: number; udf: number; aircrew: number; suas: number
 }
 
 export interface FoundMember { capid: number; name: string; grade: string; unit: string }

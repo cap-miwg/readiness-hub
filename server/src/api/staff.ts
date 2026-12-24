@@ -7,7 +7,7 @@ import { buildCommittees, buildStaffChart, type StaffDuty } from '../domain/staf
 import type { StaffPerson, StaffResponse, StaffUnit } from '../shared/staffContracts.js'
 import { resolveOrgScope } from './orgs.js'
 import { tidyGrade } from './record.js'
-import { loadOrgSettings } from './scope.js'
+import { loadOrgSettings, loadPlaces } from './scope.js'
 import { normalizeUnit, unitLabel } from './util.js'
 
 interface Named { capid: number; name_first: string; name_last: string; rank: string | null }
@@ -19,7 +19,7 @@ async function handleStaff(req: FastifyRequest, reply: FastifyReply, db: Databas
   const id = ctx.orgid
   const below = [...new Set(ctx.closure.filter(c => c.ancestor === id).map(c => c.descendant))]
 
-  const [held, orgs, commanders, free, strength, settings, unlisted, seats] = await Promise.all([
+  const [held, orgs, commanders, free, strength, settings, unlisted, seats, places] = await Promise.all([
     db.query<Named & { duty: string; area: string | null; asst: boolean | null; cadet: boolean }>(
       `SELECT d.capid, m.name_first, m.name_last, m.rank, d.duty, d.funct_area AS area, d.asst, d.cadet
        FROM (SELECT capid, duty, funct_area, asst, orgid, false AS cadet FROM duty_positions
@@ -43,6 +43,7 @@ async function handleStaff(req: FastifyRequest, reply: FastifyReply, db: Databas
     db.query<Named & { committee: string; chair: string | null }>(
       `SELECT c.capid, c.committee, c.chair, m.name_first, m.name_last, m.rank FROM mbr_committee c JOIN members m USING (capid)
        WHERE c.orgid = $1 AND trim(c.committee) <> '' AND upper(m.mbr_status) = 'ACTIVE' ORDER BY m.name_last, m.name_first`, [id]),
+    loadPlaces(below, db),
   ])
   const sizeOf = new Map(strength.rows.map(r => [r.orgid, r]))
 
@@ -55,7 +56,7 @@ async function handleStaff(req: FastifyRequest, reply: FastifyReply, db: Databas
     .filter(o => o.next_level === up && o.orgid !== up && !hidden.has(normalizeUnit(o.unit)))
     .map(o => ({
       orgid: o.orgid, name: o.name.trim(), label: unitLabel(o.region, o.wing, o.unit).split('-').slice(1).join('-'),
-      seniors: sizeOf.get(o.orgid)?.seniors ?? 0, cadets: sizeOf.get(o.orgid)?.cadets ?? 0,
+      city: places.get(o.orgid)?.city ?? null, seniors: sizeOf.get(o.orgid)?.seniors ?? 0, cadets: sizeOf.get(o.orgid)?.cadets ?? 0,
       commander: commanders.rows.filter(c => c.orgid === o.orgid).map(c => person(c)), units: under(o.orgid),
     }))
     // Groups before the squadrons that answer straight to the wing.

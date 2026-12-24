@@ -1,7 +1,8 @@
 import { Antenna, Binoculars, Camera, ClipboardList, Plane, Radio, type LucideIcon } from 'lucide-react'
-import type { Board, BoardMember } from '@shared/boardContracts'
+import { Link } from 'react-router-dom'
+import type { Board, BoardMember, NearbyUnit } from '@shared/boardContracts'
 import { Aircraft } from '../art/Aircraft'
-import { count, plural } from '../lib'
+import { count, plural, unitName } from '../lib'
 import { Section } from '../me/shared'
 import { Page } from '../shell/Page'
 import { byGrade, Names } from './parts'
@@ -27,7 +28,7 @@ function Missions({ b, u }: { b: Board; u: Parameters<typeof UnitHead>[0]['u'] }
   ]
   const go = teams.filter(x => x.n > 0)
   const list = go.map(x => (x.n > 1 ? `${count(x.n).toLowerCase()} ${x.name.replace('team', 'teams')}` : `${/^[aeiou]/i.test(x.name) ? 'an' : 'a'} ${x.name}`).replace(/\bA(ircrew)/, 'a$1').replace('Ground', 'ground').replace('Direction', 'direction'))
-  const title = go.length === 0 ? 'No complete team yet. Here’s who’s closest' : `Could send ${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]}`
+  const title = go.length === 0 ? 'No complete team yet. Here’s what’s missing' : `Could send ${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]}`
   const close = teams.flatMap(x => x.who).filter((c, i, a) => a.indexOf(c) === i)
   const trainees = b.members.filter(m => m.es.training.length > 0).sort(byGrade)
   const noGes = b.members.filter(m => !has(m, 'GES'))
@@ -48,9 +49,10 @@ function Missions({ b, u }: { b: Board; u: Parameters<typeof UnitHead>[0]['u'] }
         <Section tone="tint" title="Who’s qualified" lead="Tap a name to open their page.">
           <div className="qgroups">{QUALS.map(g => {
             const rows = g.codes.map(([code, name]) => ({ code, name, who: b.members.filter(m => has(m, code)).sort(byGrade), train: b.members.filter(m => m.es.training.includes(code)).length })).filter(r => r.who.length > 0 || r.train > 0 || close.includes(r.code))
-            return <div key={g.group}><h3><Radio size={0} aria-hidden />{g.group}</h3><ul>{rows.map(r => <li key={r.code} className={r.who.length === 0 ? 'none' : undefined}><h4><b>{r.code}</b> {r.name}<span>{r.who.length}{r.train > 0 && `, ${r.train} in training`}</span></h4>{r.who.length > 0 && <Names list={r.who} max={8} />}{r.who.length === 1 && close.includes(r.code) && <p className="only">Only one person holds this.</p>}</li>)}</ul></div>
+            return rows.length > 0 && <div key={g.group}><h3><Radio size={0} aria-hidden />{g.group}</h3><ul>{rows.map(r => <li key={r.code} className={r.who.length === 0 ? 'none' : undefined}><h4><b>{r.code}</b> {r.name}<span>{r.who.length}{r.train > 0 && `, ${r.train} in training`}</span></h4>{r.who.length > 0 && <Names list={r.who} max={8} />}{r.who.length === 1 && close.includes(r.code) && <p className="only">Only one person holds this.</p>}</li>)}</ul></div>
           })}</div>
         </Section>
+        <Help b={b} />
         {trainees.length > 0 && <Section title="In training" lead={`${plural(trainees.length, 'member')} working toward a qualification. An evaluator and an afternoon can finish several.`}>
           <ul className="renew">{trainees.slice(0, 60).map(m => <li key={m.capid}><Names list={[m]} /><span>{m.es.training.join(', ')}</span></li>)}</ul>{trainees.length > 60 && <p className="cap">Showing the first 60. Choose a squadron to see its full list.</p>}
         </Section>}
@@ -58,5 +60,22 @@ function Missions({ b, u }: { b: Board; u: Parameters<typeof UnitHead>[0]['u'] }
         <p className="wrap cap fine"><ClipboardList size={18} aria-hidden /> Team sizes: ground and direction finding from CAPR 60-3(I) 1-17; sUAS from CAPR 70-4 9.1.4. The aircrew minimum is a typical search crew, not a rule.</p>
       </>
     </Page>
+  )
+}
+
+const TEAM: { key: 'ground' | 'udf' | 'aircrew' | 'suas'; name: string; one: string }[] = [
+  { key: 'ground', name: 'Ground team', one: 'team' }, { key: 'udf', name: 'Direction finding team', one: 'team' }, { key: 'aircrew', name: 'Aircrew', one: 'crew' }, { key: 'suas', name: 'sUAS team', one: 'team' },
+]
+/** For what a unit can't field alone: the closest units that can, and who to call one step up. */
+function Help({ b }: { b: Board }) {
+  if (b.nearby.length === 0) return null
+  const gaps = TEAM.filter(t => b.teams[t.key] === 0).map(t => ({ ...t, near: b.nearby.filter(n => n[t.key] > 0).slice(0, 3) })).filter(t => t.near.length > 0)
+  if (gaps.length === 0 && b.esUpline.length === 0) return null
+  const line = (n: NearbyUnit, t: (typeof TEAM)[number]) => <li key={n.orgid}><Link to={`/unit/${n.orgid}/missions`}>{unitName(n.name)}</Link><span>{[n.city, n.miles < 1 ? 'same place' : plural(n.miles, 'mile'), plural(n[t.key], t.one)].filter(Boolean).join(', ')}</span></li>
+  return (
+    <Section title={gaps.length > 0 ? 'Closest help' : 'Who to call'} lead={gaps.length > 0 ? 'The nearest units that can field what this one can’t. Miles are in a straight line.' : undefined}>
+      {gaps.length > 0 && <div className="help-near">{gaps.map(t => <div key={t.key}><h3>{t.name}</h3><ul className="log">{t.near.map(n => line(n, t))}</ul></div>)}</div>}
+      {b.esUpline.length > 0 && <p className="upline">Emergency services one step up: {b.esUpline.map((p, i) => <span key={p.capid}>{i > 0 && ', '}<Link to={`/m/${p.capid}`}>{p.grade} {p.name}</Link></span>)}, {unitName(b.esUpline[0]!.unit)}.</p>}
+    </Section>
   )
 }

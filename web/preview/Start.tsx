@@ -63,8 +63,8 @@ function Who({ data, onBegin }: { data: { demo: boolean; anchor: number }; onBeg
   const pick = async (capid: number) => { await be(capid); onBegin({ demo: data.demo, path: '/' }) }
   const look = async (v: string) => { setQ(v); setFound(v.trim().length > 1 ? (await apiFetch<FoundMember[]>(`/api/find?q=${encodeURIComponent(v.trim())}`)).slice(0, 5) : []) }
   const sample = async (kind: 'cadet' | 'senior') => {
-    const b = await apiFetch<{ members: { capid: number; kind: string; duty: string | null; due: unknown[]; cadet?: { step: number; todo: string[]; timeMet: boolean }; senior?: { level: number } }[] }>(`/api/board/${data.anchor}?sub=1`)
-    const best = b.members.filter(m => m.kind === kind).map(m => ({ m, s: m.cadet ? (m.cadet.step >= 4 && m.cadet.step < 15 ? 4 : 0) + (m.cadet.todo.length === 1 ? 3 : 0) + (m.cadet.timeMet ? 1 : 0) : (m.senior?.level ?? 0) + (m.duty ? 2 : 0) + (m.due.length > 0 ? 1 : 0) })).sort((a, z) => z.s - a.s)[0]
+    const b = await apiFetch<{ members: { capid: number; kind: string; duty: string | null; due: unknown[]; cadet?: { step: number; todo: string[]; timeMet: boolean }; senior?: { level: number; tracks: { rating: string; ready: string | null }[] } }[] }>(`/api/board/${data.anchor}?sub=1`)
+    const best = b.members.filter(m => m.kind === kind).map(m => ({ m, s: m.cadet ? (m.cadet.step >= 4 && m.cadet.step < 15 ? 4 : 0) + (m.cadet.todo.length === 1 ? 3 : 0) + (m.cadet.timeMet ? 1 : 0) : (m.senior?.level ?? 0) + (m.senior?.tracks.some(t => t.ready !== null) ? 6 : m.senior?.tracks.some(t => t.rating !== 'MASTER') ? 3 : 0) + (m.duty ? 2 : 0) + (m.due.length > 0 ? 1 : 0) })).sort((a, z) => z.s - a.s)[0]
     if (best) await pick(best.m.capid)
   }
   return (

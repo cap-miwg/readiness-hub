@@ -20,6 +20,8 @@ import {
   generateLogisticsReport,
   generateEncampmentReport,
   generateMembershipLapseReport,
+  generateSafetyEducationReport,
+  generateTrackRatingsReport,
   generateMostNeededTraining,
   generateNearPromotionReport,
   generateOFlightReport,
@@ -130,6 +132,30 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     },
     needs: [],
     generate: generateMembershipLapseReport,
+  },
+  {
+    meta: {
+      id: 'track-ratings',
+      title: 'Specialty Ratings Within Reach',
+      description: 'Members who have passed the exam for their next specialty track rating and don’t have it yet',
+      icon: 'Star',
+      accent: 'amber',
+      tags: ['senior', 'training'],
+    },
+    needs: ['trackRatings'],
+    generate: generateTrackRatingsReport,
+  },
+  {
+    meta: {
+      id: 'safety-education',
+      title: 'Safety Education',
+      description: 'Who has this month’s safety education on record, and who still needs it',
+      icon: 'ShieldCheck',
+      accent: 'emerald',
+      tags: ['cadet', 'senior', 'compliance'],
+    },
+    needs: ['safety'],
+    generate: generateSafetyEducationReport,
   },
   {
     meta: {

@@ -47,7 +47,12 @@ export function seniorRecord(self: boolean): MemberRecord {
     senior: {
       promotion: { nextGrade: 'CMSgt', eligible: false, earliest: '2029-04-09', notes: ['By selection.'], gates: [{ key: 'time', label: 'Time in grade', met: false, have: 20, need: 48, detail: '20 of 48 months' }, { key: 'duty', label: 'Senior Enlisted Leader', met: false, have: null, need: null, detail: 'By selection' }] },
       levels: (['L1', 'L2', 'L3', 'L4', 'L5'] as const).map((id, i) => ({ id, name: `Level ${i + 1}`, ribbon: i === 1 ? null : 'loening', award: `Award ${i + 1}`, state: i < 4 ? 'done' as const : 'working' as const, completed: i < 4 ? '2020-01-01' : null, tasksDone: 2, tasksTotal: 26 })),
-      tracks: [{ name: 'Safety', rating: 'MASTER', since: '2020-01-01', hasDuty: true }],
+      tracks: [
+        { name: 'Safety', guide: null, next: null, rating: 'MASTER', since: '2020-01-01', hasDuty: true },
+        { name: 'Logistics', rating: 'TECHNICIAN', since: '2022-05-01', hasDuty: true, guide: { number: 'CAPP 206', title: 'Logistics Officer', date: '2013-04-18', url: 'https://www.gocivilairpatrol.com/media/cms/sample.pdf' },
+          next: { to: 'SENIOR', exam: true, ready: false, todo: ['Run a wall-to-wall inventory'], know: ['How property is transferred'], checks: [
+            { text: 'Pass the online Senior exam', kind: 'exam', done: true, on: '2025-06-13' }, { text: 'Serve 12 months as a logistics officer', kind: 'months', done: false, on: null, have: 7, need: 12 }] } },
+      ],
     },
   }
 }

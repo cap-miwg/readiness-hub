@@ -1,6 +1,6 @@
 # The rules behind the numbers
 
-Every rule this app applies, where it comes from, and what is still a question. Last checked against CAP publications on 23 December 2026.
+Every rule this app applies, where it comes from, and what is still a question. Last checked against CAP publications on 24 December 2026.
 
 The app reads the nightly CAPWATCH extract. It can only be as right as what eServices has recorded, and it never replaces eServices: check there before you act on someone's record.
 
@@ -30,6 +30,8 @@ The app reads the nightly CAPWATCH extract. It can only be as right as what eSer
 | 60-3(I) | CAPR 60-3(I), emergency services | 26 Dec 2012 |
 | 70-4 | CAPR 70-4, small unmanned aircraft | 9 Jan 2023 |
 | 100-1 | CAPR 100-1, communications | 6 Apr 2016 |
+| 160-1 | CAPR 160-1, safety. Our copy is dated 1 November 2019 | 1 Nov 2019 |
+| Study guides | One CAPP for each specialty track, listed in [TRACKS.md](TRACKS.md) | 2005 to 2026 |
 | QCUA 2027 | Quality Cadet Unit Award criteria | 2027 award |
 | GLR Sup 2 | Great Lakes Region Supplement 2 to CAPR 39-3 | 26 Dec 2025 |
 
@@ -111,8 +113,19 @@ These appear beside the verdict and never change it. Where eServices has a box f
 | Level II has four paths. Only the modules on the member's own path are counted. If no path is on record, the app gives no percentage | 40-1 7.1 |
 | Members should enroll in the specialty track for each duty. The app suggests; it does not call it a requirement | 40-1 7.1.3 |
 | The Command track is suggested only from Level III | 40-35 |
+| What the next specialty rating asks for comes from that track's study guide. The app checks what eServices keeps and leaves the rest to the member and a mentor | [TRACKS.md](TRACKS.md) |
+| "Ask about the rating" means the online exam is passed and everything else on record is done. The commander still decides | Ours |
 
 What the record cannot show, and the app says so: age 21, a high school diploma and the commander's recommendation for officer grades (35-5 2.1.1); time as a flight officer, which counts but is not kept nationally (35-5 fig 2, 7.1); and other routes to a grade, such as prior service, mission skills or a professional appointment (35-5 sections 3 to 5).
+
+## Safety education
+
+| Rule | Source |
+|---|---|
+| Every cadet and senior member, at least once each calendar month | 160-1 5.2.1.1 |
+| Credit lasts through the end of the following month, so nobody is late on the first | As recorded: the expiration eServices gives each credit |
+| "Not recorded" is as far as the app goes. Units often enter a briefing weeks later | Ours |
+| The monthly chart counts today's members who had joined by then. People who have left aren't in it | Ours |
 
 ## Emergency services
 
@@ -127,6 +140,7 @@ Teams are counted in people. Nobody fills two seats. Each kind of team is counte
 | A transport mission pilot is not counted as a search pilot | 60-3(I) 1-16 |
 | Trainees can fill some seats under supervision. The app counts qualified people only | Ours |
 | A single point of failure is a seat only one person can fill | Ours |
+| Closest help is the nearest units with a whole team, in straight-line miles between meeting places. The drive is longer | Ours |
 | Prerequisites are what comes before the commander's approval to start training. Courses like IS-100 come later | 60-3(I) 2-3 |
 | Skills evaluators: evaluator training, and the qualification held for a year. Renewing does not restart the year | 60-3(I) 2-2a(1) |
 | ICUT evaluators also need a communications duty. Cadets with one may evaluate it | 100-1 5.2.3 |
@@ -227,7 +241,8 @@ The two charts match the lists in McChord Composite Squadron's [Rack Builder](ht
 | Is the commander date in CAPWATCH the day the term began? | Shows when the term ends and says the date may differ | Compare a few known commanders |
 | Does every QPR course reach the training file? | Asks you to confirm a shortfall | QPR program manager |
 | Does an SDA presentation run 5 to 10 minutes (60-1) or 10 to 15 (60-32)? | Not checked | cadets@capnhq.gov |
-| Monthly safety education (CAPR 160-1 5.2.1.1) | Not tracked yet. The app does not load the safety files | Add the SafetyBriefings files |
+| Has CAPR 160-1 changed since November 2019? | Uses the monthly rule from that edition | CAP/SE |
+| Does the start date of a duty in eServices move when someone edits it? | Counts time in a job from that date, and says it can be low | Compare a few known appointments |
 
 ## What we settled from the record
 

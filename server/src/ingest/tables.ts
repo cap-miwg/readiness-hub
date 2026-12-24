@@ -50,6 +50,18 @@ export function keepMbrContactRow(row: Record<string, unknown>): boolean {
   return typeof t === 'string' && KEPT_CONTACT_TYPES.has(t.trim().toUpperCase())
 }
 
+/** Only where a unit meets. Mailing and shipping addresses are often someone's home. */
+export function keepUnitPlaceRow(row: Record<string, unknown>): boolean {
+  return String(row['Type'] ?? '').trim().toUpperCase() === 'MEETING' && String(row['Priority'] ?? '').trim().toUpperCase() === 'PRIMARY'
+}
+
+/** A little over a year: enough for the monthly chart, and a tenth of the file. */
+const SAFETY_DAYS_KEPT = 430
+export function keepSafetyRow(row: Record<string, unknown>, now = Date.now()): boolean {
+  const d = row['DateCompleted']
+  return d instanceof Date && now - d.getTime() < SAFETY_DAYS_KEPT * 86_400_000
+}
+
 export const TABLES: TableSpec[] = [
   {
     file: 'Member.txt',
@@ -522,6 +534,31 @@ export const TABLES: TableSpec[] = [
       ActivityDate: 'date',
       Descr: 'string',
     },
+  },
+  {
+    file: 'OrgAddresses.txt',
+    table: 'unit_places',
+    required: false,
+    columns: {
+      ORGID: 'int',
+      Type: 'string',
+      Priority: 'string',
+      City: 'string',
+      State: 'string',
+      Latitude: 'string',
+      Longitude: 'string',
+    },
+    rowFilter: keepUnitPlaceRow,
+  },
+  {
+    file: 'SafetyBriefingsMonthly.txt',
+    table: 'safety_education',
+    required: false,
+    columns: {
+      CAPID: 'int',
+      DateCompleted: 'date',
+    },
+    rowFilter: row => keepSafetyRow(row),
   },
   {
     file: 'AttendanceLogMeeting.txt',

@@ -8,6 +8,8 @@ import {
   generateNearPromotionReport,
   generatePromotionEligibilityReport,
   generateRecentPromotionsReport,
+  generateSafetyEducationReport,
+  generateTrackRatingsReport,
   generateTlcComplianceReport,
 } from '../src/reports/generators.js'
 import { emptyReportData, type JsonLevelsProgress, type ReportData, type ReportMember } from '../src/reports/types.js'
@@ -42,14 +44,16 @@ const EXPECTED_IDS = [
   'cac-representatives',
   'finding-acks',
   'logistics-property',
+  'safety-education',
+  'track-ratings',
 ]
 
 describe('report catalog', () => {
   it('carries all 20 v1 reports plus the ones added since, with unique ids', () => {
     const metas = listReportMeta()
-    expect(metas).toHaveLength(25)
+    expect(metas).toHaveLength(27)
     const ids = metas.map(m => m.id)
-    expect(new Set(ids).size).toBe(25)
+    expect(new Set(ids).size).toBe(27)
     expect(ids.slice().sort()).toEqual(EXPECTED_IDS.slice().sort())
     for (const id of EXPECTED_IDS) expect(REPORTS_BY_ID.has(id)).toBe(true)
   })
@@ -443,5 +447,35 @@ describe('generateLogisticsReport: the Logistics and Property inventory', () => 
     expect(result.meta?.['vehicleCount']).toBe(1)
     expect(result.meta?.['equipmentCount']).toBe(1)
     expect(result.meta?.['propertyCount']).toBe(1)
+  })
+})
+
+describe('safety education report', () => {
+  const people = [member(60), member(61, { isSeniorScope: false, isCadetScope: true, memberType: 'CADET' }), member(62), member(63)]
+  it('puts the people to ask first, and never says they missed it', () => {
+    const safety = new Map([[60, new Date(2026, 7, 3)], [61, new Date(2026, 6, 30)], [62, new Date(2026, 5, 30)]])
+    const r = generateSafetyEducationReport(emptyReportData({ asOf: ASOF, members: people, safety }))
+    expect(r.rows.map(x => [x['capid'], x['status'], x['goodThrough']])).toEqual([
+      [62, 'Not recorded', ''], [63, 'Not recorded', ''], [61, 'Due this month', '2026-08-31'], [60, 'Done this month', '2026-09-30'],
+    ])
+  })
+  it('says so when the file isn’t loaded, instead of calling everyone late', () => {
+    const r = generateSafetyEducationReport(emptyReportData({ asOf: ASOF, members: people }))
+    expect(r.rows).toEqual([])
+    expect(r.meta?.['empty']).toContain('isn’t loaded')
+  })
+})
+
+describe('ratings within reach report', () => {
+  const next = (over: Partial<ReportData['trackRatings'][number]['next']>) => ({ to: 'SENIOR' as const, todo: [], know: [], exam: true, ready: false, checks: [
+    { text: 'Pass the exam', kind: 'exam' as const, done: true, on: '2026-02-01' }, { text: 'Serve 12 months', kind: 'months' as const, done: false, on: null, have: 4, need: 12 }], ...over })
+  it('lists passed exams only, the ready ones first, with what is left', () => {
+    const r = generateTrackRatingsReport(emptyReportData({ asOf: ASOF, members: [member(70), member(71), member(72)], trackRatings: [
+      { capid: 70, track: 'Logistics', rating: 'TECHNICIAN', next: next({}) },
+      { capid: 71, track: 'Safety', rating: 'TECHNICIAN', next: next({ ready: true, checks: [{ text: 'Pass the exam', kind: 'exam', done: true, on: '2026-03-01' }] }) },
+      { capid: 72, track: 'Finance', rating: 'TECHNICIAN', next: next({ exam: false }) },
+      { capid: 999, track: 'Finance', rating: 'TECHNICIAN', next: next({}) },
+    ] }))
+    expect(r.rows.map(x => [x['capid'], x['status'], x['left']])).toEqual([[71, 'Ready to ask', ''], [70, 'Exam passed', 'Serve 12 months (4 on record)']])
   })
 })

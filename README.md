@@ -18,7 +18,11 @@ Look around a made-up wing, or open your own CAPWATCH file. Nothing to install, 
 
 ![A senior member's page: grade insignia, nameplate and ribbon rack, with the next thing to do](docs/images/senior.jpg)
 
-**Squadron, Cadets, Seniors, Missions.** Who's ready to promote, who needs what, and the teams a unit could really send, counting each person once. Every unit page also works for a group or the whole wing.
+**Specialty tracks.** Open one to see everything the next rating asks for, from CAP's own study guide. What eServices can prove is checked off. The rest is a list to work through with a mentor.
+
+![A specialty track: exams, courses and time in the job checked off, and the tasks left to do with a mentor](docs/images/track.jpg)
+
+**Squadron, Cadets, Seniors, Missions.** Who's ready to promote, who needs what, and the teams a unit could really send, counting each person once. If your unit can't fill a team, Missions shows the closest one that can. Safety education is there month by month. Every unit page also works for a group or the whole wing.
 
 | | |
 |---|---|
@@ -29,7 +33,7 @@ Look around a made-up wing, or open your own CAPWATCH file. Nothing to install, 
 
 **Staff.** Who runs each office, every cadet by grade, the unit's committees, and which positions are open. It's laid out the way CAPR 30-1 draws each kind of unit.
 
-**Reports.** 25 lists to print or open in a spreadsheet, including the Quality Cadet Unit Award and commander terms.
+**Reports.** 26 lists to print or open in a spreadsheet, including the Quality Cadet Unit Award and commander terms.
 
 **On a phone,** at the meeting, where it's needed.
 

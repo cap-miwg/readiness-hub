@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0 (unreleased)
+
+- **Specialty tracks.** Open a track to see everything the next rating asks for, from CAP's own study guide. Exams, courses, levels, qualifications and time in the job are checked against the record; the rest is a list to work through with a mentor, and it prints. The Seniors page shows who has passed the exam and only needs to ask. All 21 tracks with a current guide are covered. See [docs/rules/TRACKS.md](docs/rules/TRACKS.md).
+- **Safety education.** Each member's page says whether this month's is done, and each unit sees its last 12 months and who hasn't been recorded yet.
+- **Towns and close neighbors.** Units show the town they meet in, and Missions shows the closest ground team, aircrew and drone team to call.
+- **Two new reports:** safety education, and specialty ratings within reach.
+
+To upgrade, install it over 3.0 and load CAPWATCH once. The two files it now reads, `SafetyBriefingsMonthly.txt` and `OrgAddresses.txt`, come with the full download.
+
 ## 3.0.0 (24 December 2026)
 
 A new Hub, built around people instead of dashboards. **This replaces the Google Apps Script version and is a breaking change.** See [UPGRADING.md](UPGRADING.md).

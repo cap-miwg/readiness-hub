@@ -28,3 +28,9 @@ export function slugify(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
 }
+
+/** What a reader should know before acting on a list; the server writes these. */
+export function notesOf(result: { meta?: Record<string, unknown> }): string[] {
+  const n = result.meta?.['notes']
+  return Array.isArray(n) ? n.filter((x): x is string => typeof x === 'string') : []
+}

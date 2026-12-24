@@ -10,6 +10,7 @@ import {
   DEFAULT_EXCLUDED_UNITS,
   DEFAULT_MEMBER_TYPES,
 } from '../domain/loadDataset.js'
+import { pointOf, townName, type Point } from '../domain/places.js'
 import type { ComputedOrgScope, Jsonified } from '../domain/computedTypes.js'
 import type { UnitEsAnalysis } from '../domain/esUnit.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
@@ -57,6 +58,14 @@ export async function loadOrgInfo(orgids: readonly number[], db: DatabaseReader 
     })
   }
   return out
+}
+
+export interface Place { city: string | null; at: Point | null }
+/** Where each unit meets. Units with no meeting place on record are left out. */
+export async function loadPlaces(orgids: readonly number[], db: DatabaseReader = pool): Promise<Map<number, Place>> {
+  const res = await db.query<{ orgid: number; city: string | null; latitude: string | null; longitude: string | null }>(
+    'SELECT DISTINCT ON (orgid) orgid, city, latitude, longitude FROM unit_places WHERE orgid = ANY($1::int[]) ORDER BY orgid', [orgids])
+  return new Map(res.rows.map(r => [r.orgid, { city: townName(r.city), at: pointOf(r.latitude, r.longitude) }]))
 }
 
 export function orgSummaryOf(orgid: number, info: OrgInfo | undefined): OrgSummary {

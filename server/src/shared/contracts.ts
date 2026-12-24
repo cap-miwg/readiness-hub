@@ -83,6 +83,8 @@ export interface OrgTreeNode {
   unit: string
   /** Wing code (e.g. MI) for the MI-104 charter chip; '' on pseudo-nodes. */
   wing?: string
+  /** Where it meets. */
+  city?: string | null
   type: string
   scope: string
   /** ACTIVE include-list members whose home org is this node (self scope). */

@@ -23,6 +23,7 @@ export function SeniorsPage() {
     const up = seniors.filter(s => s.senior.eligible), pending = seniors.filter(s => s.senior.pending)
     const oneOff = seniors.filter(s => !s.senior.eligible && s.senior.nextGrade && oneLevelAway(s))
     const newer = seniors.filter(s => s.senior.level < 2)
+    const rated = seniors.flatMap(s => s.senior.tracks.filter(t => t.ready).map(t => ({ s, t })))
     const title = seniors.length === 0 ? 'No senior members in this unit' : up.length > 0 ? `${count(up.length)} senior ${up.length === 1 ? 'member meets' : 'members meet'} every promotion requirement` : pending.length > 0 ? `${count(pending.length)} ${pending.length === 1 ? 'level is' : 'levels are'} waiting for approval` : oneOff.length > 0 ? `${count(oneOff.length)} ${oneOff.length === 1 ? 'member is' : 'members are'} one level from promotion` : 'Where every senior member stands'
     return (
       <Page kind="unit" asOf={b.asOf}>
@@ -32,11 +33,12 @@ export function SeniorsPage() {
         </div>
         {seniors.length > 0 && (
           <>
-            {(up.length > 0 || pending.length > 0 || oneOff.length > 0 || newer.length > 0) && (
+            {(up.length > 0 || pending.length > 0 || rated.length > 0 || oneOff.length > 0 || newer.length > 0) && (
               <Section title="Moves to make">
                 <ul className="moves">
                   {up.length > 0 && <li><h3>Submit the promotion</h3><p>Every requirement on record is met.</p><Names list={up} /></li>}
                   {pending.length > 0 && <li><h3>Approve the level</h3><p>The member’s part is done.</p><Names list={pending} /></li>}
+                  {rated.length > 0 && <Ratings list={rated} />}
                   {oneOff.length > 0 && <li><h3>Finish the level, then promote</h3><p>They already have the time in grade.</p><Names list={oneOff} /></li>}
                   {newer.length > 0 && <li><h3>Walk them through the start</h3><p>Still working on Level 1 or 2. A mentor makes the difference.</p><Names list={newer} /></li>}
                 </ul>
@@ -49,6 +51,16 @@ export function SeniorsPage() {
       </Page>
     )
   }}</WithBoard>
+}
+
+/** Exam passed and everything on record done, with no rating yet: a conversation away. */
+function Ratings({ list }: { list: { s: SeniorRow; t: SeniorRow['senior']['tracks'][number] }[] }) {
+  const [all, setAll] = useState(false)
+  return (
+    <li><h3>Ask about the rating</h3><p>They’ve passed the exam and finished everything eServices keeps for it. A mentor confirms the rest.</p>
+      <ul className="rated">{(all ? list : list.slice(0, 8)).map(({ s, t }) => <li key={`${s.capid}${t.name}`}><Name m={s} /><span>{t.name}, {t.ready}</span></li>)}</ul>
+      {!all && list.length > 8 && <button type="button" className="chip more" onClick={() => setAll(true)}>and {list.length - 8} more</button>}</li>
+  )
 }
 
 function Ladder({ seniors }: { seniors: readonly SeniorRow[] }) {

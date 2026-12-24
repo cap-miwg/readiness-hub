@@ -35,6 +35,7 @@ export function SquadronPage() {
             <div><h2>Strength</h2><Strength data={b.strength} /></div>
             <Attendance orgid={b.org.orgid} sub={b.sub} />
           </div></section>
+          {b.safety && <Safety b={b} months={b.safety} />}
           <About b={b} />
         </>
       </Page>
@@ -109,6 +110,31 @@ function Attendance({ orgid, sub }: { orgid: number; sub: boolean }) {
   )
 }
 
+const shareOf = (m: readonly BoardMember[]): number => Math.round((m.filter(x => x.safety === 'done' || x.safety === 'due').length / (m.length || 1)) * 100)
+/** Monthly for every member, so it reads by the month and never as a list of who failed. */
+function Safety({ b, months }: { b: Board; months: NonNullable<Board['safety']> }) {
+  const left = b.members.filter(m => m.safety && m.safety !== 'done').sort((a, z) => a.last.localeCompare(z.last))
+  const now = new Date().toLocaleDateString('en-US', { month: 'long' })
+  const units = b.units.map(u => ({ u, m: b.members.filter(m => m.orgid === u.orgid && m.safety !== 'done') })).filter(x => x.m.length > 0).sort((a, z) => z.m.length - a.m.length).slice(0, 6)
+  const pct = (m: (typeof months)[number]) => (m.of === 0 ? 0 : Math.round((m.done / m.of) * 100))
+  return (
+    <section className="band"><div className="wrap two even top">
+      <div>
+        <h2>Safety education</h2>
+        <div className="bars" role="img" aria-label={`Members with safety education by month: ${months.map(m => `${monthYear(`${m.month}-01`)} ${pct(m)} percent`).join(', ')}`}>
+          {months.map(m => <div key={m.month} title={`${m.done} of ${m.of}`}><b>{pct(m)}</b><i style={{ height: `${pct(m)}%` }} /><span>{monthYear(`${m.month}-01`).slice(0, 3)}</span></div>)}
+        </div>
+        <p className="cap">Percent of today’s members with a briefing or course on record, by month</p>
+      </div>
+      <div>
+        <h3>{left.length === 0 ? `Everyone is done for ${now}` : `${plural(left.length, 'member')} still to go for ${now}`}</h3>
+        <p>{left.length === 0 ? 'Every member’s is on record.' : 'Everyone needs it once a month. One briefing at a meeting covers everybody there, once it’s entered in eServices.'}</p>
+        {b.units.length === 0 ? <Names list={left} max={18} /> : units.length > 0 && <ul className="log">{units.map(({ u, m }) => <li key={u.orgid}><Link to={`/unit/${u.orgid}`}>{unitName(u.name)}</Link><span>{m.length} of {u.seniors + u.cadets} still to go</span></li>)}</ul>}
+      </div>
+    </div></section>
+  )
+}
+
 function About({ b }: { b: Board }) {
   const c = b.org.commander
   const years = b.org.command ? (b.org.type === 'WING' ? 3 : 4) : 4
@@ -117,7 +143,8 @@ function About({ b }: { b: Board }) {
     <Section title={`About ${unitName(b.org.name)}`}>
       <dl className="about">
         {c && <div><dt>Commander</dt><dd><Link to={`/m/${c.capid}`}>{c.grade} {c.name}</Link>{c.since && <span>Since {monthYear(c.since)}. A {years}-year term would run to {monthYear(ends)}.</span>}</dd></div>}
-        {b.org.meets && <div><dt>Meets</dt><dd>{b.org.meets}</dd></div>}
+        {(b.org.meets || b.org.city) && <div><dt>Meets</dt><dd>{b.org.meets ? [b.org.meets, b.org.city && `in ${b.org.city}`].filter(Boolean).join(', ') : b.org.city}</dd></div>}
+        {b.nearby.length > 0 && <div><dt>Closest units</dt><dd className="near">{b.nearby.slice(0, 3).map(n => <span key={n.orgid}><Link to={`/unit/${n.orgid}`}>{unitName(n.name)}</Link>, {n.miles < 1 ? 'same place' : plural(n.miles, 'mile')}</span>)}</dd></div>}
         {b.org.parent && <div><dt>Part of</dt><dd><Link to={`/unit/${b.org.parent.orgid}`}>{unitName(b.org.parent.name)}</Link></dd></div>}
         {b.org.website && /^https?:\/\//i.test(b.org.website) && <div><dt>Website</dt><dd><a href={b.org.website} rel="noreferrer">{b.org.website.replace(/^https?:\/\/(www\.)?|\/$/g, '')}</a></dd></div>}
       </dl>
@@ -125,16 +152,16 @@ function About({ b }: { b: Board }) {
   )
 }
 
-type Col = 'name' | 'strength' | 'change' | 'ready' | 'away' | 'renew' | 'teams'
+type Col = 'name' | 'strength' | 'change' | 'ready' | 'away' | 'renew' | 'safety' | 'teams'
 /** Squadrons side by side, for a group or the wing. */
 function Units({ b }: { b: Board }) {
   const [sort, setSort] = useState<Col>('name')
   const rows = useMemo(() => {
     const by = new Map<number, BoardMember[]>()
     for (const m of b.members) { const l = by.get(m.orgid); if (l) l.push(m); else by.set(m.orgid, [m]) }
-    return b.units.filter(u => u.seniors + u.cadets > 0).map(u => { const m = by.get(u.orgid) ?? [], c = cadetsOf(m); return { u, ready: c.filter(isReady).length + seniorsOf(m).filter(s => s.senior.eligible).length, away: c.filter(oneAway).length, renew: m.filter(x => x.due.length > 0).length } })
+    return b.units.filter(u => u.seniors + u.cadets > 0).map(u => { const m = by.get(u.orgid) ?? [], c = cadetsOf(m); return { u, ready: c.filter(isReady).length + seniorsOf(m).filter(s => s.senior.eligible).length, away: c.filter(oneAway).length, renew: m.filter(x => x.due.length > 0).length, safety: shareOf(m) } })
   }, [b])
-  const v = (r: (typeof rows)[number]): number => ({ name: 0, strength: r.u.seniors + r.u.cadets, change: r.u.change12 ?? -999, ready: r.ready, away: r.away, renew: r.renew, teams: r.u.ground + r.u.aircrew + r.u.suas })[sort]
+  const v = (r: (typeof rows)[number]): number => ({ name: 0, strength: r.u.seniors + r.u.cadets, change: r.u.change12 ?? -999, ready: r.ready, away: r.away, renew: r.renew, safety: r.safety, teams: r.u.ground + r.u.aircrew + r.u.suas })[sort]
   const list = [...rows].sort((a, z) => v(z) - v(a) || a.u.label.localeCompare(z.u.label))
   const head = (c: Col, text: string) => <th scope="col" aria-sort={sort === c ? (c === 'name' ? 'ascending' : 'descending') : undefined}><button type="button" onClick={() => setSort(c)}>{text}</button></th>
   const n = (x: number) => (x === 0 ? <span className="zero">0</span> : x)
@@ -143,13 +170,13 @@ function Units({ b }: { b: Board }) {
       <h2>{plural(rows.length, 'unit')}</h2>
       <p className="lead">Tap a heading to sort, or a unit to open it.</p>
       <div className="scroll"><table className="units">
-        <thead><tr>{head('name', 'Unit')}{head('strength', 'Members')}{head('change', '12 months')}{head('ready', 'Ready to promote')}{head('away', 'One step away')}{head('renew', 'To renew')}{head('teams', 'Mission teams')}</tr></thead>
+        <thead><tr>{head('name', 'Unit')}{head('strength', 'Members')}{head('change', '12 months')}{head('ready', 'Ready to promote')}{head('away', 'One step away')}{head('renew', 'To renew')}{b.safety && head('safety', 'Safety current')}{head('teams', 'Mission teams')}</tr></thead>
         <tbody>{list.map(({ u, ...r }) => (
           <tr key={u.orgid}>
-            <th scope="row"><Link to={`/unit/${u.orgid}`}>{unitName(u.name)}</Link><span>{[u.label, u.group && unitName(u.group), u.commander, u.meets?.split(',')[0]].filter(Boolean).join(', ')}</span></th>
+            <th scope="row"><Link to={`/unit/${u.orgid}`}>{unitName(u.name)}</Link><span>{[u.label, u.city, u.group && unitName(u.group), u.commander, u.meets?.split(',')[0]].filter(Boolean).join(', ')}</span></th>
             <td data-l="Members"><b>{u.seniors + u.cadets}</b><span>{u.seniors} sr, {u.cadets} cdt</span></td>
             <td data-l="12 months"><Change n={u.change12} /></td>
-            <td data-l="Ready to promote">{n(r.ready)}</td><td data-l="One step away">{n(r.away)}</td><td data-l="To renew">{n(r.renew)}</td>
+            <td data-l="Ready to promote">{n(r.ready)}</td><td data-l="One step away">{n(r.away)}</td><td data-l="To renew">{n(r.renew)}</td>{b.safety && <td data-l="Safety current">{r.safety}%</td>}
             <td data-l="Mission teams"><Teams u={u} /></td>
           </tr>))}</tbody>
       </table></div>
