@@ -1,0 +1,12 @@
+name: An idea
+description: Something that would help members, cadets or staff.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: who
+    attributes: { label: "Who would it help, and when would they use it?" }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: "What would it show or do?" }
+    validations: { required: true }

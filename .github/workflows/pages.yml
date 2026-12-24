@@ -1,0 +1,53 @@
+name: try-it page
+
+# Builds the Hub to run entirely in a visitor's browser, and publishes it to
+# GitHub Pages. No member data goes in: the demo wing is invented, and a
+# CAPWATCH file someone opens there never leaves their computer.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: npm ci
+        working-directory: web
+      - run: npm run build:preview
+        working-directory: web
+      - name: Check that the page can't send anything out
+        run: |
+          test -s web/dist-preview/404.html
+          grep -q "connect-src 'self'" web/dist-preview/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web/dist-preview }
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,10 @@
+# gcloud builds submit --config deploy/google-cloud/cloudbuild.yaml --substitutions=_TAG=3.0.0
+substitutions: { _REGION: us-east5, _TAG: dev }
+options: { logging: CLOUD_LOGGING_ONLY, machineType: E2_MEDIUM, env: [DOCKER_BUILDKIT=1] }
+timeout: 1200s
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, --build-arg, "APP_VERSION=${_TAG}", -t, hub-base, .]
+  - name: gcr.io/cloud-builders/docker
+    args: [build, --build-arg, BASE=hub-base, -f, deploy/google-cloud/brand.Dockerfile, -t, "${_REGION}-docker.pkg.dev/$PROJECT_ID/hub/app:${_TAG}", brand]
+images: ["${_REGION}-docker.pkg.dev/$PROJECT_ID/hub/app:${_TAG}"]

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.env
+*.local
+.DS_Store
+coverage/
+web/dist/
+server/dist/
+_data/
+*.tsbuildinfo
+docker-compose.override.yml
+
+# Machine-local stack for the v3 build (real data, never committed)
+docker-compose.local.yml
+server/public/
+
+# Official logo files and database backups stay out of the repo
+brand/*
+!brand/README.md
+backups/
+web/dist-preview/
