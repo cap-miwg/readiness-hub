@@ -16,8 +16,9 @@ import { CONFIG_TABLE_TEXT } from './configTables.js'
 
 export const DEMO_SEED_DEFAULT = 42
 
-/** Fixed "today" every generated date hangs off; also the DownLoadDate. */
+/** The default "today" every generated date hangs off, and the DownLoadDate. Fixed, so tests repeat. */
 export const DEMO_REFERENCE_DATE = new Date(Date.UTC(2026, 7, 15))
+let reference = DEMO_REFERENCE_DATE
 
 export const DEMO_README_ENTRY = 'DemoReadme.txt'
 
@@ -82,7 +83,7 @@ function fmt(d: Date): string {
 
 /** Date string `days` relative to the reference date (negative = past). */
 function rel(days: number): string {
-  return fmt(addDays(DEMO_REFERENCE_DATE, days))
+  return fmt(addDays(reference, days))
 }
 
 type Cell = string | number
@@ -266,7 +267,9 @@ interface DemoOrg {
   scope: string
 }
 
-export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
+/** Pass today's date to keep a demo looking current. */
+export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO_REFERENCE_DATE): DemoFixture {
+  reference = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate()))
   const rng = mulberry32(seed === 0 ? 1 : seed)
   const int = (min: number, max: number): number => min + Math.floor(rng() * (max - min + 1))
   const cat = loadCatalogue()
@@ -747,8 +750,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
   const statOrgs = [O.wing, ...O.squadrons]
   for (let k = 1; k <= 4; k++) {
     const monthEnd = new Date(Date.UTC(
-      DEMO_REFERENCE_DATE.getUTCFullYear(),
-      DEMO_REFERENCE_DATE.getUTCMonth() - k + 1,
+      reference.getUTCFullYear(),
+      reference.getUTCMonth() - k + 1,
       0,
     ))
     for (const orgid of statOrgs) {
@@ -810,7 +813,7 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
   // Real catalogue/config tables, verbatim.
   for (const [name, text] of Object.entries(CONFIG_TABLE_TEXT)) files.set(name, text)
 
-  files.set('DownLoadDate.txt', 'DownLoadDate\r\n"08/15/2026 3:00:00 AM"\r\n')
+  files.set('DownLoadDate.txt', `DownLoadDate\r\n"${rel(0)} 3:00:00 AM"\r\n`)
   files.set(
     DEMO_README_ENTRY,
     'Synthetic Readiness Hub demo dataset. Every member is fake (CAPIDs 900000+, example.org contacts). This entry is unregistered on purpose: ingest must skip it.\r\n',
@@ -834,6 +837,6 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT): DemoFixture {
   }
 }
 
-export function generateDemoZip(seed: number = DEMO_SEED_DEFAULT): Buffer {
-  return generateDemo(seed).zip
+export function generateDemoZip(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO_REFERENCE_DATE): Buffer {
+  return generateDemo(seed, asOf).zip
 }

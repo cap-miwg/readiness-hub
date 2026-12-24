@@ -17,7 +17,7 @@ export interface SeedDemoOptions {
 
 export async function seedDemo(log: IngestLog, opts: SeedDemoOptions = {}): Promise<IngestResult> {
   await migrate(log.info)
-  const zip = generateDemoZip(opts.seed ?? DEMO_SEED_DEFAULT)
+  const zip = generateDemoZip(opts.seed ?? DEMO_SEED_DEFAULT, new Date())
   log.info(`seed-demo: generated synthetic CAPWATCH zip (${zip.length} bytes)`)
   return ingestZip(zip, { source: 'demo', force: opts.force ?? false }, log)
 }

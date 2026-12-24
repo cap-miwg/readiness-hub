@@ -18,3 +18,4 @@ server/public/
 brand/*
 !brand/README.md
 backups/
+web/dist-preview/

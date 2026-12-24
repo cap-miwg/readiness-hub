@@ -818,9 +818,11 @@ export function getAchievementRequirements(
   // (ServicesCadetDataService.html:584-683)
   const wingmanReq = req('cadetWingmanCourse')
   if (wingmanReq) {
+    // Some wings see it in the achievement's own record and not in the task credit.
     const done = isTaskCompleted(MILESTONE_EXAM_TASKS.cadetWingmanCourse)
-    wingmanReq.completed = done
-    wingmanReq.value = done ? 'Completed' : 'Not completed'
+    const recorded = achvData?.moralLDateP ?? null
+    wingmanReq.completed = done || recorded !== null
+    wingmanReq.value = recorded ? `Completed on ${fmtDate(recorded)}` : done ? 'Completed' : 'Not completed'
   }
 
   const wrightReq = req('wrightBrothersLeadershipExam')

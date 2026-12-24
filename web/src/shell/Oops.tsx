@@ -23,6 +23,6 @@ export class Oops extends Component<{ children: ReactNode }, { broken: boolean }
   static getDerivedStateFromError() { return { broken: true } }
   render() {
     if (!this.state.broken) return this.props.children
-    return <Plain title="Something went wrong on this page" onRetry={() => window.location.reload()} action={<a className="btn light" href="/">Go to my page</a>}>Your records are fine. Try again, and if it keeps happening, tell your wing’s IT team what you were looking at.</Plain>
+    return <Plain title="Something went wrong on this page" onRetry={() => window.location.reload()} action={<a className="btn light" href={import.meta.env.BASE_URL}>Go to my page</a>}>Your records are fine. Try again, and if it keeps happening, tell your wing’s IT team what you were looking at.</Plain>
   }
 }

@@ -7,7 +7,7 @@ import { RecordDate } from '../me/shared'
 export function Footer({ asOf }: { asOf: string | null }) {
   const me = useMe()
   const [ask, setAsk] = useState(false)
-  const out = async () => { await apiFetch('/auth/logout', { method: 'POST', skipAuthRedirect: true }); window.location.assign('/') }
+  const out = async () => { await apiFetch('/auth/logout', { method: 'POST', skipAuthRedirect: true }); window.location.assign(import.meta.env.BASE_URL) }
   return (
     <footer className="foot">
       <div className="wrap">

@@ -10,9 +10,10 @@ import { useUnitId } from '../unit/useBoard'
 
 /** The official white CAP logo, untouched, on Symbol Blue. */
 export function Logo() {
-  const [missing, setMissing] = useState(false)
+  // The public try-it page can't carry the CAP logo, so it goes straight to words.
+  const [missing, setMissing] = useState(import.meta.env.MODE === 'preview')
   if (missing) return <span className="logo-words">Civil Air Patrol</span>
-  return <img className="logo" src="/brand/logo-white" width="212" height="44" alt="Civil Air Patrol, U.S. Air Force Auxiliary" onError={() => setMissing(true)} />
+  return <img className="logo" src={`${import.meta.env.BASE_URL}brand/logo-white`} width="212" height="44" alt="Civil Air Patrol, U.S. Air Force Auxiliary" onError={() => setMissing(true)} />
 }
 
 export function Masthead() {

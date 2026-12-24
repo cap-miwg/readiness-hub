@@ -30,6 +30,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The try-it page runs the server's own code in the browser.
+      - run: npm ci
+        working-directory: server
+      - run: npm run build:preview
 
   docker:
     runs-on: ubuntu-latest

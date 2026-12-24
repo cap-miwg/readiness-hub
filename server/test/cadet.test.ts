@@ -512,6 +512,23 @@ describe('Mitchell TIG edge', () => {
   })
 })
 
+describe('Cadet Wingman Course', () => {
+  const wingman = (change: (input: DatasetInput) => void) => {
+    const input = emptyInput()
+    input.organizations = [org(2002, '260')]
+    input.members = [member(400001, 2002)]
+    change(input)
+    return getAchievementRequirements(buildDataset(input), 400001, 1, null, d('2026-03-31'))
+      .requirements.find(r => r.key === 'cadetWingmanCourse')
+  }
+  it('counts from the task credit or from the achievement record', () => {
+    expect(wingman(() => {})?.completed).toBe(false)
+    expect(wingman(i => i.plMemberTaskCredit.push(taskCredit(400001, 329)))?.completed).toBe(true)
+    const recorded = wingman(i => i.cadetAchv.push(cadetAchv(400001, 1, { moralLDateP: d('2026-02-01') })))
+    expect(recorded).toMatchObject({ completed: true, value: 'Completed on 2026-02-01' })
+  })
+})
+
 describe('honor credit', () => {
   it('earns from the path credit ExtraCreditEarned blob', () => {
     const ds = buildFixture()

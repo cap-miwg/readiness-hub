@@ -16,6 +16,8 @@ A new Hub, built around people instead of dashboards.
 - Notes people send are listed for admins and stay on your server.
 - Works on a phone, with bigger type and stronger contrast.
 - A ready-made Google Cloud setup, with a hard monthly spending cap. See deploy/google-cloud.
+- A page to try it in your browser, with a made-up wing or your own CAPWATCH file. The file never leaves your computer.
+- The Cadet Wingman Course counts from either place eServices records it.
 
 ## 2.0.0-review.20260905.5 (local review)
 
