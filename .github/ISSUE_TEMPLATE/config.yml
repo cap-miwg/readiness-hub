@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/cap-miwg/readiness-hub/security/advisories/new
+    about: For anything that shows or changes something it shouldn't.
+  - name: Upgrade from version 1
+    url: https://github.com/cap-miwg/readiness-hub/blob/main/UPGRADING.md
+    about: The steps, the settings, and a prompt that has Claude help.

@@ -1,0 +1,20 @@
+name: Something is broken
+description: A page won't load, a setup step fails, or a button does nothing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes: { value: "**This page is public.** Please leave out names, CAP IDs, passwords and screenshots of real members." }
+  - type: textarea
+    id: what
+    attributes: { label: "What did you do, and what happened?" }
+    validations: { required: true }
+  - type: dropdown
+    id: how
+    attributes: { label: How do you run the Hub?, options: [In the browser, On my computer, Google Cloud, Our own server, Version 1 (Apps Script)] }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "Which version?", description: "Open How the Hub works at the bottom of any page." }
+  - type: textarea
+    id: log
+    attributes: { label: "Any error message?", render: text }

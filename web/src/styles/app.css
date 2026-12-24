@@ -288,7 +288,7 @@ ul.who { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%
 @media (max-width: 760px) {
   .page .sky, .page .coat, .page .night { padding-top: 78px; }
   .menu-btn { display: inline-flex; } .find-btn { display: none; } .nav-find { display: flex; align-items: center; gap: 12px; font: 600 24px/1 var(--head); color: #fff; background: none; border: 0; padding: 15px 16px; cursor: pointer; } .home { gap: 12px; } .masthead { gap: 0 2px; padding: 16px 14px 16px 20px; } .masthead .app-name { font-size: 18px; padding-left: 10px; } .home { gap: 10px !important; } .masthead .logo { height: 29px; } .masthead .icon-btn { padding: 0; } .night .backdrop g { display: none; } .icon-btn span { display: none; } .masthead { flex-wrap: wrap; } #nav { display: none; flex-direction: column; margin: 4px 0 8px; background: #000d45; border-radius: 10px; padding: 8px; } #nav.open { display: flex; } #nav a { font-size: 24px; padding: 15px 16px; }
-  .unitbtn { font-size: 24px; } .crowd { position: static; } .night .hero { padding-bottom: 90px; } .night .backdrop { opacity: .5; }
+  .unitbtn { font-size: 24px; } .crowd { position: static; } .night .hero { padding-bottom: 90px; } .night .backdrop { opacity: .5; } .moon { display: none; }
   .need { gap: 14px; } .need .badge { width: 46px; height: 46px; } .need h3 { font-size: 25px; } .renew li { grid-template-columns: minmax(0, 1fr); }
   .roster a { grid-template-columns: 50px minmax(0, 1fr); padding-inline: 0; } .r-mid, .r-say { grid-column: 2; } .formation ul { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); }
   .bars b { font-size: 13px; } .bars span { font-size: 13px; } .bars { gap: 3px; }

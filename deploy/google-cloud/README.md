@@ -2,8 +2,27 @@
 
 One small server that looks after itself. It has no SSH: `converge.sh` runs at boot and every five minutes, and brings the server to whatever its Google Cloud settings say.
 
+## Set it up
+
+You need the `gcloud` tool, a Google Cloud billing account, and a Google Workspace account that can create projects.
+
+```
+gcloud auth login
+export PROJECT=my-wing-hub BILLING=000000-000000-000000 HOST=readiness.mywing.org \
+       DOMAINS=mywing.org ADMINS=me@mywing.org,backup@mywing.org ORGID=123
+deploy/google-cloud/setup.sh plan    # says what it will make and what it costs, changes nothing
+deploy/google-cloud/setup.sh go
+```
+
+It puts the spending cap in place before anything that costs money, and it's safe to run again if it stops partway. At the end it lists the steps only a person can do: the web name, the sign-in client, and typing the secrets into Secret Manager.
+
+These are the commands that built Michigan Wing's server, gathered into one script. The script itself hasn't been run from start to finish on a new project yet, so read the plan, and tell us if a step trips.
+
+## What's here
+
 | Piece | What it does |
 |---|---|
+| `setup.sh` | Creates the project, spending cap, network, secrets and server |
 | `converge.sh` | Installs Docker, reads settings and secrets, starts the Hub |
 | `compose.yml` | The database, the app, and Caddy for HTTPS |
 | `spend-cap/` | Turns billing off when the month's cost passes the budget |

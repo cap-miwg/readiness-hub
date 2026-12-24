@@ -1,8 +1,8 @@
 # Changelog
 
-## 3.0.0
+## 3.0.0-rc.1 (24 December 2026)
 
-A new Hub, built around people instead of dashboards.
+A new Hub, built around people instead of dashboards. **This replaces the Google Apps Script version and is a breaking change.** See UPGRADING.md.
 
 - Your own page, starting with what to do next. Seniors see their grade and ribbons; cadets see the whole climb.
 - Look up any member, and print a one-page sheet to sit down with them.
@@ -18,6 +18,7 @@ A new Hub, built around people instead of dashboards.
 - A ready-made Google Cloud setup, with a hard monthly spending cap. See deploy/google-cloud.
 - A page to try it in your browser, with a made-up wing or your own CAPWATCH file. The file never leaves your computer.
 - The Cadet Wingman Course counts from either place eServices records it.
+- An upgrade guide, with a prompt and a skill that let Claude do the work with you.
 
 ## 2.0.0-review.20260905.5 (local review)
 

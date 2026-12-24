@@ -36,7 +36,7 @@ function Missions({ b, u }: { b: Board; u: Parameters<typeof UnitHead>[0]['u'] }
       <div className="night">
         <svg className="backdrop" viewBox="0 0 1440 560" preserveAspectRatio="xMaxYMax slice" aria-hidden>
           {Array.from({ length: 70 }, (_, i) => <circle key={i} cx={(i * 397) % 1440} cy={(i * 173) % 380} r={i % 7 === 0 ? 1.9 : 1.1} fill="#fff" opacity={0.35 + (i % 5) * 0.12} />)}
-          <circle cx="1240" cy="120" r="44" fill="#f4eed5" /><circle cx="1224" cy="110" r="40" fill="#0a1a55" />
+          <path className="moon" d="M5.7-43.6A44 44 0 1 1-36.8 24.2 40 40 0 0 0 5.7-43.6Z" transform="translate(1330 205)" fill="#f4eed5" />
           <path d="M0 470 160 380 300 440 470 330 640 450 800 372 980 456 1130 360 1290 430 1440 350V560H0Z" fill="#081346" /><path d="M0 520 220 450 420 505 660 440 900 512 1130 452 1440 510V560H0Z" fill="#050c30" />
           <path d="M1085 292 905 560H1120Z" fill="#ffe9a3" opacity=".2" /><Aircraft x={1080} y={262} width={190} angle={-3} />
         </svg>

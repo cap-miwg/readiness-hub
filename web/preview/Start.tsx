@@ -44,7 +44,7 @@ export function Start({ onBegin }: { onBegin: (b: Begin) => void }) {
             ) : <p className="note" role="status"><b>{step}…</b><br />A whole wing takes 10 to 30 seconds. Keep this tab open.</p>}
             {error && <p className="note" role="alert">{error}</p>}
             <p className="promise"><ShieldCheck size={26} aria-hidden /><span><b>Your file never leaves this computer.</b> The page is blocked from contacting any other server, and closing the tab erases everything.</span></p>
-            <p className="tryfine">To get a CAPWATCH file: eServices, Reports, CAPWATCH Download. It holds birth dates and parent contacts, so delete the ZIP when you’re done. <a href={REPO}>Set it up for your unit</a></p>
+            <p className="tryfine">To get a CAPWATCH file: eServices, Administration, CAPWATCH Text Files Download. It holds birth dates and parent contacts, so delete the ZIP when you’re done. <a href={REPO}>Set it up for your unit</a></p>
           </>
         )}
       </main>

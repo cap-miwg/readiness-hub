@@ -49,7 +49,9 @@ Put the official logo files in `brand/` (see `brand/README.md`).
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-That adds HTTPS with a certificate that renews itself, and a rolling week of backups in `backups/`. Sign in, open **Admin**, and choose **Get it from eServices now**. After that it refreshes itself at 0400 every night.
+You don't have to store an eServices login. Leave those two settings empty and choose a CAPWATCH ZIP under **Admin** whenever you want fresh records. Ask your wing's IT officer which way your wing prefers.
+
+The start command adds HTTPS with a certificate that renews itself, and a rolling week of backups in `backups/`. Sign in, open **Admin**, and choose **Get it from eServices now**, or pick your ZIP. With a login stored, it refreshes itself at 0400 every night.
 
 ## Keeping it going
 
