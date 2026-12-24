@@ -40,7 +40,7 @@
  * @param {string} defaultValue - Default value if property not set
  * @returns {string} - The property value or default
  */
-function getConfig(key, defaultValue) {
+function getConfig_(key, defaultValue) {
   const value = PropertiesService.getScriptProperties().getProperty(key);
   return value !== null ? value : defaultValue;
 }
@@ -52,7 +52,7 @@ function getConfig(key, defaultValue) {
  * @returns {string} - The property value
  * @throws {Error} - If property is not configured
  */
-function getRequiredConfig(key, friendlyName) {
+function getRequiredConfig_(key, friendlyName) {
   const value = PropertiesService.getScriptProperties().getProperty(key);
   if (!value || value === 'YOUR_' + key || value.startsWith('YOUR_')) {
     throw new Error(friendlyName + ' is not configured. Please set "' + key + '" in Script Properties (Extensions > Apps Script > Project Settings > Script Properties).');
@@ -66,6 +66,7 @@ function getRequiredConfig(key, friendlyName) {
  * Then edit the values in Project Settings > Script Properties.
  */
 function setupScriptProperties() {
+  requireOwner_();
   const scriptProperties = PropertiesService.getScriptProperties();
   const currentProps = scriptProperties.getProperties();
 
@@ -118,24 +119,34 @@ function setupScriptProperties() {
 }
 
 /**
- * Display current configuration (for debugging)
- * Masks sensitive values like tokens
+ * Display current configuration in the log, for the owner only.
+ * Never returns values: anything this returned could reach a browser.
  */
 function showCurrentConfig() {
+  requireOwner_();
+  const plain = ['APP_NAME', 'APP_SHORT_NAME', 'DB_SHEET_NAME', 'LOGS_SHEET_NAME', 'CAPWATCH_ORGID', 'GITHUB_OWNER', 'GITHUB_REPO'];
   const props = PropertiesService.getScriptProperties().getProperties();
-  const sensitiveKeys = ['GITHUB_TOKEN', 'CHATBOT_API_KEY'];
+  Object.keys(props).sort().forEach(key => {
+    Logger.log(key + ': ' + (plain.includes(key) ? props[key] : (props[key] ? '[set]' : '[not set]')));
+  });
+}
 
-  Logger.log('========== CURRENT CONFIGURATION ==========');
-  for (const [key, value] of Object.entries(props)) {
-    if (sensitiveKeys.includes(key)) {
-      Logger.log(key + ': ' + (value ? '***CONFIGURED***' : 'NOT SET'));
-    } else {
-      Logger.log(key + ': ' + value);
-    }
-  }
-  Logger.log('==========================================');
-
-  return props;
+/**
+ * Allow only the project owner, or one of this project's own time triggers.
+ *
+ * Every function here whose name does not end in an underscore can be called
+ * from any visitor's browser through google.script.run, and this web app runs
+ * with the owner's access. So helpers end in an underscore (Apps Script will
+ * not expose those), and the few jobs that must keep a public name for their
+ * triggers and the editor start with this check.
+ */
+function requireOwner_(e) {
+  const owner = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  const caller = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (owner && caller === owner) return;
+  if (!caller && e && e.triggerUid &&
+      ScriptApp.getProjectTriggers().some(t => t.getUniqueId() === String(e.triggerUid))) return;
+  throw new Error('Only the Readiness Hub administrator can do that.');
 }
 
 /**
@@ -144,9 +155,9 @@ function showCurrentConfig() {
  * @returns {Object} Configuration object for frontend
  */
 function getAppConfig() {
-  const appName = getConfig('APP_NAME', 'CAP Readiness Hub');
-  const appShortName = getConfig('APP_SHORT_NAME', 'Readiness Hub');
-  const logoFileId = getConfig('LOGO_DRIVE_FILE_ID', '');
+  const appName = getConfig_('APP_NAME', 'CAP Readiness Hub');
+  const appShortName = getConfig_('APP_SHORT_NAME', 'Readiness Hub');
+  const logoFileId = getConfig_('LOGO_DRIVE_FILE_ID', '');
 
   return {
     appName: appName,
@@ -160,7 +171,7 @@ function getAppConfig() {
  * @param {string} userEmail - The user's email address
  * @returns {string} - The user's full name or 'Unknown' if lookup fails
  */
-function getUserFullName(userEmail) {
+function getUserFullName_(userEmail) {
   if (!userEmail || userEmail === 'Unknown') {
     return 'Unknown';
   }
@@ -179,7 +190,7 @@ function getUserFullName(userEmail) {
  * @param {string} userEmail - The user's email address
  * @returns {string} - The username or 'Unknown' if not available
  */
-function getUserNameFromEmail(userEmail) {
+function getUserNameFromEmail_(userEmail) {
   if (!userEmail || userEmail === 'Unknown') {
     return 'Unknown';
   }
@@ -194,7 +205,7 @@ function getUserNameFromEmail(userEmail) {
 function doGet(e) {
   const startTime = new Date();
   const userEmail = Session.getActiveUser().getEmail() || 'Unknown';
-  const userName = getUserFullName(userEmail);
+  const userName = getUserFullName_(userEmail);
   let status = 'SUCCESS';
   let errorMessage = '';
   let errorStack = '';
@@ -205,7 +216,7 @@ function doGet(e) {
     Logger.log("Access Time: " + startTime.toISOString());
     Logger.log("====================================");
 
-    const appShortName = getConfig('APP_SHORT_NAME', 'Readiness Hub');
+    const appShortName = getConfig_('APP_SHORT_NAME', 'Readiness Hub');
     const htmlOutput = HtmlService.createTemplateFromFile('Index')
       .evaluate()
       .setTitle(appShortName)
@@ -216,7 +227,7 @@ function doGet(e) {
     const endTime = new Date();
     const duration = (endTime - startTime) / 1000;
 
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -240,7 +251,7 @@ function doGet(e) {
     const duration = (endTime - startTime) / 1000;
 
     // Log the error
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -272,7 +283,12 @@ function include(filename) {
 /**
  * SYNC FUNCTION (Trigger this to run hourly)
  */
-function syncDriveToSheet() {
+function syncDriveToSheet(e) {
+  requireOwner_(e);
+  return syncDriveToSheet_();
+}
+
+function syncDriveToSheet_() {
   const startTime = new Date();
   const executionContext = Session.getActiveUser().getEmail() ? 'Manual' : 'Trigger';
   Logger.log("========== SYNC START ==========");
@@ -291,9 +307,9 @@ function syncDriveToSheet() {
   }
 
   // Get configuration from Script Properties
-  const sourceFolderId = getRequiredConfig('SOURCE_FOLDER_ID', 'Source Folder ID');
-  const dbSpreadsheetId = getRequiredConfig('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
-  const dbSheetName = getConfig('DB_SHEET_NAME', 'DB');
+  const sourceFolderId = getRequiredConfig_('SOURCE_FOLDER_ID', 'Source Folder ID');
+  const dbSpreadsheetId = getRequiredConfig_('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
+  const dbSheetName = getConfig_('DB_SHEET_NAME', 'DB');
 
   Logger.log("Accessing Drive folder ID: " + sourceFolderId);
   const folder = DriveApp.getFolderById(sourceFolderId);
@@ -495,7 +511,7 @@ function syncDriveToSheet() {
 function getAppData() {
   const startTime = new Date();
   const userEmail = Session.getActiveUser().getEmail() || 'Unknown';
-  const userName = getUserFullName(userEmail);
+  const userName = getUserFullName_(userEmail);
 
   Logger.log("========== GET APP DATA START ==========");
   Logger.log("Request Time: " + startTime.toISOString());
@@ -514,7 +530,7 @@ function getAppData() {
     Logger.log("========== GET APP DATA END (CACHED) ==========");
 
     // Log API call with cache hit
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -533,8 +549,8 @@ function getAppData() {
   Logger.log("Cache MISS - Fetching data from sheet");
 
   // Get configuration from Script Properties
-  const dbSpreadsheetId = getRequiredConfig('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
-  const dbSheetName = getConfig('DB_SHEET_NAME', 'DB');
+  const dbSpreadsheetId = getRequiredConfig_('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
+  const dbSheetName = getConfig_('DB_SHEET_NAME', 'DB');
 
   try {
     Logger.log("Opening spreadsheet ID: " + dbSpreadsheetId);
@@ -655,7 +671,7 @@ function getAppData() {
     Logger.log("========== GET APP DATA END ==========");
 
     // Log successful API call with cache miss
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -679,7 +695,7 @@ function getAppData() {
     Logger.log("========== GET APP DATA END (ERROR) ==========");
 
     // Log failed API call
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -700,12 +716,12 @@ function getAppData() {
  * LOG WEB APP ACCESS TO LOGS SHEET
  * Captures user access and errors following standard logging practices
  */
-function logWebAppAccess(logData) {
+function logWebAppAccess_(logData) {
   try {
     Logger.log("Logging web app access for user: " + logData.userEmail);
 
-    const dbSpreadsheetId = getRequiredConfig('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
-    const logsSheetName = getConfig('LOGS_SHEET_NAME', 'Logs');
+    const dbSpreadsheetId = getRequiredConfig_('DB_SPREADSHEET_ID', 'Database Spreadsheet ID');
+    const logsSheetName = getConfig_('LOGS_SHEET_NAME', 'Logs');
 
     const ss = SpreadsheetApp.openById(dbSpreadsheetId);
     let logsSheet = ss.getSheetByName(logsSheetName);
@@ -805,7 +821,7 @@ function logWebAppAccess(logData) {
 function createGitHubIssue(issueData) {
   const startTime = new Date();
   const userEmail = Session.getActiveUser().getEmail() || 'Unknown';
-  const userName = getUserFullName(userEmail);
+  const userName = getUserFullName_(userEmail);
 
   Logger.log("========== CREATE GITHUB ISSUE ==========");
   Logger.log("User: " + userName + " (" + userEmail + ")");
@@ -830,20 +846,20 @@ function createGitHubIssue(issueData) {
     }
 
     // Build issue body with markdown formatting (use username for privacy)
-    const userNameForGitHub = getUserNameFromEmail(userEmail);
-    const issueBody = formatIssueBody(issueData, userNameForGitHub);
+    const userNameForGitHub = getUserNameFromEmail_(userEmail);
+    const issueBody = formatIssueBody_(issueData, userNameForGitHub);
 
     // Determine labels based on category
-    const labels = getCategoryLabels(issueData.category);
+    const labels = getCategoryLabels_(issueData.category);
 
     // Format title with category prefix
     const categoryPrefix = (issueData.category || 'feedback').toUpperCase();
     const formattedTitle = '[' + categoryPrefix + '] ' + issueData.title.trim();
 
     // Get GitHub configuration from Script Properties
-    const githubOwner = getRequiredConfig('GITHUB_OWNER', 'GitHub Owner');
-    const githubRepo = getConfig('GITHUB_REPO', 'readiness-hub');
-    const githubApiUrl = getConfig('GITHUB_API_URL', 'https://api.github.com');
+    const githubOwner = getRequiredConfig_('GITHUB_OWNER', 'GitHub Owner');
+    const githubRepo = getConfig_('GITHUB_REPO', 'readiness-hub');
+    const githubApiUrl = getConfig_('GITHUB_API_URL', 'https://api.github.com');
 
     // Prepare API request
     const apiUrl = githubApiUrl + '/repos/' + githubOwner + '/' + githubRepo + '/issues';
@@ -879,7 +895,7 @@ function createGitHubIssue(issueData) {
       Logger.log("Issue number: " + responseBody.number);
 
       // Log successful submission
-      logWebAppAccess({
+      logWebAppAccess_({
         timestamp: startTime,
         userName: userName,
         userEmail: userEmail,
@@ -900,7 +916,7 @@ function createGitHubIssue(issueData) {
 
       // Notify IT Chatbot about the new issue
       try {
-        notifyITChatbot({
+        notifyITChatbot_({
           issueUrl: responseBody.html_url,
           issueNumber: responseBody.number,
           title: formattedTitle,
@@ -946,7 +962,7 @@ function createGitHubIssue(issueData) {
     Logger.log("Stack: " + (error.stack || 'N/A'));
 
     // Log the failure
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -979,7 +995,7 @@ function createGitHubIssue(issueData) {
  * @param {string} userName - The submitting user's name
  * @returns {string} - Formatted markdown body
  */
-function formatIssueBody(issueData, userName) {
+function formatIssueBody_(issueData, userName) {
   const d = issueData.diagnostics || {};
   const submissionTime = new Date().toISOString();
 
@@ -1026,7 +1042,7 @@ function formatIssueBody(issueData, userName) {
   body += '| **Organizations Loaded** | ' + (d.orgCount || 'N/A') + ' |\n\n';
 
   body += '---\n\n';
-  body += '*This issue was automatically generated from the ' + getConfig('APP_NAME', 'CAP Readiness Hub') + ' feedback system.*';
+  body += '*This issue was automatically generated from the ' + getConfig_('APP_NAME', 'CAP Readiness Hub') + ' feedback system.*';
 
   return body;
 }
@@ -1038,7 +1054,7 @@ function formatIssueBody(issueData, userName) {
  * @param {string} category - The issue category
  * @returns {Array} - Array of label strings
  */
-function getCategoryLabels(category) {
+function getCategoryLabels_(category) {
   const labelMap = {
     'bug': ['bug', 'user-reported'],
     'feature': ['enhancement', 'user-reported'],
@@ -1065,7 +1081,7 @@ function getCategoryLabels(category) {
  * @param {string} issueData.submitterEmail - Email of the person who submitted the issue
  * @param {string|null} issueData.submitterName - Name of the submitter (optional)
  */
-function notifyITChatbot(issueData) {
+function notifyITChatbot_(issueData) {
   const CHATBOT_WEBAPP_URL = PropertiesService.getScriptProperties().getProperty('CHATBOT_WEBAPP_URL');
   const CHATBOT_API_KEY = PropertiesService.getScriptProperties().getProperty('CHATBOT_API_KEY');
 
@@ -1118,7 +1134,12 @@ function notifyITChatbot(issueData) {
  * Main function to collect Google Workspace adoption data
  * Run daily via time-based trigger (5 AM Eastern, after ORGStatistics refresh)
  */
-function collectGoogleAdoptionData() {
+function collectGoogleAdoptionData(e) {
+  requireOwner_(e);
+  return collectGoogleAdoptionData_();
+}
+
+function collectGoogleAdoptionData_() {
   const startTime = new Date();
   Logger.log("========== GOOGLE ADOPTION DATA COLLECTION START ==========");
   Logger.log("Start Time: " + startTime.toISOString());
@@ -1126,22 +1147,22 @@ function collectGoogleAdoptionData() {
   try {
     // Step 1: Get roster counts from ORGStatistics
     Logger.log("Step 1: Getting roster counts from ORGStatistics...");
-    const rosterCounts = getRosterCountsByUnit();
+    const rosterCounts = getRosterCountsByUnit_();
     Logger.log("Roster counts retrieved for " + Object.keys(rosterCounts).length + " units");
 
     // Step 2: Get Google Workspace user activity data
     Logger.log("Step 2: Getting Google Workspace metrics...");
-    const googleMetrics = getGoogleWorkspaceMetrics();
+    const googleMetrics = getGoogleWorkspaceMetrics_();
     Logger.log("Google metrics retrieved for " + Object.keys(googleMetrics).length + " units");
 
     // Step 3: Calculate adoption rates and build output
     Logger.log("Step 3: Calculating adoption metrics...");
-    const adoptionData = calculateAdoptionMetrics(rosterCounts, googleMetrics);
+    const adoptionData = calculateAdoptionMetrics_(rosterCounts, googleMetrics);
     Logger.log("Adoption metrics calculated for " + adoptionData.length + " units");
 
     // Step 4: Write CSV to Drive folder
     Logger.log("Step 4: Writing CSV to Drive folder...");
-    writeAdoptionCSV(adoptionData);
+    writeAdoptionCSV_(adoptionData);
     Logger.log("CSV written successfully");
 
     const endTime = new Date();
@@ -1163,8 +1184,8 @@ function collectGoogleAdoptionData() {
  * Filters to MI wing, units 001-800, operational member types
  * @returns {Object} Map of unit key (MI-###) to roster count
  */
-function getRosterCountsByUnit() {
-  const sourceFolderId = getRequiredConfig('SOURCE_FOLDER_ID', 'Source Folder ID');
+function getRosterCountsByUnit_() {
+  const sourceFolderId = getRequiredConfig_('SOURCE_FOLDER_ID', 'Source Folder ID');
   const folder = DriveApp.getFolderById(sourceFolderId);
   const files = folder.getFiles();
 
@@ -1187,7 +1208,7 @@ function getRosterCountsByUnit() {
   const lines = orgStatsContent.split('\n').filter(l => l.trim());
   if (lines.length === 0) return {};
 
-  const headers = parseCSVRowToArray(lines[0]);
+  const headers = parseCSVRowToArray_(lines[0]);
   Logger.log("ORGStatistics headers: " + headers.join(', '));
 
   const rosterCounts = {};
@@ -1201,7 +1222,7 @@ function getRosterCountsByUnit() {
   const operationalTypes = ['CADET', 'SENIOR', 'FIFTY YEAR', 'LIFE'];
 
   for (let i = 1; i < lines.length; i++) {
-    const row = parseCSVRowToObject(lines[i], headers);
+    const row = parseCSVRowToObject_(lines[i], headers);
 
     // Filter: Wing = MI, Unit between 001-800
     const wing = (row.Wing || '').toUpperCase().trim();
@@ -1250,7 +1271,7 @@ function getRosterCountsByUnit() {
  * @param {string} line - CSV line
  * @returns {Array} Array of values
  */
-function parseCSVRowToArray(line) {
+function parseCSVRowToArray_(line) {
   const values = [];
   let currentVal = '';
   let inQuotes = false;
@@ -1276,8 +1297,8 @@ function parseCSVRowToArray(line) {
  * @param {Array} headers - Column headers
  * @returns {Object} Row as object
  */
-function parseCSVRowToObject(line, headers) {
-  const values = parseCSVRowToArray(line);
+function parseCSVRowToObject_(line, headers) {
+  const values = parseCSVRowToArray_(line);
   const row = {};
   for (let i = 0; i < headers.length && i < values.length; i++) {
     row[headers[i]] = values[i];
@@ -1298,7 +1319,7 @@ function parseCSVRowToObject(line, headers) {
  *
  * @returns {Object} { unitMetrics: { MI-###: {...} }, userDetails: [ {...}, ...] }
  */
-function getGoogleWorkspaceMetrics() {
+function getGoogleWorkspaceMetrics_() {
   const unitMetrics = {};
   const userDetails = [];
   const thirtyDaysAgo = new Date();
@@ -1481,7 +1502,7 @@ function getGoogleWorkspaceMetrics() {
  * @param {Object} googleData - { unitMetrics: {...}, userDetails: [...] }
  * @returns {Object} { unitStats: [...], userDetails: [...] }
  */
-function calculateAdoptionMetrics(rosterCounts, googleData) {
+function calculateAdoptionMetrics_(rosterCounts, googleData) {
   const unitStats = [];
   const collectionDate = Utilities.formatDate(new Date(), 'America/New_York', 'MM/dd/yyyy');
 
@@ -1542,8 +1563,8 @@ function calculateAdoptionMetrics(rosterCounts, googleData) {
  *
  * @param {Object} adoptionData - { unitStats: [...], userDetails: [...] }
  */
-function writeAdoptionCSV(adoptionData) {
-  const sourceFolderId = getRequiredConfig('SOURCE_FOLDER_ID', 'Source Folder ID');
+function writeAdoptionCSV_(adoptionData) {
+  const sourceFolderId = getRequiredConfig_('SOURCE_FOLDER_ID', 'Source Folder ID');
   const folder = DriveApp.getFolderById(sourceFolderId);
 
   const { unitStats, userDetails } = adoptionData;
@@ -1580,7 +1601,7 @@ function writeAdoptionCSV(adoptionData) {
 
   // Write/update unit stats file
   const unitFileName = 'GoogleAdoptionStats.csv';
-  writeOrUpdateFile(folder, unitFileName, unitCsvContent);
+  writeOrUpdateFile_(folder, unitFileName, unitCsvContent);
 
   // === USER DETAILS CSV ===
   const userHeaders = [
@@ -1626,7 +1647,7 @@ function writeAdoptionCSV(adoptionData) {
 
   // Write/update user details file
   const userFileName = 'GoogleAdoptionUsers.csv';
-  writeOrUpdateFile(folder, userFileName, userCsvContent);
+  writeOrUpdateFile_(folder, userFileName, userCsvContent);
 
   Logger.log("Wrote " + unitStats.length + " unit records and " + userDetails.length + " user records");
 }
@@ -1634,7 +1655,7 @@ function writeAdoptionCSV(adoptionData) {
 /**
  * Helper function to write or update a file in a folder
  */
-function writeOrUpdateFile(folder, fileName, content) {
+function writeOrUpdateFile_(folder, fileName, content) {
   const files = folder.getFilesByName(fileName);
 
   if (files.hasNext()) {
@@ -1652,6 +1673,7 @@ function writeOrUpdateFile(folder, fileName, content) {
  * Run this function once during initial setup
  */
 function setupGoogleAdoptionTrigger() {
+  requireOwner_();
   // Remove any existing triggers for this function
   const triggers = ScriptApp.getProjectTriggers();
   triggers.forEach(trigger => {
@@ -1695,6 +1717,7 @@ function setupGoogleAdoptionTrigger() {
  * in UserProperties (not shared with other users or visible in Script Properties).
  */
 function setCapwatchAuthorization() {
+  requireOwner_();
   const username = Browser.inputBox('CAPWATCH Setup', 'Enter your eServices username:', Browser.Buttons.OK_CANCEL);
   if (username === 'cancel' || !username) {
     Logger.log('CAPWATCH authorization setup cancelled (username step).');
@@ -1719,7 +1742,7 @@ function setCapwatchAuthorization() {
  * @returns {string} The Base64-encoded authorization token
  * @throws {Error} If credentials are not set
  */
-function checkCapwatchCredentials() {
+function checkCapwatchCredentials_() {
   const auth = PropertiesService.getUserProperties().getProperty('CAPWATCH_AUTHORIZATION');
   if (!auth) {
     throw new Error('CAPWATCH credentials not configured. Run setCapwatchAuthorization() first.');
@@ -1736,14 +1759,19 @@ function checkCapwatchCredentials() {
  *
  * @returns {Object} Summary with filesExtracted and duration
  */
-function getCapwatch() {
+function getCapwatch(e) {
+  requireOwner_(e);
+  return getCapwatch_();
+}
+
+function getCapwatch_() {
   const startTime = new Date();
   let userEmail = 'Unknown';
   let userName = 'Unknown';
 
   try {
     userEmail = Session.getActiveUser().getEmail() || 'Unknown';
-    userName = getUserFullName(userEmail);
+    userName = getUserFullName_(userEmail);
   } catch (e) {
     Logger.log('Could not determine user identity: ' + e.message);
   }
@@ -1751,9 +1779,9 @@ function getCapwatch() {
   Logger.log('========== CAPWATCH DOWNLOAD START ==========');
 
   try {
-    const orgId = getRequiredConfig('CAPWATCH_ORGID', 'CAPWATCH Organization ID');
-    const sourceFolderId = getRequiredConfig('SOURCE_FOLDER_ID', 'Source Folder ID');
-    const authorization = checkCapwatchCredentials();
+    const orgId = getRequiredConfig_('CAPWATCH_ORGID', 'CAPWATCH Organization ID');
+    const sourceFolderId = getRequiredConfig_('SOURCE_FOLDER_ID', 'Source Folder ID');
+    const authorization = checkCapwatchCredentials_();
 
     const url = 'https://www.capnhq.gov/CAP.CapWatchAPI.Web/api/cw?ORGID=' + orgId + '&unitOnly=0';
     Logger.log('Fetching CAPWATCH data for ORGID ' + orgId);
@@ -1809,7 +1837,7 @@ function getCapwatch() {
     Logger.log('========== CAPWATCH DOWNLOAD END ==========');
 
     // Log to Logs sheet
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -1829,7 +1857,7 @@ function getCapwatch() {
     Logger.log('CAPWATCH download FAILED: ' + error.message);
     Logger.log('========== CAPWATCH DOWNLOAD END ==========');
 
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -1850,14 +1878,19 @@ function getCapwatch() {
  * Download CAPWATCH data and then sync to the database sheet.
  * This is the recommended trigger target for daily automated runs.
  */
-function downloadAndSync() {
+function downloadAndSync(e) {
+  requireOwner_(e);
+  return downloadAndSync_();
+}
+
+function downloadAndSync_() {
   const startTime = new Date();
   let userEmail = 'Unknown';
   let userName = 'Unknown';
 
   try {
     userEmail = Session.getActiveUser().getEmail() || 'Unknown';
-    userName = getUserFullName(userEmail);
+    userName = getUserFullName_(userEmail);
   } catch (e) {
     Logger.log('Could not determine user identity: ' + e.message);
   }
@@ -1866,17 +1899,17 @@ function downloadAndSync() {
 
   try {
     Logger.log('Step 1: Downloading CAPWATCH data...');
-    const downloadResult = getCapwatch();
+    const downloadResult = getCapwatch_();
     Logger.log('Download complete: ' + downloadResult.filesExtracted + ' files');
 
     Logger.log('Step 2: Syncing to database sheet...');
-    syncDriveToSheet();
+    syncDriveToSheet_();
     Logger.log('Sync complete');
 
     const duration = ((new Date() - startTime) / 1000).toFixed(1);
     Logger.log('========== DOWNLOAD AND SYNC END (' + duration + 's) ==========');
 
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -1894,7 +1927,7 @@ function downloadAndSync() {
     Logger.log('Download and sync FAILED: ' + error.message);
     Logger.log('========== DOWNLOAD AND SYNC END ==========');
 
-    logWebAppAccess({
+    logWebAppAccess_({
       timestamp: startTime,
       userName: userName,
       userEmail: userEmail,
@@ -1917,6 +1950,7 @@ function downloadAndSync() {
  * Run this function once during initial setup.
  */
 function setupCapwatchTrigger() {
+  requireOwner_();
   // Remove any existing triggers for downloadAndSync
   const triggers = ScriptApp.getProjectTriggers();
   triggers.forEach(trigger => {
