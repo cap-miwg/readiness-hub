@@ -130,7 +130,7 @@ async function handleBoard(req: FastifyRequest, reply: FastifyReply, db: Databas
       FROM computed_member c LEFT JOIN members m ON m.capid = c.capid
       WHERE c.orgid = ANY($1::int[]) AND (c.is_senior_scope OR c.is_cadet_scope) ORDER BY c.name_last, c.name_first, c.capid`, [ids]),
     db.query<{ capid: number; duty: string; held: number }>(`SELECT DISTINCT ON (d.capid) d.capid, d.duty, d.held_at_orgid AS held FROM computed_member_duty d JOIN computed_member m USING (capid)
-      WHERE m.orgid = ANY($1::int[]) ORDER BY d.capid, d.asst, (d.duty ILIKE '%commander%') DESC, (d.held_at_orgid = m.orgid) DESC, d.duty`, [ids]),
+      WHERE m.orgid = ANY($1::int[]) ORDER BY d.capid, d.asst, (trim(d.duty) ILIKE 'commander') DESC, (trim(d.duty) ~* '^(deputy commander|cadet commander|chief of staff)') DESC, (d.held_at_orgid = m.orgid) DESC, d.duty`, [ids]),
     db.query<TrainingRecord>(`SELECT t.capid, t.type_crs AS "typeCrs", t.completed FROM training t JOIN computed_member m USING (capid)
       WHERE m.orgid = ANY($1::int[]) AND (t.type_crs ILIKE 'Cadet Protection%' OR t.type_crs ILIKE 'CPPT%')`, [ids]),
     db.query<{ d: Date | null }>(`SELECT download_date AS d FROM ingest_runs WHERE status = 'succeeded' AND download_date IS NOT NULL ORDER BY id DESC LIMIT 1`),

@@ -101,7 +101,7 @@ To use the skill from any folder, copy it: `cp -r .claude/skills/readiness-hub ~
 | Senior and Cadet Dashboards | Seniors and Cadets pages that lead with who needs what, and a page for every member |
 | Unit Overview scores | The teams a unit can send, who's ready, who needs to renew, strength and turnout |
 | ES skill tree | Qualifications, trainees and task lists on each member's page and the Missions page |
-| Org Chart | Staff, with open positions |
+| Org Chart | Staff: who runs each office, everyone in it, and open positions |
 | 20 reports | Those, in plain language, plus commander terms, attendance and more |
 | Loads the whole wing into your browser | Loads one page at a time |
 | Cadet birth dates and parent emails on screen | Not shown to members |

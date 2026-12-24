@@ -9,7 +9,6 @@ import type {
   ComputedMemberDetail,
   ComputedPromotion,
   Jsonified,
-  OrgChartNode,
 } from '../domain/computedTypes.js'
 import type { PromotionState } from '../domain/cadet.js'
 import type { LevelApproval, LevelStatus, LevelsProgress, PromotionDetails } from '../domain/senior.js'
@@ -226,13 +225,6 @@ export interface EsAnalysisResponse {
   scope: 'self' | 'subtree'
   /** Name fields stripped above self operational scope; see ServedEsAnalysis. */
   es: ServedEsAnalysis
-}
-
-export interface OrgChartResponse {
-  orgid: number
-  descendants: boolean
-  scope: 'self' | 'subtree'
-  orgchart: OrgChartNode | null
 }
 
 // --- Needs Attention findings (V2-DESIGN-PLAN.md section 6, module 1) ---

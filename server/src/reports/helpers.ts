@@ -186,8 +186,7 @@ function buildCpCourse(
 
 /**
  * Duties that need the Advanced course (CAPR 60-2 3.3.1; v1 Index.html:899-927).
- * Encampment commanders, commandants of cadets and NCSA directors and deputies
- * need it too, but activity roles are not in the duty file.
+ * NCSA directors and deputies need it too, but the duty file doesn't list them.
  */
 export function isAdvancedCpDuty(
   dutyName: string,
@@ -215,6 +214,8 @@ export function isAdvancedCpDuty(
     (name.includes('DEPUTY COMMANDER') && isGroupOrHigher) ||
     (name.includes('DEPUTY COMMANDER') && name.includes('CADET')) ||
     (name.includes('DIRECTOR') && name.includes('CADET PROGRAM')) ||
+    name === 'ENCAMPMENT COMMANDER' ||
+    name === 'ENCAMPMENT COMMANDANT FOR CADETS' ||
     name.includes('CHIEF OF STAFF') ||
     name.includes('LEGAL OFFICER') ||
     name.includes('INSPECTOR GENERAL')

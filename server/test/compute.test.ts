@@ -18,7 +18,7 @@ import type { CadetStateFacts } from '../src/domain/computedTypes.js'
 
 // config.ts validates env at import time; satisfy it before loading compute.
 process.env.SESSION_SECRET ??= 'vitest-only-session-secret-0123456789'
-const { assembleMemberRow, assembleOrgRows, buildOrgComputeContext, buildOrgChart } = await import(
+const { assembleMemberRow, assembleOrgRows, buildOrgComputeContext } = await import(
   '../src/domain/compute.js'
 )
 
@@ -391,98 +391,6 @@ describe('assembleOrgRows', () => {
     expect(wingSubtree?.es.memberCount).toBe(4)
     // No org_statistics rows in the fixture: org_stats is null, not fabricated.
     expect(sqSelf?.orgStats).toBeNull()
-    expect(sqSelf?.orgchart).not.toBeNull()
-  })
-
-  it('org chart carries the commander, the cadet chain, and additional members', () => {
-    const { dataset } = buildFixture()
-    const squadron = dataset.orgByOrgid.get(2001) as OrganizationRow
-    const chart = buildOrgChart(
-      dataset,
-      squadron,
-      new Set([2001]),
-      dataset.membersByOrgid.get(2001) ?? [],
-    )
-
-    expect(chart.id).toBe('commander')
-    expect(chart.members.map(m => m.capid)).toEqual([600001])
-    expect(chart.members[0]?.display).toBe('Capt Senior, M600001')
-    expect(chart.vacant).toBe(false)
-
-    const byId = new Map(chart.children.map(c => [c.id, c] as const))
-    // Composite squadron with no filled deputies (v1 Index.html:5140-5213):
-    // no Deputy Commander, DC for Seniors, or DC for Cadets box appears; the
-    // senior staff and the cadet chain attach directly under the commander.
-    expect(byId.has('deputy')).toBe(false)
-    expect(byId.has('cds')).toBe(false)
-    expect(byId.has('cdc')).toBe(false)
-
-    // Cadet chain sits at the root when no DC for Cadets is filled; the fixture
-    // cadet holds no duty, so they land in the flight-enlisted node.
-    const cadetCommander = byId.get('ccmdr')
-    expect(cadetCommander).toBeDefined()
-    const depOps = cadetCommander?.children.find(c => c.id === 'c_dep_ops')
-    const enlisted = depOps?.children.find(c => c.id === 'flight_enlisted')
-    expect(enlisted?.members.map(m => m.capid)).toEqual([100001])
-
-    // Legal/Safety/Inspector General move under the Commander's Staff grouping
-    // node (v1 directStaff), which renders as a header-only box: no members,
-    // and it never shows a vacant chip.
-    const commanderStaff = byId.get('commander_staff')
-    expect(commanderStaff?.type).toBe('grouping')
-    expect(commanderStaff?.members).toHaveLength(0)
-    const staffById = new Map((commanderStaff?.children ?? []).map(c => [c.id, c] as const))
-    expect(staffById.get('safety')?.members.map(m => m.capid)).toEqual([600001])
-    // A staff node with nobody beneath it is present but flagged vacant.
-    expect(staffById.get('ig')?.vacant).toBe(true)
-    // The senior staff (Operations) sits at the root, not under the deputy.
-    expect(byId.get('ops')).toBeDefined()
-
-    // The duty-less LIFE member: with no deputy to host it, Additional Members
-    // stays visible at the root rather than being dropped.
-    const additional = byId.get('additional_members')
-    expect(additional?.title).toBe('Additional Members (1)')
-    expect(additional?.members.map(m => m.capid)).toEqual([700001])
-
-    // Every duty-holder matched a node, so no Other Staff safety net appears.
-    expect(byId.has('other_staff')).toBe(false)
-  })
-
-  it('attaches duty-holders matched by no node under Other Staff instead of dropping them', () => {
-    const input = emptyInput()
-    input.organizations = [org(2001, '205')]
-    input.members = [
-      member(600001, 2001, { type: 'SENIOR', rank: 'Capt', nameLast: 'Senior' }),
-      member(600002, 2001, { type: 'SENIOR', rank: 'Maj', nameLast: 'Historian' }),
-    ]
-    // HISTORIAN and TESTING OFFICER match no rendered node in the traditional
-    // structure (v1 modeled them only in the wing Chief-of-Staff layout).
-    input.dutyPositions.push(
-      duty(600001, 2001, 'COMMANDER'),
-      duty(600002, 2001, 'HISTORIAN'),
-      duty(600002, 2001, 'TESTING OFFICER', { asst: true }),
-    )
-    const dataset = buildDataset(input)
-    const squadron = dataset.orgByOrgid.get(2001) as OrganizationRow
-    const chart = buildOrgChart(
-      dataset,
-      squadron,
-      new Set([2001]),
-      dataset.membersByOrgid.get(2001) ?? [],
-    )
-
-    const byId = new Map(chart.children.map(c => [c.id, c] as const))
-    const other = byId.get('other_staff')
-    expect(other).toBeDefined()
-    expect(other?.vacant).toBe(false)
-    expect(other?.members).toHaveLength(1)
-    expect(other?.members[0]?.capid).toBe(600002)
-    // One entry per person, duty titles shown.
-    expect(other?.members[0]?.display).toBe(
-      'Maj Historian, M600002 (HISTORIAN, TESTING OFFICER (A))',
-    )
-    // Duty-holders never land in Additional Members (duty-less only).
-    expect(byId.has('additional_members')).toBe(false)
   })
 })
 

@@ -14,6 +14,7 @@ import { registerMemberRoutes } from '../../server/src/api/members.js'
 import { registerParticipationRoutes } from '../../server/src/api/participation.js'
 import { registerRecordRoutes } from '../../server/src/api/record.js'
 import { registerBoardRoutes } from '../../server/src/api/board.js'
+import { registerStaffRoutes } from '../../server/src/api/staff.js'
 import { registerReportRoutes } from '../../server/src/api/reports.js'
 
 const migrations = import.meta.glob<string>('../../server/migrations/*.sql', { query: '?raw', import: 'default', eager: true })
@@ -44,7 +45,7 @@ const add = (method: string) => (path: string, a: { preHandler?: Handler | Handl
 }
 const app = { get: add('GET'), post: add('POST'), put: add('PUT'), delete: add('DELETE'), addHook() {} } as never
 
-registerMetaRoutes(app); registerOrgRoutes(app); registerMemberRoutes(app); registerParticipationRoutes(app); registerRecordRoutes(app); registerBoardRoutes(app)
+registerMetaRoutes(app); registerOrgRoutes(app); registerMemberRoutes(app); registerParticipationRoutes(app); registerRecordRoutes(app); registerBoardRoutes(app); registerStaffRoutes(app)
 const ready = registerReportRoutes(app)
 const get = add('GET'), post = add('POST')
 get('/api/me', async () => ({ email: visitor.email, name: visitor.name, role: visitor.role, authMode: 'google', homeOrgid: (await resolveHomeOrgid(visitor.email)) ?? undefined, ingestAllowed: false }))

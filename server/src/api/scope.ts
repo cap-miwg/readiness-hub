@@ -10,7 +10,7 @@ import {
   DEFAULT_EXCLUDED_UNITS,
   DEFAULT_MEMBER_TYPES,
 } from '../domain/loadDataset.js'
-import type { ComputedOrgScope, Jsonified, OrgChartNode } from '../domain/computedTypes.js'
+import type { ComputedOrgScope, Jsonified } from '../domain/computedTypes.js'
 import type { UnitEsAnalysis } from '../domain/esUnit.js'
 import type { UnitOrgStatsMetrics } from '../domain/orgStats.js'
 import type { OrgSummary } from '../shared/contracts.js'
@@ -116,7 +116,6 @@ export interface ComputedOrgRecord {
   cadetCount: number
   es: Jsonified<UnitEsAnalysis>
   orgStats: Jsonified<UnitOrgStatsMetrics> | null
-  orgchart: OrgChartNode | null
 }
 
 interface DbComputedOrgRow {
@@ -127,7 +126,6 @@ interface DbComputedOrgRow {
   cadet_count: number
   es: unknown
   org_stats: unknown
-  orgchart: unknown
 }
 
 function computedOrgOf(r: DbComputedOrgRow): ComputedOrgRecord {
@@ -139,12 +137,11 @@ function computedOrgOf(r: DbComputedOrgRow): ComputedOrgRecord {
     cadetCount: r.cadet_count,
     es: r.es as Jsonified<UnitEsAnalysis>,
     orgStats: (r.org_stats as Jsonified<UnitOrgStatsMetrics> | null) ?? null,
-    orgchart: (r.orgchart as OrgChartNode | null) ?? null,
   }
 }
 
 const COMPUTED_ORG_SELECT =
-  'SELECT orgid, scope, member_count, senior_count, cadet_count, es, org_stats, orgchart FROM computed_org'
+  'SELECT orgid, scope, member_count, senior_count, cadet_count, es, org_stats FROM computed_org'
 
 export async function loadComputedOrg(
   orgid: number,
