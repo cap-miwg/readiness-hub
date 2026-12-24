@@ -101,7 +101,7 @@ describe('demo zip through the real ingest parse path', () => {
   it('carries the fixed DownLoadDate timestamp', () => {
     const buf = z.files.get('DownLoadDate.txt')
     expect(buf).toBeDefined()
-    expect(parseDownloadDate(buf as Buffer)).toEqual(new Date(Date.UTC(2026, 7, 15, 3, 0, 0)))
+    expect(parseDownloadDate(buf as Buffer)).toEqual(new Date(Date.UTC(2026, 7, 15, 8, 0, 0)))
   })
 
   it('member rows match the manifest and the allowlist drops the fake SSN column', () => {

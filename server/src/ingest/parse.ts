@@ -77,17 +77,31 @@ export function parseCapwatchDate(raw: string): Date | null | undefined {
   return new Date(Date.UTC(p.year, p.month - 1, p.day))
 }
 
+/** National Headquarters runs on Central time, and the extract is stamped with it, without saying so. */
+const EXTRACT_ZONE = 'America/Chicago'
+const zoneClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: EXTRACT_ZONE, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+})
+/** What a Central wall clock reads at an instant, written as if it were UTC. */
+function centralClock(at: number): number {
+  const p = Object.fromEntries(zoneClock.formatToParts(at).map(x => [x.type, Number(x.value)]))
+  return Date.UTC(p['year']!, p['month']! - 1, p['day']!, p['hour']!, p['minute']!, p['second']!)
+}
+
 /**
- * Timestamp keeping the time component (for DownLoadDate.txt -> timestamptz).
- * The extract carries no zone indicator; the value is taken as UTC, which is
- * close enough for staleness alerting.
+ * The extract's own timestamp (DownLoadDate.txt). Read as UTC it would put
+ * every 0300 nightly extract on the day before for anyone in the Eastern zone.
  */
 export function parseCapwatchTimestamp(raw: string): Date | null {
   const trimmed = raw.trim()
   if (trimmed === '') return null
   const p = matchDate(trimmed)
   if (!p || isSentinel(p)) return null
-  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second))
+  const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  // Twice, so a time near a clock change settles on the right side of it.
+  let at = wall
+  for (let i = 0; i < 2; i++) at -= centralClock(at) - wall
+  return new Date(at)
 }
 
 const INT_RE = /^-?\d+$/

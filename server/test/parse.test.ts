@@ -132,18 +132,24 @@ describe('date helpers', () => {
     expect(parseCapwatchDate('not a date')).toBeUndefined()
   })
 
-  it('parses a DownLoadDate timestamp keeping the time', () => {
+  it('parses a DownLoadDate timestamp as Central time, keeping the time', () => {
     expect(parseCapwatchTimestamp('8/29/2026 5:03:24 AM')).toEqual(
-      new Date(Date.UTC(2026, 7, 29, 5, 3, 24)),
+      new Date(Date.UTC(2026, 7, 29, 10, 3, 24)),
     )
     expect(parseCapwatchTimestamp('8/29/2026 5:03:24 PM')).toEqual(
-      new Date(Date.UTC(2026, 7, 29, 17, 3, 24)),
+      new Date(Date.UTC(2026, 7, 29, 22, 3, 24)),
     )
   })
 
   it('reads DownLoadDate.txt (header row plus one quoted value)', () => {
-    const d = parseDownloadDate(buf('DownLoadDate\r\n"8/29/2026 4:12:00 AM"\r\n'))
-    expect(d).toEqual(new Date(Date.UTC(2026, 7, 29, 4, 12, 0)))
+    const at = (stamp: string) => parseDownloadDate(buf(`DownLoadDate\r\n"${stamp}"\r\n`))?.toISOString()
+    // Central time: five hours behind UTC in summer, six in winter.
+    expect(at('8/29/2026 4:12:00 AM')).toBe('2026-08-29T09:12:00.000Z')
+    expect(at('12/24/2026 3:00:20 AM')).toBe('2026-12-24T09:00:20.000Z')
+    expect(at('12/23/2026 11:20:09 PM')).toBe('2026-12-24T05:20:09.000Z')
+    // The night the clocks change.
+    expect(at('3/14/2027 3:00:00 AM')).toBe('2027-03-14T08:00:00.000Z')
+    expect(at('11/7/2027 3:00:00 AM')).toBe('2027-11-07T09:00:00.000Z')
     expect(parseDownloadDate(buf('DownLoadDate\r\n'))).toBeNull()
   })
 })
