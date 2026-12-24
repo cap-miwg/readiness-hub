@@ -20,6 +20,7 @@ The app reads the nightly CAPWATCH extract. It can only be as right as what eSer
 | 60-34 | CAPP 60-34, drill tests | Sep 2024 |
 | 60-40 | CAPP 60-40, orientation flights | Oct 2018 |
 | 70-1 | CAPR 70-1, with ICL 25-03 | 31 Mar 2020 |
+| 173-1 | CAPR 173-1, finance, with ICL 17-02. Missouri Wing cites an August 2021 edition we haven't seen | 15 Nov 2012 |
 | 35-5 | CAPR 35-5, promotions, with ICL 19-08 and 20-04 | 22 Nov 2016 |
 | 40-1 | CAPR 40-1, Education and Training, with ICL 26-07 | 24 May 2021 |
 | 40-35 | CAPP 40-35, Command track | 29 Jun 2026 |
@@ -90,7 +91,8 @@ These appear beside the verdict and never change it. Where eServices has a box f
 | Cadets can take it at 17 and must have it before they turn 18 | 60-2 3.2.1, 3.2.3 |
 | Completing Advanced also renews Basic, once Basic is on record | 60-2 3.2.4, 3.3 |
 | Commanders, deputy commanders at group or higher, deputy commanders for cadets, chiefs of staff, directors of cadet programs, legal officers and inspectors general need Advanced | 60-2 3.3.1 |
-| Encampment commanders, commandants of cadets, and activity directors and deputies need Advanced too. The app cannot see those roles | 60-2 3.3.1 |
+| Encampment commanders and commandants of cadets need Advanced too, when eServices lists the duty | 60-2 3.3.1 |
+| Directors and deputies of national cadet special activities need it as well. The duty file does not list them | 60-2 3.3.1 |
 | Two members with a current TLC in every cadet and composite squadron and flight. Other units are exempt | 60-1 2.3.2.5 |
 | TLC lasts 36 months | 60-1 2.3.2.5.1 |
 
@@ -160,6 +162,22 @@ Prerequisites where any one is enough:
 | CAP paused glider flying on 1 December 2024 and ended the program in November 2025. Past glider flights show only as a note | [CAP executive summary](https://www.gocivilairpatrol.com/media/cms/Glider_Program_Executive_Summary_of_Decision_848fbb468553e.pdf) |
 | Turning 18 or 21: found from the real birthday, up to 180 days ahead. Only the 18 or 21 is shown, not the date | 39-2 2.1, 3.2.4.4; the 180 days is ours |
 | Commander terms: squadron, flight and group 4 years, wing and region 3. Further terms can be approved | 30-1 Table 1, 6.2 |
+
+## Staff and grade insignia
+
+| Rule | Source |
+|---|---|
+| Offices are laid out as the figure for that kind of unit shows them: wing 5 and 6, group 7 and 8, senior squadron 9 and 10, composite 11, cadet 12, cadet staff 13 | 30-1 |
+| A legal officer is standard only at a wing. A retention officer may be appointed at any level, so it never counts as open | 30-1, ICL 26-12 2.2, 8.4.3 |
+| One person may fill several positions, so every one they hold is shown | 30-1 8.2 |
+| A position counts as open when the figure shows it and nobody holds it, or only an assistant does. "As needed" positions never count | 30-1 figures 11 and 12 |
+| A flight uses the squadron charts only as a guide, so it has no open positions to count | 30-1 7 |
+| Committees every unit needs: finance (a wing can waive it for a unit with no money), awards (not a flight), promotion, and membership for units that take members | 173-1 9.b, 9.c; 39-3 7; 35-5 1.10.1; 39-2 1.5 |
+| Cadets stand by grade, because eServices doesn't record which flight each one is in | Ours |
+| Titles must match exactly. One we don't know goes with its CAPWATCH functional area | Ours |
+| Michigan's two deputies each have part of the staff. eServices lists the operations deputy as the principal and the support deputy as an assistant | Michigan Wing's chart, May 2026. Other wings get figure 5 |
+| Aerospace Education sits with cadet programs in a composite squadron. The figure shows it under both deputies, and the records don't say which | Ours |
+| Grade insignia | 39-1 figures A5-1, A5-4 to A5-6; the grade chart in the Cadet Handbook |
 
 ## Our own choices
 

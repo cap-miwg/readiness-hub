@@ -741,8 +741,20 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
       orgContactRows.push([o.orgid, o.wing, o.unit, 'EMAIL', 'PRIMARY', `unit.${o.unit}@example.org`, 'demo', MOD])
     }
   }
-  committeeRows.push([wingCV.capid, 'DEMO CONFERENCE COMMITTEE', 'True', O.wing, rel(-200)])
-  committeeRows.push([wingIT.capid, 'DEMO CONFERENCE COMMITTEE', 'False', O.wing, rel(-200)])
+  committeeRows.push([wingCV.capid, 'Conference Committee', 1, O.wing, rel(-200)])
+  committeeRows.push([wingIT.capid, 'Conference Committee', 0, O.wing, rel(-200)])
+  // Each unit's staff sit on its boards, the commander leading finance. One unit still owes an awards board.
+  for (const o of orgs) {
+    const here = dutyRows.filter(r => r[7] === o.orgid)
+    const boss = here.find(r => r[1] === 'Commander')
+    const staff = [...new Set([...(boss ? [boss] : []), ...here].map(r => Number(r[0])))]
+    if (staff.length < 3) continue
+    const seat = (name: string, who: Cell[]) => who.forEach((capid, i) => committeeRows.push([capid, name, i === 0 ? 1 : 0, o.orgid, rel(-150)]))
+    seat('Finance Committee', staff.slice(0, 3))
+    if (o.unit !== '102') seat('Awards Review Board', staff.slice(1, 4))
+    if (o.scope === 'UNIT') seat('Unit Membership Board', staff.slice(-2))
+    seat('Promotion Review Board (Senior)', [staff[1]!, staff[0]!, staff[2]!])
+  }
   volURows.push([`${wingCV.first} ${wingCV.last}`, wingCV.capid, REGION, WING, '001', 'Instructor', 'Volunteer University', 'Level 4', ])
   volURows.push([`${wingCC.first} ${wingCC.last}`, wingCC.capid, REGION, WING, '001', 'Senior Instructor', 'Volunteer University', 'Level 5', ])
 

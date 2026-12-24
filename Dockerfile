@@ -1,7 +1,7 @@
 # Readiness Hub. Build context is the repo root.
 
 FROM node:22-alpine AS web-build
-ARG APP_VERSION=3.0.0-rc.1
+ARG APP_VERSION=3.0.0-rc.2
 ENV VITE_APP_VERSION=$APP_VERSION
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
@@ -20,7 +20,7 @@ COPY server/ ./
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
-ARG APP_VERSION=3.0.0-rc.1
+ARG APP_VERSION=3.0.0-rc.2
 RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 ENV NODE_ENV=production

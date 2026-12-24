@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.0-rc.2 (24 December 2026)
+
+- The Staff page opens as a short chart: who runs each office, with everyone else folded beneath. Open one, or open everything.
+- Every cadet in the unit is on the Staff page, by grade, with any position under their name.
+- Committees and boards show their chair and members, and which required ones aren't in eServices yet.
+- Every position a member holds now shows. The old chart showed each person once, so about one in four assignments were missing.
+- The commander is only the person with that exact title. An encampment commander no longer appears beside the wing commander, and a wing no longer shows a squadron's cadet commander.
+- Offices follow the charts in CAPR 30-1 for each kind of unit. Groups and squadrons below are listed with their commanders.
+- Grade insignia are the real ones: the colonel's eagle, oak leaves, and chevrons checked against CAPR 39-1.
+- Encampment commanders and commandants of cadets count as needing the Advanced Cadet Protection course.
+
 ## 3.0.0-rc.1 (24 December 2026)
 
 A new Hub, built around people instead of dashboards. **This replaces the Google Apps Script version and is a breaking change.** See UPGRADING.md.

@@ -13,7 +13,6 @@ import type {
   AdoptionUnitRow,
   AdoptionUserRow,
   EsAnalysisResponse,
-  OrgChartResponse,
   OrgsResponse,
   OverviewResponse,
   ServedEsAnalysis,
@@ -323,24 +322,6 @@ async function handleEs(req: FastifyRequest, reply: FastifyReply, db: DatabaseRe
   reply.send(body)
 }
 
-async function handleOrgChart(req: FastifyRequest, reply: FastifyReply, db: DatabaseReader): Promise<void> {
-  const ctx = await resolveOrgScope(req, reply, db)
-  if (ctx === null) return
-  const scope = ctx.descendants ? 'subtree' : 'self'
-  const computed = await loadComputedOrg(ctx.orgid, scope, db)
-  if (computed === null) {
-    reply.code(404).send({ error: `no computed data for org ${ctx.orgid}` })
-    return
-  }
-  const body: OrgChartResponse = {
-    orgid: ctx.orgid,
-    descendants: ctx.descendants,
-    scope,
-    orgchart: computed.orgchart,
-  }
-  reply.send(body)
-}
-
 interface DbAdoptionUnitRow {
   unit: string | null
   roster_count: number | null
@@ -442,7 +423,6 @@ async function handleAdoption(req: FastifyRequest, reply: FastifyReply, db: Data
 export function registerOrgRoutes(app: FastifyInstance): void {
   app.get('/api/orgs', { preHandler: requireAuth }, snapshotRoute(handleOrgs))
   app.get('/api/orgs/:orgid/es', { preHandler: requireAuth }, snapshotRoute(handleEs))
-  app.get('/api/orgs/:orgid/orgchart', { preHandler: requireAuth }, snapshotRoute(handleOrgChart))
   // Lists account addresses, so admins only.
   app.get('/api/orgs/:orgid/adoption', { preHandler: [requireAuth, requireAdmin] }, snapshotRoute(handleAdoption))
 }

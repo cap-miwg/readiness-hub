@@ -19,7 +19,7 @@ One Node service (`server/`) answers the API and serves the built pages (`web/`)
 | `/api/record`, `/api/record/:capid` | My page and every member's page (`server/src/api/record.ts`) |
 | `/api/board/:orgid?sub=1` | Squadron, Cadets, Seniors, Missions, for any unit, group or wing (`api/board.ts`) |
 | `/api/find?q=` | Member search |
-| `/api/orgs/:orgid/orgchart`, `/participation` | Staff, turnout |
+| `/api/orgs/:orgid/staff`, `/participation` | Staff, turnout |
 | `/api/reports/:id` | Reports |
 | `/api/admin/*` | Loading records, notices, feedback, usage, activity log |
 | `/healthz`, `/healthz/records` | For monitors: is it up, and are the records recent |

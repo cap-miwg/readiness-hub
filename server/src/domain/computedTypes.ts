@@ -208,36 +208,6 @@ export interface ComputedMemberTrackRow {
   trackLevel: string
 }
 
-/**
- * One node of the computed_org.orgchart tree, ported from v1
- * Index.html:5037-5138 (cadet fixed hierarchy, additional-members node,
- * vacancy display rules by unit type) plus the traditional senior staff
- * structure (Index.html:4849-4905). Vacant-but-allowed nodes are included with
- * vacant: true; the client's hide-vacant toggle filters on that flag.
- */
-export interface OrgChartNode {
-  id: string
-  title: string
-  /**
-   * 'grouping' marks a header-only box (v1 ComponentsOrgNode.html isGroupingNode,
-   * used for "Commander's Staff"): no members, no vacant chip, just a labeled
-   * container for its children. The client renders it without a member body.
-   */
-  type: 'senior' | 'cadet' | 'grouping'
-  members: OrgChartMember[]
-  /** No members on this node or anywhere beneath it. */
-  vacant: boolean
-  children: OrgChartNode[]
-}
-
-export interface OrgChartMember {
-  /** Null only for synthetic display-only entries; real assignments carry CAPID. */
-  capid: number | null
-  /** "Rank NameLast, NameFirst" with " (A)" appended for assistants (v1 parity). */
-  display: string
-  asst: boolean
-}
-
 export type ComputedOrgScope = 'self' | 'subtree'
 
 /**
@@ -258,7 +228,6 @@ export interface ComputedOrgRow {
   /** getMetricsForUnit result; null when no org_statistics rows cover the scope. */
   orgStats: Jsonified<UnitOrgStatsMetrics> | null
   /** Org chart tree; null only for scopes with no organizations row (never for real orgs). */
-  orgchart: OrgChartNode | null
 }
 
 /**
@@ -318,5 +287,4 @@ export const COMPUTED_ORG_COLUMNS = [
   'cadet_count',
   'es',
   'org_stats',
-  'orgchart',
 ] as const
