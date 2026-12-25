@@ -85,10 +85,10 @@ function db(row: object | null) {
 
 describe('the copy on GitHub', () => {
   it('holds no name, number, email or sender', () => {
-    const i = issueFor(note, clean, '3.2.0', 'https://hub.example.org')
+    const i = issueFor(note, clean, '3.0.0', 'https://hub.example.org')
     expect(i.title).toBe('[name] is missing')
     expect(i.body).toContain('[name] [number] is not on the page.')
-    expect(i.body).toContain('Note 5 from Readiness Hub 3.2.0')
+    expect(i.body).toContain('Note 5 from Readiness Hub 3.0.0')
     expect(`${i.title}${i.body}`).not.toMatch(/Casey|Jones|Farrell|612345|@/)
   })
   it('signs in as the app, asks for issues in one repository only, and records the issue', async () => {

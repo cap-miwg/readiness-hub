@@ -70,9 +70,9 @@ describe('spreadsheet export', () => {
 describe('sharing a note with the project', () => {
   const f = { category: 'bug', shared: { title: '[name] is missing', body: 'x'.repeat(5000) } }
   it('fills in the right public form from the cleaned copy, short enough for a link', () => {
-    const u = new URL(publicForm(f, '3.2.0'))
+    const u = new URL(publicForm(f, '3.0.0'))
     expect(u.origin + u.pathname).toBe('https://github.com/cap-miwg/readiness-hub/issues/new')
-    expect(Object.fromEntries(u.searchParams)).toMatchObject({ template: 'broken.yml', title: '[name] is missing', version: '3.2.0' })
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ template: 'broken.yml', title: '[name] is missing', version: '3.0.0' })
     expect(u.href.length).toBeLessThan(4000)
     expect(new URL(publicForm({ ...f, category: 'question' }, undefined)).searchParams.get('template')).toBeNull()
   })
