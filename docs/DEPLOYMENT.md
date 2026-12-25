@@ -63,6 +63,14 @@ The start command adds HTTPS with a certificate that renews itself, and a rollin
 - **Keep a copy somewhere else.** The nightly backups sit on the same disk as the Hub, so they don't survive losing the machine. Turn on your provider's scheduled disk snapshots, or copy `backups/` to storage only the two admins can open. Those files hold member data.
 - **If the server dies.** Set up a new one, restore the settings file, and load the latest CAPWATCH file. That is a complete recovery apart from notices, feedback and the activity log, which are in the nightly backup and restore with `pg_restore`.
 
+## Where notes from members go
+
+**They stay with you.** A note goes to the people who run your Hub. The Hub never sends one to this project or to another wing, because notes describe real people and only your wing can look them up.
+
+1. Someone sends a note from the bottom of a page. It appears under **Admin**.
+2. An admin reads it. Most are about one record or one unit, and are fixed in eServices or answered by email.
+3. If it's a bug or an idea that would help every wing, press **Share it publicly**. You see a copy with names and numbers taken out. Then the project's public form opens with that copy filled in, and nothing is posted until you press Create.
+
 ## Get notes on GitHub
 
 Optional. The Hub can copy each note to a **private** GitHub repository as an issue. GitHub then emails you, and you can sort, assign and close them there. Closing an issue marks the note handled in the Hub, and the other way around.

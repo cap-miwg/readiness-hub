@@ -108,18 +108,24 @@ function Heard() {
       {hub?.problem && <p role="alert" className="err">Copies aren’t reaching GitHub: {hub.problem}. The notes are safe here, and the Hub keeps trying.</p>}
       {mark.error && <p role="alert" className="err">{mark.error.message}</p>}
       {open.length > 0 && <ul className="log notes">{open.map(row)}</ul>}
-      {handled.length > 0 && (old ? <><h3>Handled</h3><ul className="log notes">{handled.map(row)}</ul></> : <button type="button" className="btn quiet" onClick={() => setOld(true)}>Show {handled.length} handled</button>)}
+      {handled.length > 0 && (old ? <><h3 className="done">Handled</h3><ul className="log notes">{handled.map(row)}</ul></> : <button type="button" className="btn quiet" onClick={() => setOld(true)}>Show {handled.length} handled</button>)}
       <p className="cap">{hub?.repo ? <>A copy without names goes to <a href={`https://github.com/${hub.repo}/issues`}>{hub.repo}</a>, which is private. Closing it there marks it handled here.</> : <>These stay on this server. <a href={`${PROJECT}/blob/main/docs/DEPLOYMENT.md#get-notes-on-github`}>The Hub can also copy them to a private GitHub repository</a>, without names.</>}</p>
-      {share && <Share f={share} version={meta.data?.appVersion} onClose={() => setShare(null)} />}
+      {share && <Share f={share} version={meta.data?.appVersion} onClose={() => setShare(null)} onHandled={share.handledAt === null ? () => { mark.mutate({ id: share.id, handled: true }); setShare(null) } : null} />}
     </Section>
   )
 }
 
-function Share({ f, version, onClose }: { f: FeedbackNote; version: string | undefined; onClose: () => void }) {
+function Share({ f, version, onClose, onHandled }: { f: FeedbackNote; version: string | undefined; onClose: () => void; onHandled: (() => void) | null }) {
+  const [opened, setOpened] = useState(false)
+  if (opened) return (
+    <Sheet title="Did you post it?" sub="The form is open in another tab. Nothing is public until you press Create there." onClose={onClose}>
+      <div className="row">{onHandled && <button type="button" className="btn" onClick={onHandled}>Yes, mark it handled here</button>}<button type="button" className={`btn${onHandled ? ' quiet' : ''}`} onClick={onClose}>{onHandled ? 'Leave it open' : 'Close'}</button></div>
+    </Sheet>
+  )
   return (
-    <Sheet title="Share it with every wing" sub="The project’s issue list is public. Names and numbers are already out of this copy, but nicknames and first names can slip through. Read it before you go on." onClose={onClose}>
+    <Sheet title="Share it with every wing" sub="For a problem or an idea that isn’t just yours. The project’s issue list is public. Names and numbers are already out of this copy, but nicknames and first names can slip through. Read it before you go on." onClose={onClose}>
       <blockquote className="said"><b>{f.shared.title}</b>{'\n'}{f.shared.body}</blockquote>
-      <div className="row"><a className="btn" href={publicForm(f, version)} target="_blank" rel="noreferrer" onClick={onClose}>Open the public form</a><button type="button" className="btn quiet" onClick={onClose}>Cancel</button></div>
+      <div className="row"><a className="btn" href={publicForm(f, version)} target="_blank" rel="noreferrer" onClick={() => setOpened(true)}>Open the public form</a><button type="button" className="btn quiet" onClick={onClose}>Cancel</button></div>
       <p className="cap">You can change anything there. Nothing is posted until you press Create.</p>
     </Sheet>
   )

@@ -3,7 +3,8 @@
 ## 3.2.0 (unreleased)
 
 - **Notes people send can go to GitHub.** Each one can open an issue in a private repository, so you get an email and a to-do list. Names, CAP IDs, phone numbers and the sender are taken out first, and nothing is sent to a public repository. It's off until you [set it up](docs/DEPLOYMENT.md#get-notes-on-github).
-- **Admin shows what's new.** The menu counts notes nobody has handled, and each one can be marked handled or shared with the project.
+- **Admin shows what's new.** The menu counts notes nobody has handled, and each one can be marked handled.
+- **Share what would help everyone.** An admin can pass a note to the project: the Hub takes the names out, shows the copy, and fills in the public form. The Hub never sends a note to the project by itself.
 
 ## 3.1.0 (24 December 2026)
 

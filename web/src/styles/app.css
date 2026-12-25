@@ -321,7 +321,7 @@ ul.who { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%
 .log .said { white-space: pre-line; color: var(--ink); margin: 4px 0; }
 /* The spacing meant for the quiet-members line also reached these buttons, so pairs sat unevenly. */
 .row > .btn.quiet { margin-top: 0; } .section .row > .btn.quiet { margin-top: 22px; }
-.log.notes { gap: 0; margin-bottom: 18px; } .log.notes li { padding: 18px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .log.notes b { font-size: 20px; } .log.notes .said { max-width: 46em; font-size: 18px; margin: 8px 0; } .acts { gap: 4px 26px; margin-top: 4px; align-items: center; } .acts > * { padding: 8px 0; font-size: 17px; }
+h3.done { margin: 30px 0 14px; } .log.notes { gap: 0; margin-bottom: 18px; } .log.notes li { padding: 18px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .log.notes b { font-size: 20px; } .log.notes .said { max-width: 46em; font-size: 18px; margin: 8px 0; } .acts { gap: 4px 26px; margin-top: 4px; align-items: center; } .acts > * { padding: 8px 0; font-size: 17px; }
 .sheet blockquote.said { white-space: pre-line; margin: 20px 0 22px; padding: 16px 18px; background: var(--tint); border-radius: 8px; overflow-wrap: anywhere; } .sheet blockquote.said b { font-size: 20px; }
 .badge { display: inline-grid; place-items: center; min-width: 26px; height: 26px; margin: -4px 0 -4px 8px; padding: 0 7px; border-radius: 13px; background: var(--soon); color: var(--deep); font: 700 18px/1 var(--head); }
 .plain .row { margin-top: 28px; }

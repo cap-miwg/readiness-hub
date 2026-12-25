@@ -100,6 +100,7 @@ gcloud compute instances get-serial-port-output readiness-hub --project=PROJECT 
 | `download date regression` | An older file than the one loaded | Get a fresh one |
 | `/healthz` is fine and `/healthz/records` isn't | Records are old | It's the nightly load. See the CAPWATCH rows above |
 | Everything on Google Cloud stopped at once | The spending cap turned billing off | Find what spent the money first. Then raise the budget, link billing, start the server |
+| Admin says copies aren't reaching GitHub | The GitHub app was removed, the repository was made public or renamed, or the key is wrong | Fix what the message names. Notes wait safely in the Hub. To reconnect, run `deploy/feedback-app.mjs` again |
 | One member's page is wrong | eServices is wrong, the record is new, or a rule is | Check the date on the page, then eServices, then `RULES.md` |
 
 If nothing matches, read the log line by line, then `docs/ARCHITECTURE.md`. If it's a fault in the Hub, offer to open an issue, and show the person the text first so nothing about a member goes out.
