@@ -56,12 +56,30 @@ The start command adds HTTPS with a certificate that renews itself, and a rollin
 ## Keeping it going
 
 - **Watch one address.** Point a free uptime monitor at `https://<your name>/healthz/records`. It answers normally while the Hub is up and its records are recent, and fails when either stops being true. When the records go stale, the CAPWATCH login has usually lapsed: the annual security course, the attestation, or a changed password. (`/healthz` checks only that the Hub and its database are up.)
-- **Read what people tell you.** Notes sent from the bottom of any page are listed under Admin. They stay on your server.
+- **Read what people tell you.** Notes sent from the bottom of any page are listed under **Admin**, with a count beside it in the menu. To get an email for each one, [send copies to GitHub](#get-notes-on-github).
 - **Updates.** Check out a release tag, then run the start command again with `--build`. The database upgrades itself.
 - **Two people, always.** Two admins and, ideally, two members with CAPWATCH permission.
 - **When someone leaves.** Taking a name off `ADMIN_EMAILS` and running the start command again removes their admin access at once. Suspending a Google account stops new sign-ins, but a session already open can last up to 30 days. To end it now, use **Sign everyone out** under Admin.
 - **Keep a copy somewhere else.** The nightly backups sit on the same disk as the Hub, so they don't survive losing the machine. Turn on your provider's scheduled disk snapshots, or copy `backups/` to storage only the two admins can open. Those files hold member data.
 - **If the server dies.** Set up a new one, restore the settings file, and load the latest CAPWATCH file. That is a complete recovery apart from notices, feedback and the activity log, which are in the nightly backup and restore with `pg_restore`.
+
+## Get notes on GitHub
+
+Optional. The Hub can copy each note to a **private** GitHub repository as an issue. GitHub then emails you, and you can sort, assign and close them there. Closing an issue marks the note handled in the Hub, and the other way around.
+
+1. Make a private repository for the notes, such as `my-wing/readiness-hub-feedback`.
+2. On your own computer, run this and follow the page it opens:
+   ```
+   node deploy/feedback-app.mjs my-wing/readiness-hub-feedback --assign your-github-name
+   ```
+   It makes a small GitHub app that can open and close issues in that one repository. On Google Cloud, add `--google your-project` and it saves the key in Secret Manager.
+3. Add the lines from `feedback-github.env` to the server's settings file, delete `feedback-github.env`, and restart the Hub.
+
+**What GitHub gets:** the note, the page it came from and the Hub's version. The sender's name and email stay in the Hub. Email addresses, phone numbers, CAP IDs, birth dates and names that match the roster are taken out first.
+
+**What can still slip through:** a nickname, a first name on its own, or a last name that's also an everyday word. So keep the repository private and give access only to people who could read the notes in the Hub. In a GitHub organization, check the base permission: it often lets every member read private repositories. The Hub checks before each note, and sends nothing if the repository is public.
+
+If GitHub is down, notes wait in the Hub and go later. To stop, clear the three `FEEDBACK_GITHUB_` settings and delete the app on GitHub.
 
 ## Local preview
 

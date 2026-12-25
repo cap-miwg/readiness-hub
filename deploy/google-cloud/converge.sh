@@ -5,9 +5,10 @@
 #   gcloud compute instances get-serial-port-output readiness-hub
 #
 # Settings (instance metadata): hub-image, hub-host, hub-admins, hub-domains,
-#   hub-orgid, hub-compose. Secrets (Secret Manager): hub-db-password,
+#   hub-orgid, hub-compose, and if notes go to GitHub, hub-feedback-repo and
+#   hub-feedback-assign. Secrets (Secret Manager): hub-db-password,
 #   hub-session-secret, hub-google-client-id, hub-google-client-secret,
-#   hub-eservices-username, hub-eservices-password.
+#   hub-eservices-username, hub-eservices-password, hub-feedback-github.
 set -euo pipefail
 umask 077
 exec 9>/run/hub-converge.lock
@@ -17,6 +18,14 @@ META=http://metadata.google.internal/computeMetadata/v1
 meta() { curl -sf --retry 5 -H 'Metadata-Flavor: Google' "$META/$1"; }
 attr() { meta "instance/attributes/$1"; }
 say() { echo "hub: $*"; }
+# A setting that may not be there. Blank only when Google says it isn't.
+maybe() {
+  local reply code
+  reply=$(mktemp -p /run)
+  code=$(curl -s --retry 5 -o "$reply" -w '%{http_code}' -H 'Metadata-Flavor: Google' "$META/instance/attributes/$1")
+  if [ "$code" = 200 ]; then cat "$reply"; elif [ "$code" != 404 ]; then rm -f "$reply"; say "could not read $1 ($code)" >&2; return 1; fi
+  rm -f "$reply"
+}
 
 # --- Once ---
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
@@ -93,6 +102,10 @@ CLIENT_ID=$(secret hub-google-client-id)
 CLIENT_SECRET=$(secret hub-google-client-secret)
 ES_USER=$(secret hub-eservices-username)
 ES_PASSWORD=$(secret hub-eservices-password)
+NOTES_REPO=$(maybe hub-feedback-repo)
+NOTES_ASSIGN=$(maybe hub-feedback-assign)
+NOTES_KEY=
+if [ -n "$NOTES_REPO" ]; then NOTES_KEY=$(secret hub-feedback-github); fi
 [ -n "$DB_PASSWORD" ] && [ -n "$SESSION_SECRET" ] || { say "the generated secrets are missing"; exit 1; }
 
 # These files live in memory. Docker keeps its own copy on the disk, which
@@ -116,6 +129,9 @@ CAPWATCH_ORGID=$(attr hub-orgid)
 ESERVICES_USERNAME=$ES_USER
 ESERVICES_PASSWORD=$ES_PASSWORD
 CAPWATCH_FETCH_CRON=0 4 * * *
+FEEDBACK_GITHUB_REPO=$NOTES_REPO
+FEEDBACK_GITHUB_KEY=$NOTES_KEY
+FEEDBACK_GITHUB_ASSIGN=$NOTES_ASSIGN
 BRAND_LOGO_FILE=/brand/logo.svg
 BRAND_LOGO_WHITE_FILE=/brand/logo-white.png
 TZ=America/New_York

@@ -192,6 +192,15 @@ function startAccessLogSweep(log: FastifyBaseLogger): void {
   )
 }
 
+/** Copies of notes that couldn't reach GitHub, and issues closed there. Does nothing unless a repository is set. */
+function startNotes(log: FastifyBaseLogger): void {
+  const quietly = (run: Promise<void>) => { run.catch(err => log.error(`scheduler: feedback failed: ${err instanceof Error ? err.message : String(err)}`)) }
+  void import('../feedback/deliver.js').then(({ checkNotes, notesState, syncNotes }) => {
+    quietly(checkNotes(log))
+    if (notesState().repo !== null) cron.schedule('*/10 * * * *', () => quietly(syncNotes(log)), { timezone: config.TZ })
+  })
+}
+
 export function startScheduler(log: FastifyBaseLogger): void {
   bootRecovery(log).catch(err =>
     log.error(`scheduler: boot recovery failed: ${err instanceof Error ? err.message : String(err)}`),
@@ -199,6 +208,7 @@ export function startScheduler(log: FastifyBaseLogger): void {
 
   // Always scheduled, independent of the CAPWATCH fetch configuration.
   startAccessLogSweep(log)
+  startNotes(log)
 
   if (!config.CAPWATCH_FETCH_CRON) {
     log.info('scheduler: CAPWATCH_FETCH_CRON unset, scheduled fetch disabled')

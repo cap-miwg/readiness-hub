@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AdminAnnouncementsResponse, AdminFeedbackResponse, AdoptionResponse, AuditResponse, IngestResponse, IngestRunSummary, MetaResponse, UsageResponse } from '@shared/contracts'
+import type { AdminAnnouncementsResponse, AdminFeedbackResponse, AdoptionResponse, AuditResponse, FeedbackNote, IngestResponse, IngestRunSummary, MetaResponse, UsageResponse } from '@shared/contracts'
 import { apiFetch, ApiError, useMe } from '../api/client'
 import { plural } from '../lib'
+import { Sheet } from '../me/Details'
 import { Section } from '../me/shared'
 import { Page } from '../shell/Page'
 import { Plain } from '../shell/Plain'
@@ -13,7 +14,7 @@ const when = (iso: string | null) => {
   const d = new Date(iso)
   return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
 }
-const DID: Record<string, string> = { 'auth.login': 'Signed in', 'auth.logout': 'Signed out', 'auth.login.rejected': 'Sign-in refused', 'auth.sessions.revoke_all': 'Signed everyone out' }
+const DID: Record<string, string> = { 'admin.feedback.handled': 'Handled a note', 'admin.feedback.reopened': 'Opened a note again', 'auth.login': 'Signed in', 'auth.logout': 'Signed out', 'auth.login.rejected': 'Sign-in refused', 'auth.sessions.revoke_all': 'Signed everyone out' }
 
 export function AdminPage() {
   const me = useMe()
@@ -21,7 +22,7 @@ export function AdminPage() {
   if (!me.data) return <Plain title="">Opening…</Plain>
   return (
     <Page asOf={null}><div className="coat short"><div className="wrap hero wide"><div className="hero-copy"><h1>Run the Hub</h1><p className="sub">Load records, post a notice, and see how it’s being used.</p></div></div></div>
-      <Data allowed={me.data.ingestAllowed !== false} /><Announce /><Heard /><Usage /><Accounts /><Log /></Page>
+      <Data allowed={me.data.ingestAllowed !== false} /><Heard /><Announce /><Usage /><Accounts /><Log /></Page>
   )
 }
 
@@ -65,7 +66,7 @@ function Announce() {
   const add = useMutation<unknown, ApiError, { title: string; body: string; endsAt: string | null }>({ mutationFn: b => apiFetch('/api/admin/announcements', { method: 'POST', body: b }), onSuccess: again })
   const del = useMutation<unknown, ApiError, number>({ mutationFn: id => apiFetch(`/api/admin/announcements/${id}`, { method: 'DELETE' }), onSuccess: again })
   return (
-    <Section tone="tint" title="Notices" lead="A short note at the top of everyone’s page.">
+    <Section title="Notices" lead="A short note at the top of everyone’s page.">
       <div className="two even">
         <form onSubmit={e => { e.preventDefault(); const el = e.currentTarget, f = new FormData(el); add.mutate({ title: String(f.get('title')), body: String(f.get('body')), endsAt: String(f.get('ends')) || null }, { onSuccess: () => el.reset() }) }}>
           <label htmlFor="an-t">Headline</label><input id="an-t" name="title" required maxLength={120} /><label htmlFor="an-b">Message</label><textarea id="an-b" name="body" required maxLength={2000} rows={3} /><label htmlFor="an-e">Take it down after (optional)</label><input id="an-e" name="ends" type="date" />
@@ -78,17 +79,49 @@ function Announce() {
 }
 
 const ABOUT: Record<string, string> = { bug: 'Something wrong', feature: 'An idea', question: 'A question' }
+const PROJECT = 'https://github.com/cap-miwg/readiness-hub'
+/** The project's public form with the cleaned note filled in. Nothing is posted until someone presses Create there. */
+export function publicForm(f: Pick<FeedbackNote, 'category' | 'shared'>, version: string | undefined): string {
+  const q = new URLSearchParams({ title: f.shared.title.slice(0, 200) }), text = f.shared.body.slice(0, 3000)
+  if (f.category === 'bug') { q.set('template', 'broken.yml'); q.set('what', text); if (version) q.set('version', version) }
+  else if (f.category === 'feature') { q.set('template', 'idea.yml'); q.set('what', text) }
+  else q.set('body', text)
+  return `${PROJECT}/issues/new?${q}`
+}
+
 /** What people sent from the link at the bottom of every page. */
 function Heard() {
+  const qc = useQueryClient()
   const q = useQuery<AdminFeedbackResponse>({ queryKey: ['admin-feedback'], queryFn: () => apiFetch('/api/admin/feedback') })
-  const [all, setAll] = useState(false)
+  const meta = useQuery<MetaResponse>({ queryKey: ['meta'], queryFn: () => apiFetch('/api/meta') })
+  const mark = useMutation<unknown, ApiError, { id: number; handled: boolean }>({ mutationFn: ({ id, handled }) => apiFetch(`/api/admin/feedback/${id}/handled`, { method: 'POST', body: { handled } }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['admin-feedback'] }); void qc.invalidateQueries({ queryKey: ['me'] }) } })
+  const [old, setOld] = useState(false), [share, setShare] = useState<FeedbackNote | null>(null)
   if (!q.data) return null
-  const list = q.data.feedback
+  const open = q.data.feedback.filter(f => f.handledAt === null), handled = q.data.feedback.filter(f => f.handledAt !== null), hub = q.data.github
+  const row = (f: FeedbackNote) => (
+    <li key={f.id}><b>{f.title}</b> {ABOUT[f.category] ?? 'Other'}, {when(f.at)}<span className="said">{f.body}</span><span>{f.name}, <a href={`mailto:${f.email}?subject=${encodeURIComponent(`Readiness Hub: ${f.title}`)}`}>{f.email}</a>{f.handledAt && `. Handled ${when(f.handledAt)}`}</span>
+      <div className="row acts"><button type="button" className="link" disabled={mark.isPending} onClick={() => mark.mutate({ id: f.id, handled: f.handledAt === null })}>{f.handledAt === null ? 'Mark it handled' : 'Open it again'}</button>
+        {f.issueUrl && <a href={f.issueUrl} target="_blank" rel="noreferrer">See it on GitHub</a>}<button type="button" className="link" onClick={() => setShare(f)}>Share it publicly</button></div></li>
+  )
   return (
-    <Section title="What people told us" lead={list.length > 0 ? undefined : 'Nothing yet. Notes sent from the bottom of any page land here.'}>
-      <ul className="log">{(all ? list : list.slice(0, 5)).map(f => <li key={f.id}><b>{f.title}</b> {ABOUT[f.category] ?? 'Other'}, {when(f.at)}<span className="said">{f.body}</span><span>{f.name}, <a href={`mailto:${f.email}`}>{f.email}</a></span></li>)}</ul>
-      {!all && list.length > 5 && <button type="button" className="btn quiet" onClick={() => setAll(true)}>Show all {list.length}</button>}
+    <Section tone="tint" title="What people told us" lead={open.length > 0 ? `${plural(open.length, 'note')} to look at.` : 'Nothing waiting. Notes sent from the bottom of any page land here.'}>
+      {hub?.problem && <p role="alert" className="err">Copies aren’t reaching GitHub: {hub.problem}. The notes are safe here, and the Hub keeps trying.</p>}
+      {mark.error && <p role="alert" className="err">{mark.error.message}</p>}
+      {open.length > 0 && <ul className="log notes">{open.map(row)}</ul>}
+      {handled.length > 0 && (old ? <><h3>Handled</h3><ul className="log notes">{handled.map(row)}</ul></> : <button type="button" className="btn quiet" onClick={() => setOld(true)}>Show {handled.length} handled</button>)}
+      <p className="cap">{hub?.repo ? <>A copy without names goes to <a href={`https://github.com/${hub.repo}/issues`}>{hub.repo}</a>, which is private. Closing it there marks it handled here.</> : <>These stay on this server. <a href={`${PROJECT}/blob/main/docs/DEPLOYMENT.md#get-notes-on-github`}>The Hub can also copy them to a private GitHub repository</a>, without names.</>}</p>
+      {share && <Share f={share} version={meta.data?.appVersion} onClose={() => setShare(null)} />}
     </Section>
+  )
+}
+
+function Share({ f, version, onClose }: { f: FeedbackNote; version: string | undefined; onClose: () => void }) {
+  return (
+    <Sheet title="Share it with every wing" sub="The project’s issue list is public. Names and numbers are already out of this copy, but nicknames and first names can slip through. Read it before you go on." onClose={onClose}>
+      <blockquote className="said"><b>{f.shared.title}</b>{'\n'}{f.shared.body}</blockquote>
+      <div className="row"><a className="btn" href={publicForm(f, version)} target="_blank" rel="noreferrer" onClick={onClose}>Open the public form</a><button type="button" className="btn quiet" onClick={onClose}>Cancel</button></div>
+      <p className="cap">You can change anything there. Nothing is posted until you press Create.</p>
+    </Sheet>
   )
 }
 
@@ -97,7 +130,7 @@ function Usage() {
   if (!q.data) return null
   const d = q.data
   const nums: [string, number][] = [['People this week', d.distinctUsers7d], ['People this month', d.distinctUsers30d], ['Units looked at this week', d.unitsViewed7d], ['Pages and lookups this month', d.requests30d]]
-  return <Section title="Who’s using it"><dl className="facts">{nums.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v.toLocaleString()}</dd></div>)}</dl></Section>
+  return <Section tone="tint" title="Who’s using it"><dl className="facts">{nums.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v.toLocaleString()}</dd></div>)}</dl></Section>
 }
 
 /** Workspace account use by unit, when the IT team has loaded it. */
@@ -106,7 +139,7 @@ function Accounts() {
   const id = orgs.data?.anchorOrgid
   const q = useQuery<AdoptionResponse>({ queryKey: ['adoption', id], enabled: id !== undefined, queryFn: () => apiFetch(`/api/orgs/${id}/adoption?descendants=1`) })
   if (!q.data?.units.length) return null
-  return <Section tone="tint" title="Wing accounts" lead="How many members in each unit use their wing Google account."><div className="scroll"><table className="report"><thead><tr>{['Unit', 'Members', 'Accounts', 'Active', 'Signed in lately'].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{q.data.units.map(u => <tr key={u.unit}><td data-l="Unit">{u.unit}</td><td data-l="Members">{u.rosterCount}</td><td data-l="Accounts">{u.totalAccounts}</td><td data-l="Active">{u.activeUsers}</td><td data-l="Signed in lately">{u.recentLogin}</td></tr>)}</tbody></table></div></Section>
+  return <Section title="Wing accounts" lead="How many members in each unit use their wing Google account."><div className="scroll"><table className="report"><thead><tr>{['Unit', 'Members', 'Accounts', 'Active', 'Signed in lately'].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{q.data.units.map(u => <tr key={u.unit}><td data-l="Unit">{u.unit}</td><td data-l="Members">{u.rosterCount}</td><td data-l="Accounts">{u.totalAccounts}</td><td data-l="Active">{u.activeUsers}</td><td data-l="Signed in lately">{u.recentLogin}</td></tr>)}</tbody></table></div></Section>
 }
 
 function Log() {

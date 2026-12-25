@@ -160,6 +160,10 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
     const { resolveHomeOrgid } = await import('../api/meta.js')
     const homeOrgid = await resolveHomeOrgid(session.email).catch(() => null)
     if (homeOrgid !== null) me.homeOrgid = homeOrgid
+    if (session.role === 'admin') {
+      const { openNotes } = await import('../api/feedback.js')
+      me.openNotes = await openNotes().catch(() => 0)
+    }
     reply.send(me)
   })
 

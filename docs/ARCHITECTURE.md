@@ -41,6 +41,6 @@ Any signed-in member can see any member's progress. That is a decision, not an o
 
 Birth dates, contacts and parent information are never sent to the pages. Reports leave out ages, birthdays and email addresses for everyone but admins; one function on the way out (`finish` in `reports/generators.ts`) enforces it for every report. The list of cadets nearing 18 or 21 gives only the quarter. A cadet's page does change at 17 and 18, when Cadet Protection training opens and then becomes required, so someone checking daily could infer those two birthdays.
 
-Admins can load records, read feedback and read the activity log. Who is an admin is checked against `ADMIN_EMAILS` on every request. Sign-in is Google, limited to the wing's domains; every change is checked for origin.
+Admins can load records, read feedback and read the activity log. A note is saved as written. If a private GitHub repository is set, `server/src/feedback/` sends it a copy with names, numbers and the sender taken out, using a key only the server holds, and refuses if the repository is public. Who is an admin is checked against `ADMIN_EMAILS` on every request. Sign-in is Google, limited to the wing's domains; every change is checked for origin.
 
 Two rules for anyone changing the server, both held by `test/refusals.test.ts`: a guard that refuses a request must `return` the reply, and the response hooks in `http.ts` must stay callback-style. Break either and a refused request still runs.

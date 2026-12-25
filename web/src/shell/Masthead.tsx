@@ -45,7 +45,7 @@ export function Masthead() {
             <NavLink to="/" end>My page</NavLink>
             {u && <><NavLink to={u} end>Squadron</NavLink><NavLink to={`${u}/cadets`}>Cadets</NavLink><NavLink to={`${u}/seniors`}>Seniors</NavLink><NavLink to={`${u}/missions`}>Missions</NavLink><NavLink to={`${u}/staff`}>Staff</NavLink></>}
             <NavLink to="/reports">Reports</NavLink>
-            {me.data?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
+            {me.data?.role === 'admin' && <NavLink to="/admin">Admin{(me.data.openNotes ?? 0) > 0 && <span className="badge">{me.data.openNotes}<span className="vh"> new {me.data.openNotes === 1 ? 'note' : 'notes'}</span></span>}</NavLink>}
           </nav>
         </>
       )}

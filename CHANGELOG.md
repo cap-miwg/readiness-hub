@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.0 (unreleased)
+
+- **Notes people send can go to GitHub.** Each one can open an issue in a private repository, so you get an email and a to-do list. Names, CAP IDs, phone numbers and the sender are taken out first, and nothing is sent to a public repository. It's off until you [set it up](docs/DEPLOYMENT.md#get-notes-on-github).
+- **Admin shows what's new.** The menu counts notes nobody has handled, and each one can be marked handled or shared with the project.
+
 ## 3.1.0 (24 December 2026)
 
 - **Specialty tracks.** Open a track to see everything the next rating asks for, from CAP's own study guide. Exams, courses, levels, qualifications and time in the job are checked against the record; the rest is a list to work through with a mentor, and it prints. The Seniors page shows who has passed the exam and only needs to ask. All 21 tracks with a current guide are covered. See [docs/rules/TRACKS.md](docs/rules/TRACKS.md).

@@ -1,13 +1,16 @@
 /**
  * POST /api/feedback, and GET /api/admin/feedback for the people who run the
- * Hub. It stays on this server: people describe problems with real names in
- * them, so nothing here is copied to the project's public issue list.
+ * Hub. People describe problems with real names in them, so the note as written
+ * stays on this server. A copy without names can go to a private GitHub
+ * repository (feedback/deliver.ts), never to the project's public issue list.
  */
 
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { pool } from '../db/pool.js'
 import { requireAdmin, requireAuth } from '../auth/guard.js'
+import { audit } from '../auth/audit.js'
+import { loadCleaner, notesState, sendNote, setHandled, shared, type NoteRow } from '../feedback/deliver.js'
 import type { AdminFeedbackResponse, FeedbackResponse } from '../shared/contracts.js'
 import { SlidingWindowLimiter } from './util.js'
 
@@ -18,6 +21,10 @@ const GLOBAL_KEY = '*'
 
 const userLimiter = new SlidingWindowLimiter(FEEDBACK_USER_LIMIT, WINDOW_MS)
 const globalLimiter = new SlidingWindowLimiter(FEEDBACK_GLOBAL_LIMIT, WINDOW_MS)
+
+export async function openNotes(): Promise<number> {
+  return (await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM feedback WHERE handled_at IS NULL')).rows[0]?.n ?? 0
+}
 
 const feedbackSchema = z.object({
   category: z.enum(['bug', 'feature', 'question', 'other']),
@@ -61,12 +68,30 @@ export function registerFeedbackRoutes(app: FastifyInstance): void {
 
     const response: FeedbackResponse = { ok: true, id }
     reply.send(response)
+    // The sender doesn't wait on GitHub.
+    void sendNote(id, app.log).catch(e => app.log.warn(`feedback: note ${id}: ${e instanceof Error ? e.message : String(e)}`))
   })
 
   app.get('/api/admin/feedback', { preHandler: [requireAuth, requireAdmin] }, async (): Promise<AdminFeedbackResponse> => {
-    const res = await pool.query<{ id: number; at: Date; name: string; email: string; category: string; title: string; body: string }>(
-      'SELECT id::int AS id, at, name, email, category, title, body FROM feedback ORDER BY id DESC LIMIT 100',
+    const cols = 'id::int AS id, at, name, email, category, title, body, handled_at AS "handledAt", handled_by AS "handledBy", github_url AS "issueUrl"'
+    const res = await pool.query<NoteRow & { email: string; handledAt: Date | null; handledBy: string | null; issueUrl: string | null }>(
+      `(SELECT ${cols} FROM feedback WHERE handled_at IS NULL) UNION ALL (SELECT ${cols} FROM feedback WHERE handled_at IS NOT NULL ORDER BY id DESC LIMIT 100) ORDER BY id DESC`,
     )
-    return { feedback: res.rows.map(r => ({ ...r, at: r.at.toISOString() })) }
+    const clean = res.rows.length > 0 ? await loadCleaner() : null
+    const { on, repo, problem } = notesState()
+    return {
+      feedback: res.rows.map(r => ({ ...r, at: r.at.toISOString(), handledAt: r.handledAt?.toISOString() ?? null, shared: shared(r, clean!) })),
+      github: on ? { repo, problem } : null,
+    }
+  })
+
+  app.post('/api/admin/feedback/:id/handled', { preHandler: [requireAuth, requireAdmin] }, async (req, reply) => {
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id)
+    const body = z.object({ handled: z.boolean() }).safeParse(req.body)
+    if (!id.success || !body.success) return reply.code(400).send({ error: 'Say which note, and whether it is handled.' })
+    const by = req.rhSession?.email ?? 'unknown'
+    if (!(await setHandled(id.data, body.data.handled, by, app.log))) return reply.code(404).send({ error: 'That note isn’t here.' })
+    await audit(by, body.data.handled ? 'admin.feedback.handled' : 'admin.feedback.reopened', { note: id.data })
+    return { ok: true }
   })
 }

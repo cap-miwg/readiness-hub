@@ -6,7 +6,7 @@ import type { MemberAchievementDetailResponse, MemberEsTreeResponse, MemberLevel
 import { apiFetch } from '../api/client'
 import { day, monthYear, plural } from '../lib'
 
-function Sheet({ title, sub, onClose, children }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, sub, onClose, children }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
   return (
     <dialog className="sheet wide" ref={d => { if (d && !d.open) d.showModal() }} onClose={onClose} aria-labelledby="dt-h" onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}>
       <div className="row between"><h2 id="dt-h">{title}</h2><button type="button" className="icon-btn dark" onClick={onClose} aria-label="Close"><X size={28} aria-hidden /></button></div>

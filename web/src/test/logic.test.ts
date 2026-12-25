@@ -1,3 +1,4 @@
+import { publicForm } from '../admin/AdminPage'
 import { describe, expect, it } from 'vitest'
 import { gradeWords } from '../art/Insignia'
 import { RIBBON_ART } from '../art/ribbons'
@@ -63,5 +64,16 @@ describe('spreadsheet export', () => {
   it('cannot be made to run a formula by a name in the data', () => {
     const csv = buildReportCsv({ columns: [{ key: 'n', header: 'Name' }], rows: [{ n: '=HYPERLINK("x")' }, { n: '+1' }], generatedAt: '2026-12-01T00:00:00Z', scope: { orgid: 1, descendants: false, orgName: 'X', memberCount: 1 } })
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`); expect(csv).toContain("'+1")
+  })
+})
+
+describe('sharing a note with the project', () => {
+  const f = { category: 'bug', shared: { title: '[name] is missing', body: 'x'.repeat(5000) } }
+  it('fills in the right public form from the cleaned copy, short enough for a link', () => {
+    const u = new URL(publicForm(f, '3.2.0'))
+    expect(u.origin + u.pathname).toBe('https://github.com/cap-miwg/readiness-hub/issues/new')
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ template: 'broken.yml', title: '[name] is missing', version: '3.2.0' })
+    expect(u.href.length).toBeLessThan(4000)
+    expect(new URL(publicForm({ ...f, category: 'question' }, undefined)).searchParams.get('template')).toBeNull()
   })
 })
