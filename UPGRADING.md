@@ -20,7 +20,7 @@ Version 1 was a Google Apps Script project on top of a Sheet. Version 3 is a sma
 | Web app address from Google | Your own name, such as `readiness.mywing.org` | Ask whoever runs your domain for a name. This can take days, so start here |
 | Google knows who's visiting | Its own Google sign-in, limited to your Workspace domain | Create a sign-in client in Google Cloud |
 | Could be embedded in a Google Site | Can't be embedded. Google's sign-in page refuses to open inside another page | Link to it from your intranet instead |
-| Feedback becomes public GitHub issues | Feedback stays on your server, under Admin | Nothing. Revoke the old GitHub token |
+| Feedback becomes public GitHub issues | Feedback stays on your server, under Admin. It can also go to a private repository, with names taken out | Revoke the old GitHub token. To get an email for each note, see [Get notes on GitHub](docs/DEPLOYMENT.md#get-notes-on-github) |
 | Unit scores from 0 to 100 | Gone. Pages say what to do instead | Tell anyone who was tracking a score |
 
 ## Settings
@@ -33,7 +33,7 @@ Version 1 was a Google Apps Script project on top of a Sheet. Version 3 is a sma
 | The eServices login saved by `setCapwatchAuthorization` | `ESERVICES_USERNAME` and `ESERVICES_PASSWORD`. Optional: you can load the ZIP by hand instead |
 | `LOGO_DRIVE_FILE_ID` | Put the official logo files in the `brand` folder. See [brand/README.md](brand/README.md) |
 | `SOURCE_FOLDER_ID`, `DB_SPREADSHEET_ID`, `DB_SHEET_NAME`, `LOGS_SHEET_NAME` | Gone. There's no Drive folder and no Sheet |
-| `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API_URL` | Gone. Revoke the token |
+| `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API_URL` | Gone. Revoke the token. The new connection has [its own setup](docs/DEPLOYMENT.md#get-notes-on-github) and a narrower key |
 | `CHATBOT_WEBAPP_URL`, `CHATBOT_API_KEY` | Gone. Revoke the key |
 | None | New: `BASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_DOMAINS`, `ADMIN_EMAILS` |
 

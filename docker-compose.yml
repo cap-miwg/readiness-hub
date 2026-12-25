@@ -27,7 +27,7 @@ services:
       context: .
       args:
         # Keeps the web bundle's baked-in version in step with the server.
-        APP_VERSION: ${APP_VERSION:-3.1.0}
+        APP_VERSION: ${APP_VERSION:-3.0.0}
     image: ${HUB_IMAGE:-readiness-hub:v3}
     restart: unless-stopped
     logging: *logs
@@ -50,6 +50,10 @@ services:
       ESERVICES_PASSWORD: ${ESERVICES_PASSWORD:-}
       CAPWATCH_FETCH_CRON: ${CAPWATCH_FETCH_CRON:-}
       DEV_ALLOW_REAL_INGEST: ${DEV_ALLOW_REAL_INGEST:-}
+      # Optional: copies of people's notes in a private GitHub repository.
+      FEEDBACK_GITHUB_REPO: ${FEEDBACK_GITHUB_REPO:-}
+      FEEDBACK_GITHUB_KEY: ${FEEDBACK_GITHUB_KEY:-}
+      FEEDBACK_GITHUB_ASSIGN: ${FEEDBACK_GITHUB_ASSIGN:-}
       # Official CAP logo files from the Brand Portal, mounted from ./brand.
       # The repo never ships them; without them the name appears as text.
       BRAND_LOGO_FILE: /brand/logo.svg

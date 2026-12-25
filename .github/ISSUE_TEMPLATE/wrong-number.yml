@@ -1,6 +1,7 @@
 name: A number or rule looks wrong
 description: The Hub says one thing, and eServices or a regulation says another.
 labels: [data]
+assignees: [lbunge]
 body:
   - type: markdown
     attributes: { value: "**This page is public.** Please leave out names, CAP IDs and screenshots of real members. \"A captain with Level 3\" is enough." }

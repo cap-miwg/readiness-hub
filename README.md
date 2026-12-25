@@ -63,7 +63,7 @@ Open http://localhost:8080, sign in as `admin@example.org`, and use **Find a mem
 
 ## Where the numbers come from
 
-Every rule is listed with its regulation in [docs/rules/RULES.md](docs/rules/RULES.md), along with what we couldn't verify and what is our own judgment. If a number looks wrong, use the link at the bottom of any page, or [open an issue](https://github.com/cap-miwg/readiness-hub/issues/new/choose). Please leave out names and CAP IDs.
+Every rule is listed with its regulation in [docs/rules/RULES.md](docs/rules/RULES.md), along with what we couldn't verify and what is our own judgment. If a number looks wrong, use the link at the bottom of any page to tell the people who run your Hub. Notes stay with them; the Hub never sends one here by itself. For something every wing would run into, [open an issue](https://github.com/cap-miwg/readiness-hub/issues/new/choose). Please leave out names and CAP IDs.
 
 ## Member information
 

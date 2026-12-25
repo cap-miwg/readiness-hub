@@ -31,6 +31,8 @@ export interface MeResponse {
    * local part is not a CAPID or no computed member matches.
    */
   homeOrgid?: number
+  /** For admins: notes nobody has handled yet. */
+  openNotes?: number
 }
 
 export interface MetaResponse {
@@ -859,9 +861,27 @@ export interface FeedbackResponse {
   id: number
 }
 
-/** GET /api/admin/feedback: the latest 100, newest first. */
+export interface FeedbackNote {
+  id: number
+  at: string
+  name: string
+  email: string
+  category: string
+  title: string
+  body: string
+  handledAt: string | null
+  handledBy: string | null
+  /** Its copy in the private GitHub repository. */
+  issueUrl: string | null
+  /** The note without names and numbers: what GitHub gets. */
+  shared: { title: string; body: string }
+}
+
+/** GET /api/admin/feedback: every open note and the latest 100 handled ones, newest first. */
 export interface AdminFeedbackResponse {
-  feedback: { id: number; at: string; name: string; email: string; category: string; title: string; body: string }[]
+  feedback: FeedbackNote[]
+  /** Null when no repository is set. `problem` says why copies aren't getting through. */
+  github: { repo: string | null; problem: string | null } | null
 }
 
 // --- Admin ---

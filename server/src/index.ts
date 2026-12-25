@@ -70,7 +70,9 @@ async function main() {
     const { getIngestHealth } = await import('./ingest/scheduler.js')
     const ingest = await getIngestHealth().catch(() => null)
     if (ingest === null) return reply.code(503).send({ ok: false, ingest })
-    return { ok: true, ingest }
+    const { notesState } = await import('./feedback/deliver.js')
+    const notes = notesState()
+    return { ok: true, ingest, notes: notes.problem !== null ? 'failing' : notes.on ? 'on' : 'off' }
   })
 
   // For the uptime monitor: also fails when the member records have gone stale,

@@ -34,6 +34,14 @@ const schema = z.object({
     .string()
     .default('')
     .transform(v => v === 'true' || v === '1'),
+  /**
+   * Optional: a private GitHub repository that gets a copy of each note people
+   * send, without names. deploy/feedback-app.mjs makes the key.
+   */
+  FEEDBACK_GITHUB_REPO: z.string().trim().default(''),
+  FEEDBACK_GITHUB_KEY: z.string().trim().default(''),
+  /** The GitHub user to assign, so GitHub emails them. */
+  FEEDBACK_GITHUB_ASSIGN: z.string().trim().default(''),
   TZ: z.string().default('America/New_York'),
 })
 

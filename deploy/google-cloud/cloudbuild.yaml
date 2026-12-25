@@ -1,4 +1,4 @@
-# gcloud builds submit --config deploy/google-cloud/cloudbuild.yaml --substitutions=_TAG=3.1.0
+# gcloud builds submit --config deploy/google-cloud/cloudbuild.yaml --substitutions=_TAG=3.0.0
 substitutions: { _REGION: us-east5, _TAG: dev }
 options: { logging: CLOUD_LOGGING_ONLY, machineType: E2_MEDIUM, env: [DOCKER_BUILDKIT=1] }
 timeout: 1200s

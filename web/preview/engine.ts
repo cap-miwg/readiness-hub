@@ -7,7 +7,7 @@ import './shims/env'
 import { openDatabase } from './shims/pg'
 import { visitor } from './shims/guard'
 import { ingestZip } from '../../server/src/ingest/run.js'
-import { generateDemoZip, DEMO_ORGIDS } from '../../server/src/seed/generateDemo.js'
+import { demoToday, generateDemoZip, DEMO_ORGIDS } from '../../server/src/seed/generateDemo.js'
 import { registerMetaRoutes, resolveHomeOrgid } from '../../server/src/api/meta.js'
 import { registerOrgRoutes } from '../../server/src/api/orgs.js'
 import { registerMemberRoutes } from '../../server/src/api/members.js'
@@ -88,6 +88,6 @@ self.onmessage = (e: MessageEvent<Ask>) => {
   const done = (ok: boolean, value: unknown) => self.postMessage({ id: q.id, ok, value })
   const work = q.kind === 'http' ? answer(q.method, q.url, q.body)
     : q.kind === 'be' ? Promise.resolve((visitor.email = q.capid === null ? 'visitor@example.org' : `${q.capid}@example.org`))
-    : load(q.zip ?? (generateDemoZip(undefined, new Date()) as Uint8Array), q.zip === null, step => self.postMessage({ id: q.id, step }))
+    : load(q.zip ?? (generateDemoZip(undefined, demoToday()) as Uint8Array), q.zip === null, step => self.postMessage({ id: q.id, step }))
   work.then(v => done(true, v), (err: unknown) => done(false, err instanceof Error ? err.message : 'Something went wrong.'))
 }

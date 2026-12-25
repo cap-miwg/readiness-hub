@@ -100,6 +100,7 @@ gcloud compute instances get-serial-port-output readiness-hub --project=PROJECT 
 | `download date regression` | An older file than the one loaded | Get a fresh one |
 | `/healthz` is fine and `/healthz/records` isn't | Records are old | It's the nightly load. See the CAPWATCH rows above |
 | Everything on Google Cloud stopped at once | The spending cap turned billing off | Find what spent the money first. Then raise the budget, link billing, start the server |
+| Admin says copies aren't reaching GitHub | The GitHub app was removed, the repository was made public or renamed, or the key is wrong | Fix what the message names. Notes wait safely in the Hub. To reconnect, run `deploy/feedback-app.mjs` again |
 | One member's page is wrong | eServices is wrong, the record is new, or a rule is | Check the date on the page, then eServices, then `RULES.md` |
 
 If nothing matches, read the log line by line, then `docs/ARCHITECTURE.md`. If it's a fault in the Hub, offer to open an issue, and show the person the text first so nothing about a member goes out.
@@ -110,7 +111,7 @@ If nothing matches, read the log line by line, then `docs/ARCHITECTURE.md`. If i
 
 - `server/` is TypeScript with Fastify and PostgreSQL. `web/` is React. Run `npm ci`, `npm run typecheck` and `npm test` in `server`, and `npm test` and `npm run build` in `web`.
 - Rules live in `server/src/domain`. A rule change needs the regulation and paragraph in `docs/rules/RULES.md` and a test that fails without it.
-- Test with the made-up wing. Never make a test from a real member.
+- Test with the made-up wing. Never make a test from a real member. Its people have to be possible under the regulations: `server/test/demoRules.test.ts` checks their grades, positions, ratings and boards.
 - Dates are calendar days in the wing's time zone. Use `server/src/domain/dates.ts`, not 24-hour arithmetic.
 - Pages say things plainly and lead with what to do. Follow `web/src/words.ts`. Keep text readable at arm's length, and check it on a phone.
 - Ribbon, insignia and logo artwork follows CAPR 39-1, CAPR 39-3 and the CAP brand guide. Never commit the CAP logo.

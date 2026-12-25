@@ -93,6 +93,7 @@ export function EmergencyServices({ r }: { r: MemberRecord }) {
       )}
       <div>
         <h3>Qualified</h3>
+        {es.held.length + es.expired.length === 0 && <p>Nothing yet. General Emergency Services (GES) is where everyone starts.</p>}
         <ul className="quals">
           {es.held.map(q => <li key={q.achvId}><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{q.until ? `to ${day(q.until)}` : 'no expiration'}</em></li>)}
           {es.expired.map(q => <li key={q.achvId} className="out"><b>{q.code || q.name}</b>{q.code && <span>{q.name}</span>}<em>{!q.until ? 'expired' : r.asOf && q.until >= r.asOf ? `came due ${day(q.until)}, check eServices` : `expired ${day(q.until)}`}</em></li>)}

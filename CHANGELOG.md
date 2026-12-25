@@ -1,14 +1,5 @@
 # Changelog
 
-## 3.1.0 (24 December 2026)
-
-- **Specialty tracks.** Open a track to see everything the next rating asks for, from CAP's own study guide. Exams, courses, levels, qualifications and time in the job are checked against the record; the rest is a list to work through with a mentor, and it prints. The Seniors page shows who has passed the exam and only needs to ask. All 21 tracks with a current guide are covered. See [docs/rules/TRACKS.md](docs/rules/TRACKS.md).
-- **Safety education.** Each member's page says whether this month's is done, and each unit sees its last 12 months and who hasn't been recorded yet.
-- **Towns and close neighbors.** Units show the town they meet in, and Missions shows the closest ground team, aircrew and drone team to call.
-- **Two new reports:** safety education, and specialty ratings within reach.
-
-To upgrade, install it over 3.0 and load CAPWATCH once. The two files it now reads, `SafetyBriefingsMonthly.txt` and `OrgAddresses.txt`, come with the full download.
-
 ## 3.0.0 (24 December 2026)
 
 A new Hub, built around people instead of dashboards. **This replaces the Google Apps Script version and is a breaking change.** See [UPGRADING.md](UPGRADING.md).
@@ -17,7 +8,10 @@ A new Hub, built around people instead of dashboards. **This replaces the Google
 - Your own page, starting with what to do next. Seniors see their grade and ribbons; cadets see the whole climb.
 - Look up any member, and print a one-page sheet to sit down with them.
 - The Cadets page lists who needs what, with the things that would promote the most cadets first.
-- Missions counts each person once, so the teams it shows are teams you could send.
+- Open a specialty track to see everything the next rating asks for, from CAP's own study guide. Exams, courses, levels, qualifications and time in the job are checked against the record; the rest is a list to work through with a mentor, and it prints. All 21 tracks with a current guide are covered. See [docs/rules/TRACKS.md](docs/rules/TRACKS.md).
+- The Seniors page shows who is ready to promote, who is one level away, and who has passed a rating exam and only needs to ask.
+- Safety education: each member's page says whether this month's is done, and each unit sees its last 12 months and who hasn't been recorded yet.
+- Missions counts each person once, so the teams it shows are teams you could send. When a unit can't fill one, it shows the closest unit that can.
 - The Staff page shows who runs each office, every position a member holds, every cadet by grade, and the unit's committees and boards. It's laid out as CAPR 30-1 draws each kind of unit, and names required committees that aren't in eServices yet.
 - Works on a phone, with bigger type and stronger contrast.
 
@@ -32,10 +26,11 @@ A new Hub, built around people instead of dashboards. **This replaces the Google
 
 ### Privacy
 - Reports leave out ages, birthdays and email addresses for everyone but admins.
-- Notes people send are listed for admins and stay on your server.
+- Notes people send go to the people who run that Hub, and nobody else. An admin can share one with the project: the Hub takes the names out, shows the copy, and fills in the public form.
+- Notes can also be copied to a private GitHub repository, without names, so you get an email and a to-do list. It's off until you [set it up](docs/DEPLOYMENT.md#get-notes-on-github).
 
 ### Running it
-- A page to try it in your browser, with a made-up wing or your own CAPWATCH file. The file never leaves your computer.
+- A page to try it in your browser, with a made-up wing or your own CAPWATCH file. The file never leaves your computer. The made-up members hold only the grades, positions, ratings and board seats CAP's rules allow, and a test keeps it that way.
 - A ready-made Google Cloud setup, with a hard monthly spending cap. See [deploy/google-cloud](deploy/google-cloud/README.md).
 - An upgrade guide, with a prompt and a skill that let Claude do the work with you.
 

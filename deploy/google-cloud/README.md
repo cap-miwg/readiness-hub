@@ -48,6 +48,7 @@ Set `CLOUDSDK_CORE_PROJECT` to the project first. Each change takes effect withi
 | Read the app's log | Logs Explorer in the Cloud console, or `gcloud logging read 'logName:gcplogs'` |
 | Fill in or change a secret | Secret Manager, open the secret, **New version** |
 | Change who is an admin | `gcloud compute instances add-metadata readiness-hub --zone=ZONE --metadata=^:^hub-admins=one@example.org,two@example.org` |
+| Get notes on GitHub | [Make the app](../../docs/DEPLOYMENT.md#get-notes-on-github) with `--google PROJECT`, then `add-metadata --metadata=hub-feedback-repo=OWNER/REPO,hub-feedback-assign=NAME` |
 | Update the Hub | Build a new image tag, then `add-metadata --metadata=hub-image=...:TAG`. Put the old tag back to undo it |
 | Update these files | `add-metadata --metadata-from-file=startup-script=converge.sh,hub-compose=compose.yml` |
 | Go back to an earlier day | Make a disk from one of the last seven nightly snapshots |

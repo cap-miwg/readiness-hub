@@ -1,6 +1,7 @@
 name: Something is broken
 description: A page won't load, a setup step fails, or a button does nothing.
 labels: [bug]
+assignees: [lbunge]
 body:
   - type: markdown
     attributes: { value: "**This page is public.** Please leave out names, CAP IDs, passwords and screenshots of real members." }
