@@ -12,6 +12,8 @@
  */
 import AdmZip from 'adm-zip'
 import { parse } from 'csv-parse/sync'
+import { trackForDuty } from '../domain/dutyTrack.js'
+import { examName } from '../domain/tracks.js'
 import { CONFIG_TABLE_TEXT } from './configTables.js'
 
 export const DEMO_SEED_DEFAULT = 42
@@ -222,10 +224,20 @@ const LAST_NAMES = [
   'Zamora',
 ] as const
 
-const SENIOR_RANKS = [
-  '2d Lt', '1st Lt', 'Capt', 'Maj', 'Lt Col', 'SM',
-  'SSgt', 'TSgt', 'MSgt', 'SMSgt', 'CMSgt',
-] as const
+/**
+ * How a senior member gets to each grade: the level parts finished first, and
+ * the least time in the grade before it, in days (CAPR 35-5 figures 2 and 8).
+ * Colonel is a special appointment, here the wing commander's.
+ */
+interface Rung { rank: string; parts: number; days: number }
+const OFFICER: readonly Rung[] = [
+  { rank: 'SM', parts: 0, days: 0 }, { rank: '2d Lt', parts: 2, days: 185 }, { rank: '1st Lt', parts: 3, days: 550 }, { rank: 'Capt', parts: 4, days: 915 },
+  { rank: 'Maj', parts: 5, days: 1465 }, { rank: 'Lt Col', parts: 6, days: 1830 }, { rank: 'Col', parts: 6, days: 1000 },
+]
+const NCO: readonly Rung[] = [
+  { rank: 'SM', parts: 0, days: 0 }, { rank: 'SSgt', parts: 2, days: 185 }, { rank: 'TSgt', parts: 3, days: 370 }, { rank: 'MSgt', parts: 4, days: 735 },
+  { rank: 'SMSgt', parts: 5, days: 1100 }, { rank: 'CMSgt', parts: 6, days: 1465 },
+]
 
 // --- ES achievement ids used by the fixture (domain constants esConstants.ts) ---
 
@@ -237,6 +249,7 @@ const ES = {
   UDF: 71,
   SET: 124,
   GTM1: 127,
+  GTM2: 126,
 } as const
 
 /** Milestone exam PL TaskIDs (domain constants cadetConstants.ts MILESTONE_EXAM_TASKS). */
@@ -254,6 +267,8 @@ interface DemoMember {
   joinedDays: number
   expirationDays: number
   rankDateDays: number
+  /** For seniors: days ago each level part was finished, in order (Level 1, 2 part 1, 2 part 2, 3, 4, 5). */
+  partDays: number[]
 }
 
 interface DemoOrg {
@@ -266,6 +281,9 @@ interface DemoOrg {
   type: string
   scope: string
 }
+
+/** Today's calendar day where this is running. In the evening the UTC day is already tomorrow. */
+export const demoToday = (now = new Date()): Date => new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
 
 /** Pass today's date to keep a demo looking current. */
 export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO_REFERENCE_DATE): DemoFixture {
@@ -319,73 +337,106 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   const members: DemoMember[] = []
   let capidCounter = 900001
 
-  function mkMember(
-    type: DemoMember['type'],
-    orgid: number,
-    rank: string,
-    ageYears: number,
-  ): DemoMember {
-    const { first, last } = nextName()
-    const capid = capidCounter++
-    const dobDays = ageYears * 365 + int(0, 300)
-    const joinedDays =
-      type === 'CADET'
-        ? Math.max(30, Math.min(int(120, 2000), dobDays - 12 * 365))
-        : int(365, 20 * 365)
-    // Every 15th member's expiration lands inside 60 days so renewal tiles
-    // always have data.
-    const expirationDays = members.length % 15 === 7 ? int(5, 55) : int(61, 700)
-    const rankDateDays = Math.min(int(30, 1200), joinedDays)
-    const m: DemoMember = {
-      capid, first, last, type, orgid,
-      unit: unitByOrgid.get(orgid) ?? '000',
-      rank, dobDays, joinedDays, expirationDays, rankDateDays,
+  function addMember(m: Omit<DemoMember, 'capid' | 'first' | 'last' | 'unit' | 'expirationDays'>): DemoMember {
+    const made: DemoMember = {
+      ...nextName(), capid: capidCounter++, unit: unitByOrgid.get(m.orgid) ?? '000',
+      // Every 15th member's expiration lands inside 60 days so renewal tiles always have data.
+      expirationDays: members.length % 15 === 7 ? int(5, 55) : int(61, 700), ...m,
     }
-    members.push(m)
-    return m
+    members.push(made)
+    return made
   }
 
-  const seniorRank = (): string => SENIOR_RANKS[int(0, SENIOR_RANKS.length - 1)] as string
+  /**
+   * A senior whose time, grade and education agree. `more` is level parts
+   * finished beyond the grade, and `held` how long they have had it.
+   */
+  function senior(rank: string, orgid: number, o: { type?: 'SENIOR' | 'LIFE'; more?: number; held?: [number, number]; joinedAt?: [number, number] } = {}): DemoMember {
+    const ladder = OFFICER.some(r => r.rank === rank) ? OFFICER : NCO
+    const at = ladder.findIndex(r => r.rank === rank)
+    if (at < 0) throw new Error(`demo generator: no career for ${rank}`)
+    // Days ago each grade began, latest first; index 0 is the day they joined.
+    const began: number[] = []
+    began[at] = int(...(o.held ?? (at === 0 ? [20, 170] : [60, 900])))
+    for (let k = at; k > 0; k--) began[k - 1] = began[k]! + ladder[k]!.days + int(0, 240)
+    const partDays: number[] = []
+    for (let k = 1; k <= at; k++) {
+      const from = ladder[k - 1]!.parts, n = ladder[k]!.parts - from
+      for (let j = 0; j < n; j++) partDays[from + j] = Math.round(began[k - 1]! - (began[k - 1]! - began[k]!) * ((j + 1) / (n + 0.15)))
+    }
+    const more = Math.min(o.more ?? 0, 6 - partDays.length)
+    for (let j = 0; j < more; j++) partDays.push(Math.max(8, Math.round(began[at]! * (1 - (j + 1) / (more + 0.6)))))
+    const joinedDays = began[0]!
+    return addMember({ type: o.type ?? 'SENIOR', orgid, rank, joinedDays, rankDateDays: at === 0 ? joinedDays : began[at]!, partDays, dobDays: joinedDays + int(...(o.joinedAt ?? [22, 45])) * 365 + int(0, 300) })
+  }
 
   // Wing HQ staff.
-  const wingCC = mkMember('SENIOR', O.wing, 'Col', int(45, 60))
-  const wingCV = mkMember('SENIOR', O.wing, 'Lt Col', int(40, 60))
-  const wingDC = mkMember('SENIOR', O.wing, 'Maj', int(35, 60)) // Director of Communications
-  const wingIT = mkMember('SENIOR', O.wing, 'Capt', int(30, 55))
-  const wingNCO = mkMember('SENIOR', O.wing, 'SMSgt', int(35, 60))
-  const wingExtras: DemoMember[] = []
-  for (let i = 0; i < 5; i++) wingExtras.push(mkMember('SENIOR', O.wing, seniorRank(), int(25, 70)))
-  mkMember('LIFE', O.wing, 'Col', int(55, 70))
-  mkMember('LIFE', O.wing, 'Lt Col', int(55, 70))
+  const wingCC = senior('Col', O.wing, { held: [380, 700] })
+  const wingCV = senior('Lt Col', O.wing)
+  const wingDC = senior('Maj', O.wing) // Director of Communications
+  const wingIT = senior('Capt', O.wing, { more: 1 })
+  const wingNCO = senior('CMSgt', O.wing, { held: [200, 900] }) // Senior Enlisted Leader: one a wing
+  const wingAdvisor = senior('SMSgt', O.wing, { held: [200, 700] }) // NCO Advisor: one a wing
+  const wingChief = senior('Lt Col', O.wing)
+  const wingCadets = senior('Maj', O.wing)
+  const wingES = senior('Maj', O.wing)
+  const wingSafety = senior('Capt', O.wing)
+  const wingFinance = senior('Maj', O.wing)
+  const wingPersonnel = senior('Lt Col', O.wing, { type: 'LIFE', held: [2000, 3500] })
+  senior('Lt Col', O.wing, { type: 'LIFE', held: [3000, 4500] })
 
-  // Group staff.
-  const groupCCs = [
-    mkMember('SENIOR', O.group1, 'Lt Col', int(40, 65)),
-    mkMember('SENIOR', O.group2, 'Maj', int(40, 65)),
-  ]
-  mkMember('SENIOR', O.group1, seniorRank(), int(25, 70))
-  mkMember('SENIOR', O.group2, seniorRank(), int(25, 70))
+  // Group staff: a commander, a deputy, and the two offices squadrons call most.
+  const groupStaff = [O.group1, O.group2].map((orgid, i) => ({ orgid, cc: senior(i === 0 ? 'Lt Col' : 'Maj', orgid), cd: senior('Maj', orgid), es: senior('Capt', orgid), fm: senior('1st Lt', orgid) }))
 
   // Squadrons: 7 seniors (first is commander) + 10 cadets each.
+  // Commander, cadets, communications, aerospace, seniors, personnel, finance.
+  const SQUADRON_GRADES: readonly (readonly string[])[] = [
+    ['Maj', 'Capt', '1st Lt', '2d Lt', 'Capt', 'MSgt', 'Maj'],
+    ['Capt', '2d Lt', '1st Lt', '2d Lt', '1st Lt', 'TSgt', 'Capt'],
+    ['Capt', '2d Lt', 'SM', '1st Lt', 'Capt', 'SSgt', 'Maj'],
+    ['Maj', '1st Lt', '2d Lt', '2d Lt', 'Capt', 'MSgt', 'Lt Col'],
+    ['Capt', 'Capt', '2d Lt', 'SM', '1st Lt', '2d Lt', 'Maj'],
+    ['Capt', '1st Lt', '2d Lt', '2d Lt', '1st Lt', 'SM', 'Capt'],
+  ]
+  /** Steps each cadet has finished, most senior units first. Two squadrons have no cadet officer yet. */
+  const CADET_STEPS_DONE: readonly (readonly number[])[] = [
+    // The Mitchell edge (8 and 9 both C/CMSgt, so time runs from 9's approval), a new C/2d Lt, a C/SSgt and a Phase IV cadet come first.
+    [9, 10, 4, 15, 6, 5, 3, 2, 1, 0], [12, 8, 6, 5, 4, 3, 2, 1, 1, 0], [7, 6, 5, 4, 3, 2, 2, 1, 0, 0], [14, 11, 8, 5, 4, 3, 2, 1, 0, 0], [10, 8, 6, 4, 4, 3, 2, 1, 1, 0], [8, 7, 5, 3, 3, 2, 1, 1, 0, 0],
+  ]
   const squadronCCs: DemoMember[] = []
   const squadronSeniors = new Map<number, DemoMember[]>()
-  const cadets: DemoMember[] = []
-  for (const orgid of O.squadrons) {
-    const cc = mkMember('SENIOR', orgid, 'Capt', int(30, 60))
-    squadronCCs.push(cc)
-    const staff: DemoMember[] = [cc]
-    for (let i = 0; i < 6; i++) {
-      staff.push(mkMember(i === 5 ? 'LIFE' : 'SENIOR', orgid, seniorRank(), int(25, 70)))
-    }
+  interface CadetPlan { member: DemoMember; depth: number; aprDays: number[] }
+  const cadetPlans: CadetPlan[] = []
+  O.squadrons.forEach((orgid, k) => {
+    const staff = (SQUADRON_GRADES[k] as readonly string[]).map((rank, i) => senior(rank, orgid, {
+      ...(i === 6 ? { type: 'LIFE' as const } : {}),
+      // A few have the time and the level for the next grade.
+      ...((k * 7 + i) % 6 === 4 && rank !== 'MSgt' ? { more: 1, held: [600, 1900] as [number, number] } : {}),
+      // Long enough as Senior rated to ask for Master in Cadet Programs.
+      ...(k === 4 && i === 1 ? { held: [800, 1200] as [number, number] } : {}),
+    }))
+    squadronCCs.push(staff[0]!)
     squadronSeniors.set(orgid, staff)
-    for (let i = 0; i < 10; i++) {
-      cadets.push(mkMember('CADET', orgid, 'C/AB', int(12, 19)))
+    for (const depth of CADET_STEPS_DONE[k] as readonly number[]) {
+      // At least 56 days between steps (CAPR 60-1 5.6), counted back from the latest.
+      const aprDays: number[] = []
+      let day = -(cadetPlans.length === 0 ? int(70, 120) : int(30, 200))
+      for (let a = depth; a >= 1; a--) { aprDays[a - 1] = day; day -= int(60, 105) }
+      const joinedDays = depth === 0 ? int(15, 90) : -(aprDays[0] as number) + int(60, 110)
+      // Cadets join from 12 (CAPR 39-2), and nobody here has turned 20.
+      const joinedAt = int(12 * 366, Math.max(12 * 366 + 60, Math.min(16 * 365, 19 * 365 - joinedDays)))
+      cadetPlans.push({ depth, aprDays, member: addMember({ type: 'CADET', orgid, rank: 'C/AB', joinedDays, rankDateDays: joinedDays, partDays: [], dobDays: joinedDays + joinedAt }) })
     }
-  }
+  })
+  const cadets = cadetPlans.map(c => c.member)
+  // No two seniors in a unit share a surname, so nobody on a finance committee looks like the commander's family.
+  members.forEach((m, i) => {
+    while (m.type !== 'CADET' && members.some((x, j) => j < i && x.type !== 'CADET' && x.orgid === m.orgid && x.last === m.last)) Object.assign(m, nextName())
+  })
 
   // A member whose home org is not in Organization.txt: rides the synthetic
   // UNASSIGNED_ORGID -1 closure attachment.
-  const unassigned = mkMember('SENIOR', O.missingHome, 'Maj', int(35, 60))
+  const unassigned = senior('Maj', O.missingHome)
 
   // --- table row buffers ---
   const memberRows: Cell[][] = []
@@ -436,22 +487,6 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   const email = (m: DemoMember): string =>
     `${m.first}.${m.last}.${m.capid}@example.org`.toLowerCase()
 
-  interface CadetPlan { member: DemoMember; depth: number; aprDays: number[] }
-  const cadetPlans: CadetPlan[] = []
-  cadets.forEach((m, i) => {
-    // Fixed fixtures first: the Mitchell edge (8 and 9 both C/CMSgt, TIG must
-    // run from 9's approval), a Mitchell recipient, a Wright Brothers cadet,
-    // and a Phase IV cadet; the rest skew low like a real unit.
-    const depth =
-      i === 0 ? 9 : i === 1 ? 10 : i === 2 ? 4 : i === 3 ? 15 : Math.floor(rng() * rng() * 8)
-    const aprDays: number[] = []
-    let day = -int(30, 200)
-    for (let k = depth; k >= 1; k--) {
-      aprDays[k - 1] = day
-      day -= int(60, 120)
-    }
-    cadetPlans.push({ member: m, depth, aprDays })
-  })
   const mitchellEdge = (cadetPlans[0] as CadetPlan).member
 
   const rankForDepth = (depth: number): { rank: string; achv: number } => {
@@ -490,7 +525,10 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
         m.capid, a, rel(aprDay - 20), rel(aprDay - 15), '85', rel(aprDay - 12), '82', '', 'O',
         rel(aprDay - 10), 'True', '', '', 'demo', rel(aprDay), 'demo', rel(aprDay - 30),
         a <= 10 ? rel(aprDay - 8) : '', a <= 10 ? '90' : '', '', 'True', '',
-        '', '', '', '', '', hfzId, '', '', '', '', '', '',
+        '', '', '', '', '', hfzId,
+        // Staff duty analysis from Achievement 9; the speech and essay belong to Achievement 8.
+        a >= 11 && !milestone ? rel(aprDay - 6) : '', a >= 11 && !milestone ? 'True' : '', a >= 11 && !milestone ? rel(aprDay - 7) : '', a >= 11 && !milestone ? rel(aprDay - 5) : '',
+        a === 9 ? rel(aprDay - 9) : '', a === 9 ? rel(aprDay - 11) : '',
       ])
       const name = cat.cadetNameByAchv.get(a) ?? `Achievement ${a}`
       cadetFullRows.push([m.capid, name, rel(aprDay), '', '', ''])
@@ -501,8 +539,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
     if (plan.depth < 21) {
       const nextA = plan.depth + 1
       cadetAchvRows.push([
-        m.capid, nextA, rel(-int(5, 25)), '', '', '', '', '', '', '', '', '', '',
-        'demo', MOD, 'demo', rel(-int(5, 25)), '', '', '', '', '', '', '', '', '', '',
+        m.capid, nextA, rel(-int(5, 12)), '', '', '', '', '', '', '', '', '', '',
+        'demo', MOD, 'demo', rel(-int(5, 12)), '', '', '', '', '', '', '', '', '', '',
         '', '', '', '', '', '', '',
       ])
       if (plan.depth >= 2 && rng() < 0.25) {
@@ -512,19 +550,21 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
 
     // HFZ currency spread: stale passes and recent fails alongside the
     // per-achievement passes (HFZ credit window is 180 days).
+    // Nobody has a fitness test from before they joined.
+    const since = (from: number, to: number): string => rel(-Math.min(int(from, to), m.joinedDays - 3))
     if (idx % 5 === 1) {
       hfzRows.push([
-        hfzCounter++, m.capid, rel(-int(200, 400)), m.orgid, 'True', '',
+        hfzCounter++, m.capid, since(200, 400), m.orgid, 'True', '',
         '40', '', 'True', '', '', '', '28', '', 'True', '22', '', 'True', '11', '', 'True',
       ])
     } else if (idx % 5 === 3) {
       hfzRows.push([
-        hfzCounter++, m.capid, rel(-int(20, 170)), m.orgid, 'False', '',
+        hfzCounter++, m.capid, since(20, 170), m.orgid, 'False', '',
         '20', '', 'False', '', '', '', '12', '', 'False', '8', '', 'False', '4', '', 'True',
       ])
     } else if (plan.depth > 0) {
       hfzRows.push([
-        hfzCounter++, m.capid, rel(-int(20, 170)), m.orgid, 'True', '',
+        hfzCounter++, m.capid, since(20, 170), m.orgid, 'True', '',
         '48', '', 'True', '', '', '', '32', '', 'True', '26', '', 'True', '13', '', 'True',
       ])
     }
@@ -542,25 +582,23 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
       cadetAwardRows.push([m.capid, 'Amelia Earhart', String(awardCounter++), rel(plan.aprDays[13] as number), 'demo', MOD])
       cadetPhaseRows.push([m.capid, 'PHASE III', rel(plan.aprDays[13] as number), 'demo', MOD])
     }
-    if (plan.depth >= 9) {
-      cadetActivityRows.push([m.capid, 'ENCAMP', 'DEMO ENCAMPMENT', rel((plan.aprDays[8] as number) - 30), 'demo', MOD])
-    }
-    if (plan.depth >= 15) {
-      cadetActivityRows.push([m.capid, 'COS', 'DEMO COS', rel((plan.aprDays[14] as number) - 10), 'demo', MOD])
-    }
-    if (idx % 4 === 2) {
-      cadetActivityRows.push([m.capid, 'NCSA', 'DEMO ACTIVITY', rel(-int(100, 500)), 'demo', MOD])
-    }
+    // Encampment comes before the Mitchell (CAPR 60-1 5.5.2). National activities ask for one too (8.4.5.2).
+    if (plan.depth >= 9) cadetActivityRows.push([m.capid, 'ENCAMP', 'DEMO ENCAMPMENT', rel((plan.aprDays[8] as number) - 30), 'demo', MOD])
+    else if (plan.depth >= 6) cadetActivityRows.push([m.capid, 'ENCAMP', 'DEMO ENCAMPMENT', rel((plan.aprDays[4] as number) + 12), 'demo', MOD])
+    if (plan.depth >= 15) cadetActivityRows.push([m.capid, 'COS', 'DEMO COS', rel((plan.aprDays[14] as number) - 10), 'demo', MOD])
+    if (plan.depth >= 10) cadetActivityRows.push([m.capid, 'NCSA', 'DEMO ACTIVITY', rel((plan.aprDays[9] as number) + 14), 'demo', MOD])
 
     // O-flights for younger cadets.
-    if (idx % 3 === 0) {
-      const flights = int(1, 3)
-      for (let f = 1; f <= flights; f++) {
-        oFlightRows.push([
+    // In order, after joining and before turning 18 (CAPR 70-1 6.4.2).
+    if (idx % 3 !== 1 && m.joinedDays > 120) {
+      const flights = Math.min(5, 1 + (idx % 4))
+      const first = m.joinedDays - 45, last = Math.max(12, m.dobDays - 18 * 365 + 20)
+      if (first > last + flights) {
+        for (let f = 1; f <= flights; f++) {
+          const day = Math.round(first - ((first - last) * (f - 0.5)) / flights)
           // Powered syllabi are 6 to 10 (CAPP 60-40).
-          m.capid, WING, m.unit, '0', String(5 + f), 'P', rel(-int(30, 400)), rel(-int(1, 29)),
-          '', 'N900DM', '0.8', 'demo', MOD, '',
-        ])
+          oFlightRows.push([m.capid, WING, m.unit, '0', String(5 + f), 'P', rel(-day), rel(-Math.max(1, day - 9)), '', 'N900DM', '0.8', 'demo', MOD, ''])
+        }
       }
     }
   }
@@ -587,99 +625,143 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   })
 
   seniors.forEach((m, i) => {
-    // A few legacy-only members: SeniorLevel awards, no PL credit rows. The
-    // first carries the full LV1..LV5 ladder so every legacy level appears.
-    if (i % 17 === 5) {
-      const lv = i === 5 ? 5 : int(1, 4)
-      for (let n = 1; n <= lv; n++) {
-        seniorLevelRows.push([m.capid, `LV${n}`, rel(-(2200 - n * 300)), 'demo', MOD, 'demo', rel(-(2200 - n * 300)), String(600000 + i * 10 + n)])
+    const done = m.partDays.length
+    // Life members finished their levels under the old program: SeniorLevel
+    // awards and no PL credit rows. Some hold all five.
+    if (m.type === 'LIFE') {
+      ;[0, 2, 3, 4, 5].filter(part => part < done).forEach((part, n) => {
+        const on = rel(-(m.partDays[part] as number))
+        seniorLevelRows.push([m.capid, `LV${n + 1}`, on, 'demo', MOD, 'demo', on, String(600000 + i * 10 + n)])
+      })
+    } else {
+      for (let n = 0; n < done; n++) {
+        const pathId = levelPathIds[n] as number
+        const doneDay = -(m.partDays[n] as number), before = n === 0 ? -m.joinedDays : -(m.partDays[n - 1] as number)
+        pathCreditRows.push([pathCreditCounter++, pathId, m.capid, 8, rel(doneDay), '', ''])
+        for (const taskId of pathTaskPlan(cat, pathId)) {
+          taskCreditRows.push([taskCreditCounter++, taskId, m.capid, 8, rel(doneDay - int(0, Math.max(0, Math.min(90, doneDay - before - 1)))), '', '', ''])
+        }
       }
-      return
-    }
-    const isCC = m === wingCC
-    const completed = isCC ? 6 : Math.min(Math.floor(rng() * rng() * 7), 6)
-    for (let n = 0; n < completed; n++) {
-      const pathId = levelPathIds[n] as number
-      const doneDay = -(completed - n) * 250 - int(0, 120)
-      pathCreditRows.push([pathCreditCounter++, pathId, m.capid, 8, rel(doneDay), '', ''])
-      for (const taskId of pathTaskPlan(cat, pathId)) {
-        taskCreditRows.push([taskCreditCounter++, taskId, m.capid, 8, rel(doneDay - int(1, 90)), '', '', ''])
-      }
-    }
-    // One in-progress path: pending credit and half the task plan complete.
-    if (completed < 6 && i % 4 === 1) {
-      const pathId = levelPathIds[completed] as number
-      pathCreditRows.push([pathCreditCounter++, pathId, m.capid, 26, '', '', ''])
-      const plan = pathTaskPlan(cat, pathId)
-      for (const taskId of plan.slice(0, Math.ceil(plan.length / 2))) {
-        taskCreditRows.push([taskCreditCounter++, taskId, m.capid, 8, rel(-int(5, 200)), '', '', ''])
+      // One in-progress path: pending credit and half the task plan complete.
+      if (done < 6 && i % 4 === 1) {
+        const pathId = levelPathIds[done] as number
+        pathCreditRows.push([pathCreditCounter++, pathId, m.capid, 26, '', '', ''])
+        const plan = pathTaskPlan(cat, pathId)
+        const latest = Math.max(6, Math.min(200, done === 0 ? m.joinedDays - 2 : (m.partDays[done - 1] as number)))
+        for (const taskId of plan.slice(0, Math.ceil(plan.length / 2))) taskCreditRows.push([taskCreditCounter++, taskId, m.capid, 8, rel(-int(5, latest)), '', '', ''])
       }
     }
-    if (completed >= 4) {
-      seniorAwardRows.push([m.capid, 'Paul E. Garber', String(awardCounter++), rel(-int(200, 900)), 'demo', MOD])
-    }
-    const tracks = ['INFORMATION TECHNOLOGY OFFICER', 'CADET PROGRAMS', 'COMMUNICATIONS', 'EMERGENCY SERVICES', 'AEROSPACE EDUCATION'] as const
-    if (i % 2 === 0) {
-      specTrackRows.push([
-        m.capid, tracks[i % tracks.length] as string,
-        (['TECHNICIAN', 'SENIOR', 'MASTER'] as const)[i % 3] as string,
-        'Training', rel(-int(100, 1500)), 'demo', MOD,
-      ])
-    }
-    if (i % 3 === 0) {
-      trainingRows.push([m.capid, (['SLS', 'TLC', 'UCC'] as const)[i % 3] as string, 'Classroom', String(1000 + i), rel(-int(100, 1500)), 'demo', MOD])
-    }
+    if (done >= 5) seniorAwardRows.push([m.capid, 'Paul E. Garber', String(awardCounter++), rel(-(m.partDays[4] as number)), 'demo', MOD])
   })
 
   // --- duty positions ---
-  function duty(m: DemoMember, title: string, functArea: string, lvl: string, asst: 0 | 1, orgid: number): void {
-    // The date is when eServices last changed the position: the only start date it gives.
-    dutyRows.push([m.capid, title, functArea, lvl, asst, 'demo', rel(-(120 + ((m.capid * 47) % 900))), orgid])
+  // The date is when eServices last changed the position: the only start date it gives.
+  function duty(m: DemoMember, title: string, functArea: string, lvl: string, asst: 0 | 1, orgid: number, days?: number): void {
+    dutyRows.push([m.capid, title, functArea, lvl, asst, 'demo', rel(-Math.min(days ?? 120 + ((m.capid * 47) % 900), m.joinedDays - 10)), orgid])
   }
-  duty(wingCC, 'Commander', 'CC', 'WING', 0, O.wing)
-  duty(wingCV, 'Vice Commander', 'CV', 'WING', 0, O.wing)
+  duty(wingCC, 'Commander', 'EX', 'WING', 0, O.wing, wingCC.rankDateDays)
+  duty(wingCV, 'Deputy Commander', 'EX', 'WING', 0, O.wing)
+  duty(wingChief, 'Chief of Staff', 'EX', 'WING', 0, O.wing)
+  // Senior NCOs are promoted into these positions (CAPR 35-5 6.3).
+  duty(wingNCO, 'Senior Enlisted Leader', 'EX', 'WING', 0, O.wing, wingNCO.rankDateDays)
+  duty(wingAdvisor, 'NCO Advisor', 'EX', 'WING', 0, O.wing, wingAdvisor.rankDateDays)
   duty(wingDC, 'Director of Communications', 'DC', 'WING', 0, O.wing)
-  duty(wingIT, 'Director of Information Technology', 'IT', 'WING', 0, O.wing)
-  duty(wingNCO, 'Command NCO', 'CC', 'WING', 0, O.wing)
-  const extraAsst = wingExtras[0]
-  if (extraAsst) duty(extraAsst, 'Director of Communications', 'DC', 'WING', 1, O.wing)
-  groupCCs.forEach((m, i) => duty(m, 'Commander', 'CC', 'GROUP', 0, i === 0 ? O.group1 : O.group2))
-  squadronCCs.forEach(m => duty(m, 'Commander', 'CC', 'UNIT', 0, m.orgid))
-  for (const orgid of O.squadrons) {
-    const staff = squadronSeniors.get(orgid) ?? []
-    const [, s1, s2, s3] = staff
-    if (s1) duty(s1, 'Deputy Commander for Cadets', 'CP', 'UNIT', 0, orgid)
-    if (s2) duty(s2, 'Communications Officer', 'DC', 'UNIT', 0, orgid)
-    if (s3) duty(s3, 'Aerospace Education Officer', 'AE', 'UNIT', 0, orgid)
+  duty(wingIT, 'Director of IT', 'IT', 'WING', 0, O.wing)
+  duty(wingIT, 'Director of Communications', 'DC', 'WING', 1, O.wing)
+  duty(wingCadets, 'Director of Cadet Programs', 'CP', 'WING', 0, O.wing)
+  duty(wingES, 'Director of Emergency Services', 'DOS', 'WING', 0, O.wing)
+  duty(wingSafety, 'Director of Safety', 'SE', 'WING', 0, O.wing)
+  duty(wingFinance, 'Director of Finance', 'FM', 'WING', 0, O.wing)
+  duty(wingPersonnel, 'Personnel Officer', 'DP', 'WING', 0, O.wing)
+  // Terms run four years for groups and squadrons (CAPR 30-1 Table 1). One is close to its end.
+  const commandDays = new Map<number, number>([[wingCC.capid, wingCC.rankDateDays]])
+  const TERM_DAYS = [1300, 420, 860, 240, 1010, 610] as const
+  groupStaff.forEach((g, i) => commandDays.set(g.cc.capid, i === 0 ? 700 : 330))
+  squadronCCs.forEach((m, k) => commandDays.set(m.capid, TERM_DAYS[k] as number))
+  for (const g of groupStaff) {
+    duty(g.cc, 'Commander', 'EX', 'GROUP', 0, g.orgid, commandDays.get(g.cc.capid))
+    duty(g.cd, 'Deputy Commander', 'EX', 'GROUP', 0, g.orgid)
+    duty(g.es, 'Emergency Services Officer', 'DOS', 'GROUP', 0, g.orgid)
+    duty(g.es, 'Personnel Officer', 'DP', 'GROUP', 0, g.orgid)
+    duty(g.fm, 'Finance Officer', 'FM', 'GROUP', 0, g.orgid)
   }
-  // Cadet staff, including the third comms duty title.
-  cadetPlans.forEach((plan, i) => {
-    if (plan.depth >= 8 && i % 2 === 0) {
-      cadetDutyRows.push([plan.member.capid, 'Cadet Commander', 'CP', 'UNIT', 0, 'demo', MOD, plan.member.orgid])
-    } else if (plan.depth >= 4 && i % 3 === 1) {
-      cadetDutyRows.push([plan.member.capid, 'Cadet Communications Officer', 'DC', 'UNIT', 0, 'demo', MOD, plan.member.orgid])
-    } else if (plan.depth >= 2 && i % 3 === 2) {
-      cadetDutyRows.push([plan.member.capid, 'Cadet First Sergeant', 'CP', 'UNIT', 1, 'demo', MOD, plan.member.orgid])
-    }
-  })
-
-  // --- specialty tracks: cadet programs and aerospace officers partway to Technician ---
-  // Some have passed the exam and need only ask; some are short on time or a course.
+  // One person may fill several positions (CAPR 30-1 8.2). A member without a
+  // grade yet assists rather than leads. The rest stay open, as in most units.
+  const SQUADRON_JOBS: readonly (readonly (readonly [string, string])[])[] = [
+    [['Commander', 'EX']], [['Deputy Commander for Cadets', 'EX']], [['Communications Officer', 'DC'], ['Information Technologies Officer', 'IT']],
+    [['Aerospace Education Officer', 'AE'], ['Education and Training Officer', 'PD']], [['Deputy Commander for Seniors', 'EX'], ['Safety Officer', 'SE']],
+    [['Personnel Officer', 'DP'], ['Administrative Officer', 'DP']], [['Finance Officer', 'FM']],
+  ]
   O.squadrons.forEach((orgid, k) => {
-    const [, cadets, , aerospace] = squadronSeniors.get(orgid) ?? []
-    const enroll = (m: DemoMember | undefined, track: string, courses: readonly string[]): void => {
-      if (!m || specTrackRows.some(r => r[0] === m.capid && r[1] === track)) return
-      specTrackRows.push([m.capid, track, 'NONE', '', '', 'demo', rel(-(200 + k * 41))])
-      courses.forEach((c, n) => trainingRows.push([m.capid, c, 'Online', String(3000 + k * 10 + n), rel(-(30 + k * 17 + n * 60)), 'demo', MOD]))
-    }
-    enroll(cadets, 'CADET PROGRAMS', k % 2 === 0 ? ['Technician Rating Exam: Cadet Program', 'TLC Basic'] : ['TLC Basic'])
-    enroll(aerospace, 'AEROSPACE', k % 3 === 2 ? [] : ['Technician Rating Exam: AE'])
+    ;(squadronSeniors.get(orgid) ?? []).forEach((m, i) => {
+      for (const [title, area] of SQUADRON_JOBS[i] ?? []) duty(m, title, area, 'UNIT', m.rank === 'SM' ? 1 : 0, orgid, i === 0 ? commandDays.get(m.capid) : (k === 0 || k === 4) && i === 1 ? 760 : undefined)
+      if (m.rank === 'MSgt') duty(m, 'Squadron NCO', 'EX', 'UNIT', 0, orgid, m.rankDateDays)
+    })
   })
 
-  // --- Cadet Protection: most are current, some are coming due, a few have none ---
+  // Cadet staff. Every grade fits CAPR 60-1 Table 4.1: the cadet commander is
+  // an officer, so a unit without one is led by its first sergeant.
+  O.squadrons.forEach((orgid, k) => {
+    const here = cadetPlans.filter(c => c.member.orgid === orgid).sort((a, b) => b.depth - a.depth)
+    const give = (from: number, to: number, titles: readonly string[]): void => {
+      here.filter(c => c.depth >= from && c.depth <= to).slice(0, titles.length).forEach((c, i) => {
+        cadetDutyRows.push([c.member.capid, titles[i] as string, 'CP', 'UNIT', 0, 'demo', rel(-Math.min(20 + ((c.member.capid * 13) % 150), c.member.rankDateDays)), orgid])
+      })
+    }
+    give(10, 21, ['Cadet Commander', k === 3 ? 'Cadet Communications Officer' : 'Cadet Deputy Commander for Operations'])
+    give(6, 9, ['Cadet First Sergeant', 'Cadet Flight Commander'])
+    give(4, 5, ['Cadet Flight Sergeant', 'Cadet Aerospace Education NCO'])
+    give(3, 3, ['Cadet Element Leader'])
+  })
+
+  // --- specialty tracks: the rating each level asks for, in a track that fits the job ---
+  // Level 2 takes a Technician rating, Level 3 a Senior and Level 4 a Master.
+  const held = (m: DemoMember, course: string, days: number): void => { trainingRows.push([m.capid, course, 'Online', String(3000 + trainingRows.length), rel(-Math.max(2, Math.min(days, m.joinedDays - 4))), 'demo', MOD]) }
+  const RUNGS = [['TECHNICIAN', 2], ['SENIOR', 3], ['MASTER', 4]] as const
+  const trackOf = (m: DemoMember): string => {
+    const title = dutyRows.filter(d => d[0] === m.capid).map(d => String(d[1])).find(t => trackForDuty(t) !== null && trackForDuty(t) !== 'COMMAND')
+    return (title && trackForDuty(title)) ?? 'CADET PROGRAMS'
+  }
+  seniors.forEach(m => {
+    const track = trackOf(m), done = m.partDays.length
+    const earned = RUNGS.filter(([, part]) => done > part)
+    earned.forEach(([rung, part]) => { const exam = examName(track, rung); if (exam) held(m, exam, (m.partDays[part] as number) + 40) })
+    const top = earned[earned.length - 1]
+    specTrackRows.push([m.capid, track, top ? top[0] : 'NONE', top ? 'Training' : '', top ? rel(-((m.partDays[top[1]] as number) + 12)) : '', 'demo', rel(-Math.min(top ? (m.partDays[top[1]] as number) + 12 : 200, m.joinedDays - 6))])
+  })
+  // Several have passed the next exam. Some need only ask, and some are short on time.
+  O.squadrons.forEach((orgid, k) => {
+    const [, dcc, comm, aerospace] = squadronSeniors.get(orgid) ?? []
+    const next = (m: DemoMember | undefined): void => {
+      if (!m) return
+      const rung = (['TECHNICIAN', 'SENIOR', 'MASTER'] as const)[Math.max(0, m.partDays.length - 2)]
+      const exam = m.partDays.length >= 1 && rung ? examName(trackOf(m), rung) : null
+      if (exam) held(m, exam, 30 + k * 11)
+    }
+    next(dcc)
+    if (k % 3 !== 2) next(aerospace)
+    if (k % 2 === 1) next(comm)
+  })
+
+  // --- Cadet Protection (CAPR 60-2): everyone but the newest, who have 60 days ---
+  // Commanders and those who lead cadet programs hold the advanced course too.
+  // One member has let it lapse, because the Hub should show what that looks like.
+  const advanced = new Set<number>([wingCC, wingCV, wingChief, wingCadets, ...groupStaff.flatMap(g => [g.cc, g.cd]), ...[...squadronSeniors.values()].flatMap(st => [st[0]!, st[1]!])].map(m => m.capid))
   members.forEach((m, i) => {
-    if ((m.type === 'CADET' && m.dobDays < 18 * 366) || (m.capid * 13) % 9 === 0) return
-    trainingRows.push([m.capid, 'Cadet Protection - Basic Course', 'Online', String(4000 + i), rel(-(15 + ((m.capid * 29) % 335))), 'demo', MOD])
+    if (m.type === 'CADET' && m.dobDays < 18 * 365.25) return
+    if (m.type !== 'CADET' && m.joinedDays < 55) return
+    const ago = m === squadronSeniors.get(O.squadrons[1] as number)?.[6] ? 381 : Math.min(15 + ((m.capid * 29) % 335), m.joinedDays - 3)
+    trainingRows.push([m.capid, 'Cadet Protection - Basic Course', 'Online', String(4000 + i), rel(-ago), 'demo', MOD])
+    if (advanced.has(m.capid)) trainingRows.push([m.capid, 'Cadet Protection - Advanced Course', 'Online', String(4400 + i), rel(-Math.max(5, ago - 9)), 'demo', MOD])
+  })
+  // Every squadron has two members with a current TLC (CAPR 60-1 2.3.2.5), and its commander has the courses CAPR 30-1 asks for.
+  O.squadrons.forEach((orgid, k) => {
+    const [cc, dcc, , , dcs] = squadronSeniors.get(orgid) ?? []
+    if (!cc || !dcc || !dcs) return
+    held(cc, 'UCC', 1500); held(cc, 'SLS', 1700)
+    held(dcc, 'TLC Basic', 90 + k * 60)
+    held(dcc, 'TLC Intermediate', 60 + k * 40)
+    held(k % 2 === 0 ? cc : dcs, 'TLC Basic', 300 + k * 90)
   })
 
   // --- where units meet: invented towns, spread over about 100 miles ---
@@ -698,7 +780,8 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
       const first = new Date(Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() - back, 1))
       const day = back === 0 ? Math.min(reference.getUTCDate(), 1 + (i % 9)) : 1 + ((i * 7 + back * 3) % 27)
       if ((i + back) % 9 !== 8 || back < 2) {
-        const on = fmt(addDays(first, day - 1))
+        const date = addDays(first, day - 1), on = fmt(date)
+        if (date < addDays(reference, -m.joinedDays)) continue
         safetyRows.push([m.capid, 1000 + back, '', on, '', 'demo', on, 'demo', on, 'Demo safety briefing', m.orgid])
       }
     }
@@ -709,13 +792,12 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   function commanderRow(m: DemoMember, orgid: number): void {
     const o = orgOf.get(orgid)
     commanderRows.push([
-      // Long enough that some terms are close to ending or past their date.
-      orgid, o?.region ?? '', o?.wing ?? '', o?.unit ?? '', m.capid, rel(-int(100, 1600)),
+      orgid, o?.region ?? '', o?.wing ?? '', o?.unit ?? '', m.capid, rel(-(commandDays.get(m.capid) as number)),
       'demo', MOD, m.last, m.first, '', '', m.rank,
     ])
   }
   commanderRow(wingCC, O.wing)
-  groupCCs.forEach((m, i) => commanderRow(m, i === 0 ? O.group1 : O.group2))
+  for (const g of groupStaff) commanderRow(g.cc, g.orgid)
   squadronCCs.forEach(m => commanderRow(m, m.orgid))
 
   // --- ES qualifications: one fieldable ground team and one Skills Evaluator ---
@@ -729,32 +811,38 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
     achvId: number,
     status: string,
     completedDay: number,
-    expirationDay: number | '',
+    /** Most last three years; GES and the like never run out. */
+    lasts = true,
   ): void {
+    const done = Math.max(completedDay, -(m.joinedDays - 40))
     mbrAchvRows.push([
-      m.capid, achvId, status, rel(completedDay - 400), rel(completedDay),
-      expirationDay === '' ? '' : rel(expirationDay),
-      wingCC.capid, '', rel(completedDay), 'demo', String(300000 + mbrAchvRows.length),
-      'demo', rel(completedDay), 'demo', MOD, m.orgid,
+      m.capid, achvId, status, rel(Math.max(done - 400, -(m.joinedDays - 30))), rel(done),
+      lasts && status !== 'TRAINING' ? rel(done + 1095) : '',
+      wingCC.capid, '', rel(done), 'demo', String(300000 + mbrAchvRows.length),
+      'demo', rel(done), 'demo', MOD, m.orgid,
     ])
   }
 
   // GTL held for 2 years + active SET: this member is the Skills Evaluator
   // (SET 124 plus a qual completed 1+ year before the reference date).
-  esQual(gtl, ES.GTL, 'ACTIVE', -730, 365)
-  esQual(gtl, ES.SET, 'ACTIVE', -400, 700)
-  esQual(gtl, ES.GES, 'ACTIVE', -900, '')
-  esQual(gtm1, ES.GTM3, 'ACTIVE', -300, 400)
-  esQual(gtm2, ES.GTM3, 'ACTIVE', -250, 500)
-  esQual(gtm3, ES.GTM1, 'ACTIVE', -220, 40) // expires inside 90 days
+  esQual(gtl, ES.GTL, 'ACTIVE', -730)
+  esQual(gtl, ES.SET, 'ACTIVE', -400)
+  // Each step of the ground team ladder needs the one below it.
+  for (const step of [ES.GTM3, ES.GTM2, ES.GTM1]) esQual(gtl, step, 'ACTIVE', -760)
+  esQual(gtm1, ES.GTM3, 'ACTIVE', -300)
+  esQual(gtm2, ES.GTM3, 'ACTIVE', -250)
+  for (const step of [ES.GTM3, ES.GTM2, ES.GTM1]) esQual(gtm3, step, 'ACTIVE', -1055) // expires inside 90 days
   const gtTrainee = gtStaff[5]
-  if (gtTrainee) esQual(gtTrainee, ES.GTM3, 'TRAINING', -60, '')
-  esQual(wingDC, ES.UDF, 'EXPIRED', -1200, -100)
-  esQual(unassigned, ES.MS, 'ACTIVE', -500, 300)
+  if (gtTrainee) esQual(gtTrainee, ES.GTM3, 'TRAINING', -60)
+  // A second unit can send a direction finding team.
+  const udf = (squadronSeniors.get(O.squadrons[4] as number) ?? []).slice(0, 2)
+  for (const m of udf) esQual(m, ES.UDF, 'ACTIVE', -420)
+  esQual(wingDC, ES.UDF, 'EXPIRED', -1200)
+  esQual(unassigned, ES.MS, 'ACTIVE', -500)
 
-  seniors.forEach((m, i) => {
-    if (i % 5 < 2) esQual(m, ES.GES, 'ACTIVE', -int(100, 1500), '')
-  })
+  // General Emergency Services comes before every other qualification.
+  const inES = new Set(mbrAchvRows.map(r => r[0]))
+  seniors.forEach((m, i) => { if (inES.has(m.capid) || i % 5 < 2) esQual(m, ES.GES, 'ACTIVE', inES.has(m.capid) ? -1400 : -int(100, 1500), false) })
 
   // ES task progress for the GTM trainee, from the real AchvStepTasks steps.
   const gtmTaskIds = (cat.esStepTaskIdsByAchv.get(ES.GTM3) ?? []).slice(0, 4)
@@ -787,17 +875,22 @@ export function generateDemo(seed: number = DEMO_SEED_DEFAULT, asOf: Date = DEMO
   }
   committeeRows.push([wingCV.capid, 'Conference Committee', 1, O.wing, rel(-200)])
   committeeRows.push([wingIT.capid, 'Conference Committee', 0, O.wing, rel(-200)])
-  // Each unit's staff sit on its boards, the commander leading finance. One unit still owes an awards board.
+  // Who sits where: finance is the commander, the finance officer and others, none of them family (CAPR 173-1 9);
+  // awards is the personnel officer and two more (39-3 7); membership is two to five seniors (39-2 1.5.1);
+  // promotion is three or more under a chair of high enough grade (35-5 1.10.1). One unit still owes an awards board.
+  const byId = new Map(members.map(m => [m.capid, m]))
+  const standing = (m: DemoMember): number => Math.max(OFFICER.findIndex(r => r.rank === m.rank) * 2, NCO.findIndex(r => r.rank === m.rank))
   for (const o of orgs) {
     const here = dutyRows.filter(r => r[7] === o.orgid)
-    const boss = here.find(r => r[1] === 'Commander')
-    const staff = [...new Set([...(boss ? [boss] : []), ...here].map(r => Number(r[0])))]
-    if (staff.length < 3) continue
-    const seat = (name: string, who: Cell[]) => who.forEach((capid, i) => committeeRows.push([capid, name, i === 0 ? 1 : 0, o.orgid, rel(-150)]))
-    seat('Finance Committee', staff.slice(0, 3))
-    if (o.unit !== '102') seat('Awards Review Board', staff.slice(1, 4))
-    if (o.scope === 'UNIT') seat('Unit Membership Board', staff.slice(-2))
-    seat('Promotion Review Board (Senior)', [staff[1]!, staff[0]!, staff[2]!])
+    const who = (title: RegExp): DemoMember | undefined => byId.get(Number(here.find(r => title.test(String(r[1])))?.[0]))
+    const boss = who(/^Commander$/), money = who(/Finance/), people = who(/^Personnel/)
+    if (!boss || !money || !people) continue
+    const rest = [...new Set(here.map(r => Number(r[0])))].map(id => byId.get(id)!).filter(m => ![boss, money, people].includes(m) && m.rank !== 'SM').sort((a, b) => standing(b) - standing(a))
+    const seat = (name: string, sitting: readonly DemoMember[]): void => sitting.forEach((m, i) => committeeRows.push([m.capid, name, i === 0 ? 1 : 0, o.orgid, rel(-Math.min(150, m.joinedDays - 10))]))
+    seat('Finance Committee', [boss, money, ...rest.slice(0, o.scope === 'WING' ? 3 : 1)])
+    if (o.unit !== '102') seat('Awards Review Board', [people, ...[...rest, money].slice(0, 2)])
+    if (o.scope === 'UNIT') seat('Unit Membership Board', rest.slice(0, 3))
+    seat('Promotion Review Board (Senior)', [money, people, ...rest.slice(0, 2)].filter(m => m.rank !== 'SM').sort((a, b) => standing(b) - standing(a)))
   }
   volURows.push([`${wingCV.first} ${wingCV.last}`, wingCV.capid, REGION, WING, '001', 'Instructor', 'Volunteer University', 'Level 4', ])
   volURows.push([`${wingCC.first} ${wingCC.last}`, wingCC.capid, REGION, WING, '001', 'Senior Instructor', 'Volunteer University', 'Level 5', ])

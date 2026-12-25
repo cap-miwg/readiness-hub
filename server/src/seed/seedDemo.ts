@@ -7,7 +7,7 @@
  */
 import { migrate } from '../db/migrate.js'
 import { ingestZip, type IngestLog, type IngestResult } from '../ingest/run.js'
-import { DEMO_SEED_DEFAULT, generateDemoZip } from './generateDemo.js'
+import { DEMO_SEED_DEFAULT, generateDemoZip, demoToday } from './generateDemo.js'
 
 export interface SeedDemoOptions {
   seed?: number
@@ -17,7 +17,7 @@ export interface SeedDemoOptions {
 
 export async function seedDemo(log: IngestLog, opts: SeedDemoOptions = {}): Promise<IngestResult> {
   await migrate(log.info)
-  const zip = generateDemoZip(opts.seed ?? DEMO_SEED_DEFAULT, new Date())
+  const zip = generateDemoZip(opts.seed ?? DEMO_SEED_DEFAULT, demoToday())
   log.info(`seed-demo: generated synthetic CAPWATCH zip (${zip.length} bytes)`)
   return ingestZip(zip, { source: 'demo', force: opts.force ?? false }, log)
 }

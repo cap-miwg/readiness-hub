@@ -111,7 +111,7 @@ If nothing matches, read the log line by line, then `docs/ARCHITECTURE.md`. If i
 
 - `server/` is TypeScript with Fastify and PostgreSQL. `web/` is React. Run `npm ci`, `npm run typecheck` and `npm test` in `server`, and `npm test` and `npm run build` in `web`.
 - Rules live in `server/src/domain`. A rule change needs the regulation and paragraph in `docs/rules/RULES.md` and a test that fails without it.
-- Test with the made-up wing. Never make a test from a real member.
+- Test with the made-up wing. Never make a test from a real member. Its people have to be possible under the regulations: `server/test/demoRules.test.ts` checks their grades, positions, ratings and boards.
 - Dates are calendar days in the wing's time zone. Use `server/src/domain/dates.ts`, not 24-hour arithmetic.
 - Pages say things plainly and lead with what to do. Follow `web/src/words.ts`. Keep text readable at arm's length, and check it on a phone.
 - Ribbon, insignia and logo artwork follows CAPR 39-1, CAPR 39-3 and the CAP brand guide. Never commit the CAP logo.
