@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { startSignIn } from '../App'
 import { CadetPage } from '../me/CadetPage'
 import { SeniorPage } from '../me/SeniorPage'
 import { Oops, reloadForUpdate } from '../shell/Oops'
@@ -108,6 +109,17 @@ describe('specialty tracks', () => {
     expect(within(sheet).getByText(/^7 months on record/)).toBeInTheDocument()
     expect(within(sheet).getByText('eServices doesn’t keep these, so some may already be done.')).toBeInTheDocument()
     expect(within(sheet).getByRole('link', { name: 'Open the guide' })).toHaveAttribute('href', expect.stringContaining('gocivilairpatrol.com'))
+  })
+})
+
+describe('signing in', () => {
+  it('goes straight to Google and back to the page, once, never in a loop', () => {
+    sessionStorage.clear()
+    const real = window.location, replace = vi.fn()
+    vi.stubGlobal('location', { ...real, pathname: '/unit/490', search: '?sub=1', replace })
+    expect([startSignIn(1_000_000), startSignIn(1_030_000), startSignIn(1_070_000)]).toEqual([true, false, true])
+    expect(replace).toHaveBeenNthCalledWith(1, '/auth/login?to=%2Funit%2F490%3Fsub%3D1')
+    vi.stubGlobal('location', real)
   })
 })
 

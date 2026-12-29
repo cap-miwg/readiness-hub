@@ -19,7 +19,7 @@ export function SignIn() {
         <h1>Readiness Hub</h1>
         <p className="sub">See where you stand, what comes next, and how to help the person beside you.</p>
         {wrong && <p className="note" role="alert">That account isn’t a wing account. If your browser is signed in to more than one Google account, choose the one that ends in your wing’s address.</p>}
-        {dev.data === false && <a className="btn big" href="/auth/login">Sign in with your wing account</a>}
+        {dev.data === false && <a className="btn big" href="/auth/login">Sign in with your wing Google account</a>}
         {dev.data === true && (
           <form onSubmit={e => { e.preventDefault(); void apiFetch('/auth/dev/login', { method: 'POST', body: { email: /@/.test(capid) ? capid : `${capid}@miwg.cap.gov` }, skipAuthRedirect: true }).then(() => window.location.assign('/')) }}>
             <label htmlFor="capid">CAP ID, or admin@example.org for the admin view</label>

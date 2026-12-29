@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1 (29 December 2026)
+
+- A link to the Hub goes straight to your page when your browser is already signed in to your wing Google account. The first visit may ask you to confirm. Signing out leaves you signed out.
+- Links to a page inside the Hub open that page after you sign in, instead of your own.
+
 ## 3.0.0 (24 December 2026)
 
 A new Hub, built around people instead of dashboards. **This replaces the Google Apps Script version and is a breaking change.** See [UPGRADING.md](UPGRADING.md).

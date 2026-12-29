@@ -150,7 +150,7 @@ function Accounts() {
 
 function Log() {
   const q = useQuery<AuditResponse>({ queryKey: ['audit'], queryFn: () => apiFetch('/api/admin/audit') })
-  const out = useMutation({ mutationFn: () => apiFetch('/api/admin/sessions/revoke-all', { method: 'POST' }), onSuccess: () => window.location.assign('/') })
+  const out = useMutation({ mutationFn: () => apiFetch('/api/admin/sessions/revoke-all', { method: 'POST' }), onSuccess: () => window.location.assign('/login') })
   const [sure, setSure] = useState(false)
   return (
     <Section title="Activity"><ul className="log cols">{q.data?.entries.slice(0, 24).map((e, i) => <li key={i}><b>{DID[e.action] ?? e.action.replace(/[._]/g, ' ')}</b> {when(e.at)}<span>{e.actorEmail}</span></li>)}</ul>

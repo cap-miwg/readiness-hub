@@ -34,6 +34,9 @@ export async function startLogin(): Promise<LoginStart> {
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
     state,
+    // Has Google skip personal accounts when the browser is signed in to several.
+    // It proves nothing; checkIdentityClaims decides who gets in.
+    ...(config.allowedDomains.length === 1 ? { hd: config.allowedDomains[0]! } : {}),
   })
   return { redirectUrl: url.href, state, codeVerifier }
 }

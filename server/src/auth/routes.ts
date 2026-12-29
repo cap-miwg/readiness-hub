@@ -19,11 +19,21 @@ export { requireAuth, requireAdmin } from './guard.js'
 
 const STATE_COOKIE = 'rh_oidc_state'
 const VERIFIER_COOKIE = 'rh_oidc_verifier'
+const RETURN_COOKIE = 'rh_oidc_return'
 const OIDC_COOKIE_PATH = '/auth'
 const OIDC_COOKIE_MAX_AGE_S = 600
 
 /** 'domain' is one of the ?error= codes the SPA login page knows how to map. */
 export const LOGIN_REJECTED_REDIRECT = '/login?error=domain'
+
+/** The page someone was opening when they had to sign in. Only ever a page of this site. */
+export function returnPath(to: unknown, baseUrl: string): string {
+  if (typeof to !== 'string' || !to.startsWith('/') || to.length > 300) return '/'
+  try {
+    const here = new URL(baseUrl), url = new URL(to, here)
+    return url.origin === here.origin && !/^\/(?:auth|api|login)(?:\/|$)/.test(url.pathname) && !url.pathname.startsWith('//') ? url.pathname + url.search : '/'
+  } catch { return '/' }
+}
 
 function oidcCookieOptions(baseUrl: string) {
   return {
@@ -46,6 +56,7 @@ function readSignedCookie(req: FastifyRequest, name: string): string | null {
 function clearOidcCookies(reply: FastifyReply): void {
   reply.clearCookie(STATE_COOKIE, { path: OIDC_COOKIE_PATH })
   reply.clearCookie(VERIFIER_COOKIE, { path: OIDC_COOKIE_PATH })
+  reply.clearCookie(RETURN_COOKIE, { path: OIDC_COOKIE_PATH })
 }
 
 function escapeHtml(s: string): string {
@@ -82,7 +93,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
 
   registerDevAuth(app)
 
-  app.get('/auth/login', async (_req, reply) => {
+  app.get('/auth/login', async (req, reply) => {
     if (config.AUTH_MODE === 'dev') {
       reply.redirect('/login')
       return
@@ -91,6 +102,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
     const opts = oidcCookieOptions(config.BASE_URL)
     reply.setCookie(STATE_COOKIE, state, opts)
     reply.setCookie(VERIFIER_COOKIE, codeVerifier, opts)
+    reply.setCookie(RETURN_COOKIE, returnPath((req.query as { to?: unknown }).to, config.BASE_URL), opts)
     reply.redirect(redirectUrl)
   })
 
@@ -101,6 +113,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
     }
     const state = readSignedCookie(req, STATE_COOKIE)
     const codeVerifier = readSignedCookie(req, VERIFIER_COOKIE)
+    const to = returnPath(readSignedCookie(req, RETURN_COOKIE), config.BASE_URL)
     clearOidcCookies(reply)
     if (!state || !codeVerifier) {
       reply
@@ -110,12 +123,14 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
       return
     }
     const currentUrl = new URL(req.url, config.BASE_URL)
+    // They pressed Cancel at Google. Back to the door, without an error.
+    if (currentUrl.searchParams.get('error') === 'access_denied') return reply.redirect('/login')
     try {
       const user = await completeLogin(currentUrl, state, codeVerifier)
       const session = await createSession(user)
       reply.setCookie(SESSION_COOKIE, session.id, sessionCookieOptions(config.BASE_URL))
       await audit(user.email, 'auth.login', { mode: 'google', role: user.role })
-      reply.redirect('/')
+      reply.redirect(to)
     } catch (err) {
       if (err instanceof LoginRejectedError) {
         await audit(err.email ?? 'unknown', 'auth.login.rejected', { reason: err.message })
