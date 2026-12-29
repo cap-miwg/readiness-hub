@@ -19,6 +19,21 @@ const ReportsPage = lazy(() => import('./reports/ReportsPage').then(m => ({ defa
 const AdminPage = lazy(() => import('./admin/AdminPage').then(m => ({ default: m.AdminPage })))
 const HelpPage = lazy(() => import('./shell/HelpPage').then(m => ({ default: m.HelpPage })))
 
+const TRIED = 'hub.signin'
+/** Straight to Google and back to this page, once. If that just happened and it didn't stick, show the door instead of going around again. */
+export function startSignIn(now = Date.now()): boolean {
+  try {
+    if (now - Number(sessionStorage.getItem(TRIED) ?? 0) < 60_000) return false
+    sessionStorage.setItem(TRIED, String(now))
+  } catch { return false }
+  window.location.replace(`/auth/login?to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+  return true
+}
+function ToSignIn() {
+  const [going] = useState(() => startSignIn())
+  return going ? <Plain title="">Signing you in…</Plain> : <SignIn />
+}
+
 export default function App() {
   const [out, setOut] = useState(false)
   const { pathname, hash } = useLocation()
@@ -26,7 +41,8 @@ export default function App() {
   useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname, hash])
   const as = new URLSearchParams(window.location.search).get('as')
   if (as && /^\d{6}$/.test(as)) return <OpenAs capid={as} />
-  if (out || pathname === '/login') return <SignIn />
+  if (pathname === '/login') return <SignIn />
+  if (out) return <ToSignIn />
   const soon = (el: ReactNode) => <Suspense fallback={<Plain title="Opening…" />}>{el}</Suspense>
   return (
     <>
