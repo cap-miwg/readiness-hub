@@ -234,7 +234,7 @@ async function seniorPath(m: MemberRow, now: Date): Promise<{ path: SeniorPath; 
 
   const promotion = promotionToday(m.promotion, now, { joined: m.joined, age: ageToday(m.dob, now) })
   const order = { MASTER: 0, SENIOR: 1, TECHNICIAN: 2, NONE: 3 } as const
-  const facts = trackFacts(files(m.capid), lp, m.detail, isoDate(now)!)
+  const facts = trackFacts(files(m.capid), lp, isoDate(now)!)
   const tracks: SeniorPath['tracks'] = (m.detail.senior?.tracks ?? [])
     .map(t => {
       const rating = (t.level in order ? t.level : 'NONE') as keyof typeof order, since = realDate(t.date)

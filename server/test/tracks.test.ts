@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import guides from '../src/domain/constants/specialtyTracks.json' with { type: 'json' }
-import { examName, guideFor, nextRating, TRACK_COURSES, type TrackFacts } from '../src/domain/tracks.js'
+import { loadTrackFiles } from '../src/api/trackFacts.js'
+import type { DatabaseReader } from '../src/db/snapshot.js'
+import { examName, guideFor, nextRating, TRACK_COURSES, TRACK_QUALS, type TrackFacts } from '../src/domain/tracks.js'
 
-const facts = (over: Partial<TrackFacts> = {}): TrackFacts => ({ today: '2026-12-24', duties: [], training: new Map(), levels: new Set(), awards: new Set(), es: new Set(), ...over })
+const facts = (over: Partial<TrackFacts> = {}): TrackFacts => ({ today: '2026-12-24', duties: [], training: new Map(), levels: new Set(), awards: new Set(), es: new Set(), esNow: new Set(), ...over })
 const job = (title: string, since: string, over: { level?: string; asst?: boolean } = {}) => ({ title, since, level: over.level ?? 'UNIT', asst: over.asst ?? false })
 const months = (t: ReturnType<typeof nextRating>) => t!.checks.find(c => c.kind === 'months')
 
@@ -83,5 +85,36 @@ describe('time in a job', () => {
     expect(months(at('Cadet Programs Officer'))).toBeUndefined()
     expect(at('Cadet Programs Officer').todo.some(t => t.startsWith('Serve 18 months'))).toBe(true)
     expect(months(at('Deputy Commander for Cadets'))).toMatchObject({ done: true })
+  })
+})
+
+describe('qualifications', () => {
+  const FRO = 186
+  const done = (from: 'TECHNICIAN' | 'SENIOR', text: RegExp, over: Partial<TrackFacts>) =>
+    nextRating('OPERATIONS', from, null, facts(over))!.checks.find(c => text.test(c.text))!.done
+
+  it('counts one held before where the guide asks to earn it', () => {
+    expect(done('TECHNICIAN', /appointed flight release officer/, { es: new Set([FRO]) })).toBe(true)
+  })
+
+  it('wants a current one where the guide asks to keep it', () => {
+    expect(done('SENIOR', /^Keep your flight release/, { es: new Set([FRO]) })).toBe(false)
+    expect(done('SENIOR', /^Keep your flight release/, { es: new Set([FRO]), esNow: new Set([FRO]) })).toBe(true)
+  })
+
+  it('reads the records for every qualification a check names, pilot ratings included', async () => {
+    expect(TRACK_QUALS).toEqual(expect.arrayContaining([59, 60, FRO]))
+    const asked: { sql: string; params: unknown[] }[] = []
+    const db = {
+      query: async (sql: string, params: unknown[]) => {
+        asked.push({ sql, params })
+        return { rows: sql.includes('mbr_achievements') ? [{ capid: 1, achv_id: 59, now: true }, { capid: 1, achv_id: FRO, now: false }] : [] }
+      },
+    } as unknown as DatabaseReader
+    const files = await loadTrackFiles([1], db)
+    expect([...files(1).es]).toEqual([59, FRO])
+    expect([...files(1).esNow]).toEqual([59])
+    expect(files(2).es.size).toBe(0)
+    expect(asked.find(q => q.sql.includes('mbr_achievements'))!.params).toEqual([[1], TRACK_QUALS])
   })
 })

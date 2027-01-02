@@ -5,6 +5,7 @@ What the Hub lists for each rating comes from CAP's own study guides, one line p
 ## How it works
 
 - **On record:** exams, courses, Education and Training levels, awards, qualifications, and time in a job. The Hub checks these.
+- **Qualifications:** one held now or before counts, however long ago, and pilot ratings count. Items that ask a member to stay current or keep a qualification need one held now.
 - **With a mentor:** everything else. eServices keeps no record of it, so the Hub lists it and never calls it missing.
 - **Time in a job** counts only positions a member holds now, from the date eServices shows. Earlier service isn't in the file, so the count can be low, and the page says so.
 - **Ready to ask** means the online exam is passed and everything else on record is done. Ratings with no online exam never show as ready.

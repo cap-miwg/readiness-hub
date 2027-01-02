@@ -494,7 +494,7 @@ export async function loadReportData(
     const res = await pool.query<{ capid: number; level_progress: LevelsProgress | null; detail: ComputedMemberDetail }>('SELECT capid, level_progress, detail FROM computed_member WHERE orgid = ANY($1::int[]) AND is_senior_scope', scopeParam)
     const files = await loadTrackFiles(res.rows.map(r => r.capid), pool)
     for (const r of res.rows) {
-      const facts = trackFacts(files(r.capid), r.level_progress, r.detail, isoDate(data.asOf)!)
+      const facts = trackFacts(files(r.capid), r.level_progress, isoDate(data.asOf)!)
       for (const t of r.detail.senior?.tracks ?? []) {
         const rating = (['TECHNICIAN', 'SENIOR', 'MASTER'].includes(t.level) ? t.level : 'NONE') as TrackRating
         const next = nextRating(t.name, rating, isoDate(t.date as string | null), facts)
