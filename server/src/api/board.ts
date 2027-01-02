@@ -103,7 +103,7 @@ export function boardMember(m: Row, duty: string | null, training: TrainingEntry
     const firstOpen = done.indexOf(false)
     const p = promotionToday(m.promotion, now, { joined: m.joined, age })
     const level = p?.gates.find(g => g.key === 'level')
-    const facts = files && trackFacts(files, lp, m.detail, isoDate(now)!)
+    const facts = files && trackFacts(files, lp, isoDate(now)!)
     base.senior = {
       level: done.lastIndexOf(true) + 1, working: firstOpen < 0 ? null : firstOpen + 1,
       pending: lp !== null && LEVELS.some(ids => ids.some(id => lp[id].approvalStatus === 'pending')),

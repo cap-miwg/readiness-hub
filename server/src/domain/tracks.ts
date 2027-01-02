@@ -29,7 +29,9 @@ type Check =
       /** The guide has another route the records can't show: count this one if proven, else leave it to the mentor. */
       either?: boolean
     }
-  | { type: 'level'; level: number } | { type: 'award'; award: string } | { type: 'course'; name: string } | { type: 'es'; name: string; ids: number[] }
+  | { type: 'level'; level: number } | { type: 'award'; award: string } | { type: 'course'; name: string }
+  /** `current` asks for a qualification held now; otherwise a lapsed one counts. */
+  | { type: 'es'; name: string; ids: number[]; current?: boolean }
 interface Item { section: 'serve' | 'do' | 'know'; text: string; page: number; check?: Check }
 interface Guide { track: string; guide: TrackGuide; ratings: Record<Rung, Item[]> }
 const GUIDES = guides as unknown as Guide[]
@@ -49,6 +51,8 @@ export function examName(track: string, to: Rung): string | null {
 }
 
 export const guideFor = (track: string): Guide | undefined => GUIDES.find(g => isSameTrack(g.track, track))
+/** Every qualification a check can look for. */
+export const TRACK_QUALS: readonly number[] = [...new Set(GUIDES.flatMap(g => (['TECHNICIAN', 'SENIOR', 'MASTER'] as const).flatMap(r => g.ratings[r].flatMap(i => (i.check?.type === 'es' ? i.check.ids : [])))))]
 /** Every training record name a check can look for, so a query can ask for only those. */
 export const TRACK_COURSES: readonly string[] = [...new Set(GUIDES.flatMap(g => (['TECHNICIAN', 'SENIOR', 'MASTER'] as const).flatMap(r => [
   examName(g.track, r), ...g.ratings[r].map(i => (i.check?.type === 'course' ? i.check.name : null)),
@@ -64,6 +68,8 @@ export interface TrackFacts {
   awards: ReadonlySet<string>
   /** Qualifications held now or before. */
   es: ReadonlySet<number>
+  /** Qualifications held now. */
+  esNow: ReadonlySet<number>
 }
 
 function monthsBetween(from: string, to: string): number {
@@ -99,7 +105,7 @@ export function nextRating(track: string, rating: TrackRating, ratedOn: string |
     } else if (c.type === 'course') checks.push({ text: i.text, kind: 'course', done: f.training.has(c.name), on: f.training.get(c.name) ?? null })
     else if (c.type === 'level') checks.push({ text: i.text, kind: 'level', done: f.levels.has(c.level), on: null })
     else if (c.type === 'award') checks.push({ text: i.text, kind: 'award', done: f.awards.has(c.award), on: null })
-    else if (c.type === 'es') checks.push({ text: i.text, kind: 'es', done: c.ids.some(id => f.es.has(id)), on: null })
+    else if (c.type === 'es') checks.push({ text: i.text, kind: 'es', done: c.ids.some(id => (c.current ? f.esNow : f.es).has(id)), on: null })
     else {
       const have = monthsServed(track, c, ratedOn, f)
       if (have < c.months && c.either) todo.push(i.text)

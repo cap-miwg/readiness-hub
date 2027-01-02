@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Specialty track checklists now see CAP pilot ratings, so the Standardization/Evaluation items about instructor and check pilots can be ticked.
+- A qualification that lapsed still counts where the guide asks to earn it, including while it is being retrained and after more than two years.
+- Items that ask to stay current or keep a qualification now need one held today.
+
 ## 3.0.1 (29 December 2026)
 
 - A link to the Hub goes straight to your page when your browser is already signed in to your wing Google account. The first visit may ask you to confirm. Signing out leaves you signed out.
